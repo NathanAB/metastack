@@ -207,7 +207,7 @@ test("an Update carries unknown Manifest keys and untouched entries through", (t
   assert.deepEqual(after.skills, { x: 1 });
   assert.deepEqual(after.proofs, [{ guardrail: "g", ok: true }]);
   assert.deepEqual(after.files["AGENTS.md"], { kind: "repo-owned", module: "core" });
-  assert.deepEqual(Object.keys(after.files), ["AGENTS.md", WORKFLOW, STANDARDS]);
+  assert.deepEqual(Object.keys(after.files), ["AGENTS.md", STANDARDS, WORKFLOW]);
 });
 
 test("--take or --keep naming a path with no conflict is refused", (t) => {
