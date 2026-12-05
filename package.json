@@ -1,0 +1,11 @@
+{
+  "name": "metastack",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}
