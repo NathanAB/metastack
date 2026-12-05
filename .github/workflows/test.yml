@@ -2,6 +2,7 @@ name: test
 
 on:
   push:
+    branches: [main, "spec/**"]
   pull_request:
 
 permissions:
