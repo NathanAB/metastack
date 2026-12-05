@@ -61,7 +61,7 @@ One JSON object, with every value the maintainer confirmed:
 
 Run this after the Installer exits 0, so the Manifest's `environment` is set.
 
-- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table from the `rules.md` of each enabled module, in the Manifest's module order, then add a row for each rule from the inventory that a tool in this repository already enforces, naming the tool.
+- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table from the `rules.md` of each enabled module, in the Manifest's module order, then add a row for each rule from the inventory that isn't a judgment call: name the tool that enforces it, or write "Nothing yet".
 - **Coding standards, `docs/agents/CODING-STANDARDS.md`.** Start from `modules/core/repo-owned/docs/agents/CODING-STANDARDS.md`. Keep judgment calls only: a rule a tool could check goes to the root map's table if a tool enforces it, and is left out otherwise.
 
 Each rule lives in exactly one file. Before writing a starter line, check the inventory: when an existing file already states that rule, leave the line out of the starter.
