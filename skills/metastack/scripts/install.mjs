@@ -28,7 +28,8 @@ const DEFAULT_MODULES = ["core"];
  * @typedef {{ schema: 1, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, files: Record<string, Entry>, [key: string]: unknown }} Manifest
  * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[] }} Answers
  * @typedef {Map<string, { module: string, default: string, values: Record<string, string> }>} ChoiceDefs
- * @typedef {{ path: string, module: string, source: string, bytes: Buffer }} Desired   one file a module ships, rendered
+ * @typedef {{ path: string, module: string, source: string }} Source   one file a module ships
+ * @typedef {Source & { bytes: Buffer }} Desired   that file rendered from the recorded choices
  * @typedef {"write" | "replace" | "unchanged" | "keep" | "left-alone" | "conflict"} Action
  * @typedef {Desired & { action: Action }} Step
  */
@@ -285,9 +286,9 @@ function assertInside(repo, rel) {
   }
 }
 
-/** Every file the enabled modules ship, by repo path, without rendered bytes yet. */
+/** Every file the enabled modules ship, by repo path. */
 function desiredFiles(/** @type {string} */ pkg, /** @type {string[]} */ modules) {
-  /** @type {Map<string, Desired>} */
+  /** @type {Map<string, Source>} */
   const out = new Map();
   for (const module of modules) {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(module)) {
@@ -301,7 +302,7 @@ function desiredFiles(/** @type {string} */ pkg, /** @type {string[]} */ modules
       const p = rel.split(path.sep).join("/");
       const other = out.get(p);
       if (other) throw new Exit(1, `modules "${other.module}" and "${module}" both ship ${p}.`);
-      out.set(p, { path: p, module, source, bytes: Buffer.alloc(0) });
+      out.set(p, { path: p, module, source });
     }
   }
   return [...out.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
