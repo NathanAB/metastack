@@ -106,11 +106,42 @@ function dirtyPaths(/** @type {string} */ repo, /** @type {string} */ pkgName) {
   return dirty;
 }
 
+/**
+ * Refuses a destination that resolves, through a symlink anywhere on its path,
+ * to a place outside the repository. Runs before the destination is read or written.
+ * @param {string} repo realpath of the repository @param {string} rel posix path inside it
+ */
+function assertInside(repo, rel) {
+  let p = path.join(repo, rel);
+  for (;;) {
+    try {
+      fs.lstatSync(p);
+      break;
+    } catch {
+      p = path.dirname(p);
+    }
+  }
+  let real = null;
+  try {
+    real = fs.realpathSync(p);
+  } catch {} // a broken symlink
+  if (real !== repo && !real?.startsWith(repo + path.sep)) {
+    throw new Exit(
+      1,
+      `${rel} resolves to ${real ?? "a broken symlink"}, outside the repository ${repo}.\n` +
+        "metastack writes only inside the repository. Replace the symlink with a real folder or file, then run again.",
+    );
+  }
+}
+
 /** Every file the enabled modules ship, by repo path. */
 function desiredFiles(/** @type {string} */ pkg, /** @type {string[]} */ modules) {
   /** @type {Map<string, Desired>} */
   const out = new Map();
   for (const module of modules) {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(module)) {
+      throw new Exit(1, `the Manifest enables module ${JSON.stringify(module)}, which isn't a plain module name.`);
+    }
     const root = path.join(pkg, "modules", module, "files");
     if (!fs.existsSync(root)) throw new Exit(1, `the Manifest enables module "${module}", which this metastack revision doesn't ship.`);
     for (const rel of fs.readdirSync(root, { recursive: true, encoding: "utf8" })) {
@@ -180,6 +211,7 @@ function main() {
 
   const changelog = readChangelog(pkg);
   const revision = changelog[0].revision;
+  assertInside(repo, MANIFEST);
   const manifest = readManifest(repo);
   const applied = manifest?.revision;
   const appliedAt = changelog.findIndex((s) => s.revision === applied);
@@ -208,7 +240,9 @@ function main() {
 
   const modules = manifest?.modules ?? DEFAULT_MODULES;
   const files = { ...(manifest?.files ?? {}) };
-  const steps = plan(repo, desiredFiles(pkg, modules), files, opts);
+  const desired = desiredFiles(pkg, modules);
+  for (const d of desired) assertInside(repo, d.path);
+  const steps = plan(repo, desired, files, opts);
 
   const conflicts = steps.filter((s) => s.action === "conflict");
   if (conflicts.length > 0) {

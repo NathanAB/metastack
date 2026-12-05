@@ -214,3 +214,46 @@ test("--take or --keep naming a path with no conflict is refused", (t) => {
   const both = conflicted.install(["--take", WORKFLOW, "--keep", WORKFLOW]);
   assert.equal(both.status, 1, both.output);
 });
+
+for (const [label, link, target] of [
+  ["a folder on a Managed File's path", "docs", "outside"],
+  ["the Managed File itself", WORKFLOW, "outside/WORKFLOW.md"],
+  ["the Manifest's folder", ".metastack", "outside"],
+]) {
+  test(`a symlink at ${label} pointing outside the repository is refused`, (t) => {
+    const sb = sandbox(t);
+    const outside = path.join(sb.root, "outside");
+    fs.mkdirSync(outside);
+    if (target.endsWith(".md")) fs.writeFileSync(path.join(sb.root, target), "theirs\n");
+    fs.mkdirSync(path.dirname(path.join(sb.repo, link)), { recursive: true });
+    fs.symlinkSync(path.join(sb.root, target), path.join(sb.repo, link));
+    sb.commitAll("symlink");
+    const before = snapshot(outside, []);
+
+    for (const args of [[], ["--take", WORKFLOW]]) {
+      const r = sb.install(args);
+      assert.equal(r.status, 1, `${args.join(" ")}: ${r.output}`);
+      assert.match(r.output, new RegExp(link.replace(/[./]/g, "\\$&")));
+      assert.deepEqual(snapshot(outside, []), before);
+      assert.equal(sb.git("status", "--porcelain", "--untracked-files=all"), "");
+    }
+  });
+}
+
+test("a module name that isn't a plain folder name is refused", (t) => {
+  const sb = sandbox(t);
+  assert.equal(sb.install().status, 0);
+  // From <pkg>/modules/, four levels up is the repository root.
+  sb.write("evil/files/EVIL.md", "not shipped by metastack\n");
+  const m = sb.manifest();
+  m.modules = ["core", "../../../../evil"];
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  sb.commitAll();
+  const manifest = sb.read(MANIFEST);
+
+  const r = sb.install();
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /\.\.\/\.\.\/\.\.\/\.\.\/evil/);
+  assert.equal(sb.exists("EVIL.md"), false);
+  assert.deepEqual(sb.read(MANIFEST), manifest);
+});
