@@ -16,7 +16,8 @@ Read the repository before saying anything. Find every trait below, and note the
 | Git remote | `git remote get-url origin` |
 | Instruction files | `AGENTS.md` and `CLAUDE.md` at any depth, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`, `.windsurfrules`, `CONTRIBUTING.md`, any coding-standards or style doc |
 | Hook runner | `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `simple-git-hooks` in `package.json`, `git config core.hooksPath` |
-| Monorepo layout | `workspaces` in `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `nx.json`, `go.work`, a Cargo `[workspace]` |
+| Monorepo layout | `workspaces` in `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `nx.json`, `go.work`, a Cargo `[workspace]`. A folder with its own manifest outside the workspaces (a `services/api/pyproject.toml`) is a package too |
+| Name and description | The README's title and first paragraph, the root manifest's `name` and `description` |
 | Skill folder habit | Whether `.agents/skills/` or `.claude/skills/` is tracked in git or ignored |
 
 For each instruction file, list every rule it states, one line each. This inventory is what step 4 checks against.
@@ -27,7 +28,8 @@ Send the maintainer one message holding:
 
 - **What you found:** each trait with its evidence, as a table. In a monorepo, one row per package for the package traits.
 - **The Engineering System it means:** the Tested Environment when every package is TypeScript on Bun, every UI is Vite with shadcn, and there is a UI; otherwise an Adapted Engineering System fitted to the stack you found.
-- **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit.
+- **The repository's name and one-line description,** for the root map. Propose them from what you found.
+- **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
 - **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
 Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous.
@@ -50,10 +52,10 @@ One JSON object, with every value the maintainer confirmed:
 }
 ```
 
-- Values are lowercase names. Use `null` for none found.
+- Values are lowercase names. Use `null` for none found. The Installer labels the Tested Environment from exactly these spellings: `language` `typescript`, `runtime` `bun`, `ui.bundler` `vite`, `ui.components` `shadcn`. `ui.bundler` is the build tool or framework that serves the UI (`vite`, `next`, `astro`).
 - A single-package repository has one package, `"."`.
 - `remote` is `host/owner/name`: no scheme, user name or token.
-- `repoOwned` lists every file step 4 will write or edit.
+- `repoOwned` lists every instruction file step 4 will write or edit: the root map, the coding standards, and any existing instruction file you change. Other files you touch, such as `.gitignore`, stay out of it.
 
 ## 4. Write the Repo-owned Files
 
@@ -67,9 +69,10 @@ Each rule lives in exactly one file. Before writing a starter line, check the in
 When the repository already has instruction files:
 
 - **An existing `AGENTS.md`** stays the root map. Keep every line of it and add what the starter has that it lacks: the Engineering System line, the pointers, and the table.
-- **An existing root `CLAUDE.md`** with no `AGENTS.md`: recommend moving its content into `AGENTS.md`, keeping every rule, and leaving `CLAUDE.md` as the one line `@AGENTS.md`. When the maintainer declines, leave its content where it is, add `@AGENTS.md` as its first line, and point to it from the root map.
-- **An existing standards or style doc** stays where it is and stays the coding standards. Point to it from the root map instead of writing `docs/agents/CODING-STANDARDS.md`, and list its path in `repoOwned` in place of that one.
-- **Any other instruction file** stays as it is, with a pointer from the root map.
+- **An existing root `CLAUDE.md`** with no `AGENTS.md`: recommend moving its content into `AGENTS.md`, keeping every rule (its judgment calls go to the coding standards instead), and leaving `CLAUDE.md` as the one line `@AGENTS.md`. When the maintainer declines, leave its content where it is, add `@AGENTS.md` as its first line, and point to it from the root map.
+- **An existing standards or style doc** stays where it is and stays the coding standards. Add the starter's lines to it, point to it from the root map instead of writing `docs/agents/CODING-STANDARDS.md`, and list its path in `repoOwned` in place of that one.
+- **Any other instruction file** stays as it is, with a pointer from the root map that names it by its path and what it holds.
+- **A tool that enforces a rule only in part** (CI runs the tests on push, not before every claim) goes in the table with what it covers, in those words.
 - **A committed symlink** among them: recommend replacing it with a real file or an `@` import line, since symlinks break on Windows checkouts.
 
 The step is done when every rule in the inventory is found in exactly one file afterwards. Check them one by one and quote the result in your summary.
