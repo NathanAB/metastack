@@ -1,0 +1,216 @@
+// The Installer, driven as a maintainer drives it: the real script in a temp repo.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { MANIFEST, PACKAGE, WORKFLOW, fingerprint, sandbox, snapshot } from "./helpers.mjs";
+
+const PACKAGE_SOURCE = fs.readFileSync(path.join(PACKAGE, "modules", "core", "files", WORKFLOW));
+
+test("bootstrap writes the workflow guide and records it in the Manifest", (t) => {
+  const sb = sandbox(t);
+  const r = sb.install();
+  assert.equal(r.status, 0, r.output);
+  assert.deepEqual(sb.read(WORKFLOW), PACKAGE_SOURCE);
+  assert.deepEqual(sb.manifest(), {
+    schema: 1,
+    revision: "0.1.0",
+    modules: ["core"],
+    files: { [WORKFLOW]: { kind: "managed", module: "core", fingerprint: fingerprint(sb.read(WORKFLOW)) } },
+  });
+});
+
+test("the same inputs give the same bytes, and a rerun changes nothing", (t) => {
+  const a = sandbox(t);
+  const b = sandbox(t);
+  assert.equal(a.install().status, 0);
+  assert.equal(b.install().status, 0);
+  assert.deepEqual(a.read(WORKFLOW), b.read(WORKFLOW));
+  assert.deepEqual(a.read(MANIFEST), b.read(MANIFEST));
+  assert.equal(a.read(MANIFEST).toString(), JSON.stringify(a.manifest(), null, 2) + "\n");
+
+  a.commitAll();
+  const r = a.install();
+  assert.equal(r.status, 0, r.output);
+  assert.equal(a.git("status", "--porcelain"), "");
+});
+
+for (const [label, dirty] of [
+  ["a modified tracked file", (/** @type {any} */ sb) => sb.write("README.md", "changed\n")],
+  ["an untracked file", (/** @type {any} */ sb) => sb.write("notes/todo.txt", "todo\n")],
+]) {
+  test(`a dirty tree (${label}) stops with exit 2 and writes nothing`, (t) => {
+    const sb = sandbox(t);
+    /** @type {Function} */ (dirty)(sb);
+    const r = sb.install();
+    assert.equal(r.status, 2, r.output);
+    assert.match(r.output, label === "an untracked file" ? /notes\/todo\.txt/ : /README\.md/);
+    assert.doesNotMatch(r.output, /skills-lock\.json|skills\/metastack/);
+    assert.equal(sb.exists(WORKFLOW), false);
+    assert.equal(sb.exists(MANIFEST), false);
+  });
+}
+
+test("an Update replaces the workflow guide and prints what changed", (t) => {
+  const sb = sandbox(t);
+  assert.equal(sb.install().status, 0);
+  sb.commitAll();
+  const next = sb.newRevision("0.2.0");
+
+  const r = sb.install();
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /What changed since 0\.1\.0:/);
+  assert.match(r.stdout, /Notes for revision 0\.2\.0\./);
+  assert.doesNotMatch(r.stdout, /First revision\./);
+  assert.deepEqual(sb.read(WORKFLOW), next);
+  const m = sb.manifest();
+  assert.equal(m.revision, "0.2.0");
+  assert.equal(m.files[WORKFLOW].fingerprint, fingerprint(next));
+});
+
+/** Bootstrap, commit, edit the guide, commit, then move to 0.2.0. */
+function editedThenUpdated(/** @type {import("node:test").TestContext} */ t) {
+  const sb = sandbox(t);
+  assert.equal(sb.install().status, 0);
+  sb.commitAll();
+  sb.write(WORKFLOW, sb.read(WORKFLOW).toString() + "\nOur own rule.\n");
+  sb.commitAll("edit guide");
+  const next = sb.newRevision("0.2.0");
+  return { sb, next, edited: sb.read(WORKFLOW), manifest: sb.read(MANIFEST) };
+}
+
+test("an Update stops on an edited Managed File and shows the difference", (t) => {
+  const { sb, next, edited, manifest } = editedThenUpdated(t);
+  const r = sb.install();
+  assert.equal(r.status, 3, r.output);
+  assert.deepEqual(sb.read(WORKFLOW), edited);
+  assert.deepEqual(sb.read(MANIFEST), manifest);
+  assert.match(r.stdout, /What changed since 0\.1\.0:/);
+  assert.match(r.stdout, /^-Our own rule\.$/m);
+  assert.match(r.stdout, /^\+Added in 0\.2\.0\.$/m);
+  assert.match(r.stdout, /--take docs\/agents\/WORKFLOW\.md/);
+  assert.match(r.stdout, /--keep docs\/agents\/WORKFLOW\.md/);
+
+  const take = sb.install(["--take", WORKFLOW]);
+  assert.equal(take.status, 0, take.output);
+  assert.deepEqual(sb.read(WORKFLOW), next);
+  assert.deepEqual(sb.manifest().files[WORKFLOW], { kind: "managed", module: "core", fingerprint: fingerprint(next) });
+  assert.equal(sb.manifest().revision, "0.2.0");
+});
+
+test("--keep makes an edited file Repo-owned, and later Updates leave it alone", (t) => {
+  const { sb, edited } = editedThenUpdated(t);
+  const keep = sb.install(["--keep", WORKFLOW]);
+  assert.equal(keep.status, 0, keep.output);
+  assert.deepEqual(sb.read(WORKFLOW), edited);
+  assert.deepEqual(sb.manifest().files[WORKFLOW], { kind: "repo-owned", module: "core" });
+  sb.commitAll();
+
+  sb.newRevision("0.3.0");
+  const r = sb.install();
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /Notes for revision 0\.3\.0\./);
+  assert.deepEqual(sb.read(WORKFLOW), edited);
+  assert.deepEqual(sb.manifest().files[WORKFLOW], { kind: "repo-owned", module: "core" });
+  assert.equal(sb.manifest().revision, "0.3.0");
+});
+
+test("a pre-existing unrecorded file at a Managed File's path stops the bootstrap", (t) => {
+  const sb = sandbox(t);
+  sb.write(WORKFLOW, "# Our workflow\n");
+  sb.git("add", WORKFLOW);
+  sb.git("commit", "-q", "-m", "our workflow");
+  const r = sb.install();
+  assert.equal(r.status, 3, r.output);
+  assert.equal(sb.read(WORKFLOW).toString(), "# Our workflow\n");
+  assert.equal(sb.exists(MANIFEST), false);
+});
+
+test("a package outside the repository is refused", (t) => {
+  const sb = sandbox(t, { install: false });
+  const global = path.join(sb.root, "home", ".agents", "skills", "metastack");
+  fs.cpSync(PACKAGE, global, { recursive: true });
+  const r = sb.install([], { script: path.join(global, "scripts", "install.mjs") });
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /npx skills add NathanAB\/metastack/);
+  assert.equal(sb.git("status", "--porcelain", "--untracked-files=all"), "");
+});
+
+test("nothing is written outside the repository", (t) => {
+  const sb = sandbox(t);
+  const outside = () => snapshot(sb.root, [sb.repo]);
+  /** @param {string[]} args @param {number} code */
+  const runClean = (args, code) => {
+    const before = outside();
+    const r = sb.install(args);
+    assert.equal(r.status, code, r.output);
+    assert.deepEqual(outside(), before);
+  };
+
+  runClean([], 0);
+  sb.commitAll();
+  sb.newRevision("0.2.0");
+  runClean([], 0);
+  sb.commitAll();
+  sb.write(WORKFLOW, "edited\n");
+  sb.commitAll();
+  sb.newRevision("0.3.0");
+  runClean([], 3);
+});
+
+test("a Manifest revision this package doesn't know is refused", (t) => {
+  const sb = sandbox(t);
+  assert.equal(sb.install().status, 0);
+  const m = sb.manifest();
+  m.revision = "9.9.9";
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  sb.commitAll();
+  sb.newRevision("0.2.0");
+  const guide = sb.read(WORKFLOW);
+  const manifest = sb.read(MANIFEST);
+
+  const r = sb.install();
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /9\.9\.9/);
+  assert.match(r.output, /npx skills update metastack/);
+  assert.deepEqual(sb.read(WORKFLOW), guide);
+  assert.deepEqual(sb.read(MANIFEST), manifest);
+});
+
+test("an Update carries unknown Manifest keys and untouched entries through", (t) => {
+  const sb = sandbox(t);
+  assert.equal(sb.install().status, 0);
+  const m = sb.manifest();
+  m.files["AGENTS.md"] = { kind: "repo-owned", module: "core" };
+  m.choices = { x: 1 };
+  m.proofs = [{ guardrail: "g", ok: true }];
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  sb.commitAll();
+  sb.newRevision("0.2.0");
+
+  const r = sb.install();
+  assert.equal(r.status, 0, r.output);
+  const after = sb.manifest();
+  assert.deepEqual(Object.keys(after), ["schema", "revision", "modules", "files", "choices", "proofs"]);
+  assert.deepEqual(after.choices, { x: 1 });
+  assert.deepEqual(after.proofs, [{ guardrail: "g", ok: true }]);
+  assert.deepEqual(after.files["AGENTS.md"], { kind: "repo-owned", module: "core" });
+  assert.deepEqual(Object.keys(after.files), ["AGENTS.md", WORKFLOW]);
+});
+
+test("--take or --keep naming a path with no conflict is refused", (t) => {
+  const sb = sandbox(t);
+  assert.equal(sb.install().status, 0);
+  sb.commitAll();
+  const manifest = sb.read(MANIFEST);
+
+  for (const args of [["--keep", WORKFLOW], ["--take", "README.md"]]) {
+    const r = sb.install(args);
+    assert.equal(r.status, 1, `${args.join(" ")}: ${r.output}`);
+    assert.deepEqual(sb.read(MANIFEST), manifest);
+  }
+
+  const { sb: conflicted } = editedThenUpdated(t);
+  const both = conflicted.install(["--take", WORKFLOW, "--keep", WORKFLOW]);
+  assert.equal(both.status, 1, both.output);
+});
