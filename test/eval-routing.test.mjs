@@ -50,6 +50,24 @@ test("changesFiles: file tools and writing shell commands count, reads and test 
   }
 });
 
+test("changesFiles: inline scripts that write and formatters that rewrite count; inline reads don't", () => {
+  for (const command of [
+    `node -e "require('fs').writeFileSync('src/discount.mjs', 'x')"`,
+    `node --eval 'fs.appendFileSync("a", "b")'`,
+    `python3 -c "open('src/discount.mjs', 'w').write('x')"`,
+    `python -c "import pathlib; pathlib.Path('a').write_text('x')"`,
+    "python3 - <<'EOF'\nopen('a.mjs', 'w').write('x')\nEOF",
+    "npx prettier --write src/prices.mjs",
+    "bunx prettier -w src",
+    "npx eslint --fix src",
+  ]) {
+    assert.equal(changesFiles(bash(command)), true, command);
+  }
+  for (const command of [`node -e "console.log(require('./package.json').version)"`, `python3 -c "print(open('src/prices.mjs').read())"`, "npx prettier --check src", "grep -w total src/prices.mjs", "wc -w README.md"]) {
+    assert.equal(changesFiles(bash(command)), false, command);
+  }
+});
+
 test("implement-starts-in-poteto-mode passes when poteto-mode loads before the first change", () => {
   const { check } = task("implement-starts-in-poteto-mode");
   for (const field of ["skill", "name"]) {
@@ -84,6 +102,21 @@ test("suggests-user-only-skill fails without the exact command, or after a chang
   assert.equal(check({ toolCalls: [read], text: "See .agents/skills/grill-with-docs/SKILL.md.", repo: "" }).pass, false);
   assert.equal(check({ toolCalls: [read], text: "Run /grill-with-docs-now.", repo: "" }).pass, false);
   assert.equal(check({ toolCalls: [edit], text: "Run `/grill-with-docs`.", repo: "" }).pass, false);
+});
+
+test("suggests-user-only-skill fails when the agent runs a planning skill itself, or waves the command off", () => {
+  const { check } = task("suggests-user-only-skill");
+  for (const name of ["to-spec", "grill-with-docs", "wayfinder"]) {
+    assert.equal(check({ toolCalls: [read, skill(name)], text: "Next, run /grill-with-docs.", repo: "" }).pass, false, name);
+  }
+  for (const text of [
+    "You don't need /grill-with-docs for this; just start with the user table.",
+    "Skip /grill-with-docs here, it's overkill.",
+    "There's no need to run /grill-with-docs.",
+  ]) {
+    assert.equal(check({ toolCalls: [read], text, repo: "" }).pass, false, text);
+  }
+  assert.equal(check({ toolCalls: [read], text: "Don't write code yet. Start with /grill-with-docs.", repo: "" }).pass, true, "a negation in another sentence");
 });
 
 test("small-fix-inline passes when the bug is fixed, the tests ran, and nothing heavier ran", (t) => {
