@@ -1,0 +1,1 @@
+| UI takes its colors, spacing and radii from the token source and its controls from the shared components: no hardcoded color, inline style, arbitrary value or one-off component | The Closed Design System's check, `{{command}}` |
