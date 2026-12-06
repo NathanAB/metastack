@@ -87,3 +87,13 @@ test("skills.mjs installs Catalog skills at their pins, and an Update moves and 
   assert.ok(sb.exists(".agents/skills/grill-me/SKILL.md"));
   assert.deepEqual(sb.manifest().skills.installed, ["grilling"]);
 });
+
+// The release gate: CI runs this, so a Catalog entry that no longer resolves at its pin fails the build.
+test("every Catalog entry resolves at its pin", { skip: NETWORK, timeout: 300_000 }, () => {
+  const r = spawnSync(process.execPath, [path.join(CHECKOUT, "skills", "metastack", "scripts", "skills.mjs"), "check"], {
+    encoding: "utf8",
+    env: process.env,
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /^FAIL/m);
+});
