@@ -35,6 +35,8 @@ import { fileURLToPath } from "node:url";
 
 const MANIFEST = ".metastack/manifest.json";
 const DEFAULT_MODULES = ["core"];
+// The core guide's marker for the enabled modules' sections, each from modules/<m>/workflow.md.
+const SECTIONS = "sections";
 const USAGE = "usage: install.mjs [--answers -] [--take <path>]... [--keep <path>]...  |  --proof [-]  |  --rules";
 
 /**
@@ -43,7 +45,7 @@ const USAGE = "usage: install.mjs [--answers -] [--take <path>]... [--keep <path
  * @typedef {{ repository: { remote: string | null, [key: string]: unknown }, packages: Record<string, Package> }} Traits
  * @typedef {{ kind: string, file: string, planted: string, fix: string, exitCode: number, output: string }} Violation
  * @typedef {{ revision: string, violations: Violation[], unavailable?: { kind: string, reason: string }[], baselines?: { file: string, count: number, note?: string }[] }} Proof
- * @typedef {{ name: string, question: string, default: string, requires?: string[], guardrail?: { trigger: "commit" | "command", kinds: string[], optionalKinds: string[] } }} ModuleDef
+ * @typedef {{ name: string, question: string, default: string, requires?: string[], leftover?: string, guardrail?: { trigger: "commit" | "command", kinds: string[], optionalKinds: string[] } }} ModuleDef
  * @typedef {{ name: string, trigger: "commit" | "command", kinds: string[], optionalKinds: string[] }} GuardrailDef
  * @typedef {{ schema: 1, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, commands?: Record<string, string>, files: Record<string, Entry>, proofs?: Record<string, Proof>, [key: string]: unknown }} Manifest
  * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[], modules: string[] | null, commands: Record<string, string> | null }} Answers
@@ -256,12 +258,16 @@ function resolveChoices(defs, stored, given) {
   return { choices, notes };
 }
 
-/** A module source with each {{metastack:<name>}} replaced by the recorded choice's text. */
-function render(/** @type {Buffer} */ source, /** @type {ChoiceDefs} */ defs, /** @type {Record<string, string>} */ choices) {
+/**
+ * A module source with its {{metastack:sections}} line replaced by the enabled modules' sections,
+ * then each {{metastack:<name>}} replaced by the recorded choice's text.
+ * @param {Buffer} source @param {ChoiceDefs} defs @param {Record<string, string>} choices @param {string} sections
+ */
+function render(source, defs, choices, sections) {
   const text = source.toString("utf8");
   if (!text.includes("{{metastack:")) return source;
   return Buffer.from(
-    text.replace(/\{\{metastack:([^}]*)\}\}/g, (_, name) => {
+    text.replace(`{{metastack:${SECTIONS}}}\n\n`, sections).replace(/\{\{metastack:([^}]*)\}\}/g, (_, name) => {
       const def = defs.get(name);
       if (!def) throw new Exit(1, `a Managed File names the choice "${name}", which no enabled module defines.`);
       return def.values[choices[name]];
@@ -380,6 +386,15 @@ const offeredModules = (pkg) =>
     .map((d) => d.name)
     .sort();
 
+/** The workflow guide sections of the enabled modules, in Manifest order, each ending in a blank line. */
+function moduleSections(/** @type {string} */ pkg, /** @type {string[]} */ modules) {
+  return modules
+    .map((m) => path.join(pkg, "modules", m, "workflow.md"))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, "utf8").trimEnd() + "\n\n")
+    .join("");
+}
+
 /** @param {string} pkg @param {string} name */
 const isModule = (pkg, name) =>
   /^[a-z0-9][a-z0-9-]*$/.test(name) &&
@@ -490,9 +505,10 @@ function removeEmptyParents(/** @type {string} */ repo, /** @type {string} */ re
 /**
  * What the Installer leaves for the Bootstrap Skill to clear after modules are turned off:
  * their files it kept, their package.json additions, and anything that still runs or names a file it removed.
- * @param {string} repo @param {string} pkg @param {string[]} turnedOff @param {Removal[]} removals
+ * The Managed Files this run writes are left out of that scan: they are about to be rewritten.
+ * @param {string} repo @param {string} pkg @param {string[]} turnedOff @param {Removal[]} removals @param {Desired[]} desired
  */
-function leftoversOf(repo, pkg, turnedOff, removals) {
+function leftoversOf(repo, pkg, turnedOff, removals, desired) {
   const out = [];
   for (const r of removals) {
     if (r.action === "edited") out.push(`  ${r.path}: edited since it was recorded, so metastack kept it (module "${r.module}")`);
@@ -500,6 +516,10 @@ function leftoversOf(repo, pkg, turnedOff, removals) {
   }
   const pkgJson = path.join(repo, "package.json");
   const manifestJson = fs.existsSync(pkgJson) ? JSON.parse(fs.readFileSync(pkgJson, "utf8")) : null;
+  for (const m of turnedOff) {
+    const note = readModuleDef(pkg, m)?.leftover;
+    if (note) out.push(`  ${note}`);
+  }
   for (const m of turnedOff) {
     const fragmentFile = path.join(pkg, "modules", m, "package-fragment.json");
     if (!manifestJson || !fs.existsSync(fragmentFile)) continue;
@@ -517,7 +537,8 @@ function leftoversOf(repo, pkg, turnedOff, removals) {
   const gone = removals.filter((r) => r.action === "remove" || r.action === "gone").map((r) => r.path);
   const skillFolder = path.relative(repo, pkg).split(path.sep).join("/");
   for (const p of gone) {
-    const r = git(["grep", "-n", "-I", "-F", "-e", p, "--", ".", `:(exclude)${skillFolder}`, `:(exclude)${MANIFEST}`], repo);
+    const managed = desired.map((d) => `:(exclude,literal)${d.path}`);
+    const r = git(["grep", "-n", "-I", "-F", "-e", p, "--", ".", `:(exclude)${skillFolder}`, `:(exclude)${MANIFEST}`, ...managed], repo);
     for (const line of r.stdout.split("\n").filter(Boolean)) {
       const [file, n] = line.split(":", 2);
       out.push(`  ${file}:${n}: runs or names ${p}, which metastack removed`);
@@ -949,7 +970,8 @@ function main() {
   const sources = desiredFiles(pkg, modules);
   const defs = readChoiceDefs(pkg, modules);
   const { choices, notes } = resolveChoices(defs, manifest?.choices ?? {}, answers?.choices ?? {});
-  const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices) }));
+  const sections = moduleSections(pkg, modules);
+  const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices, sections) }));
   recordRepoOwned(repo, pkg, modules, answers?.repoOwned ?? [], desired, files);
 
   const dirty = dirtyPaths(repo, path.basename(pkg));
@@ -991,7 +1013,7 @@ function main() {
   }
 
   applyRemovals(repo, removals, files);
-  const leftovers = leftoversOf(repo, pkg, (manifest?.modules ?? []).filter((m) => !modules.includes(m)), removals);
+  const leftovers = leftoversOf(repo, pkg, (manifest?.modules ?? []).filter((m) => !modules.includes(m)), removals, desired);
   for (const s of steps) {
     const dest = path.join(repo, s.path);
     if (s.action === "write" || s.action === "replace") {
@@ -1024,6 +1046,10 @@ function main() {
   };
   console.log(`metastack ${revision} applied.`);
   console.log(`Engineering System: ${environment}`);
+  const turnedOn = modules.filter((m) => m !== "core" && !(manifest?.modules ?? []).includes(m));
+  if (turnedOn.length > 0) {
+    console.log(`Modules turned on: ${turnedOn.join(", ")}. Set each one up with its guide.md, then rebuild the root map's table from --rules.`);
+  }
   for (const note of notes) console.log(note);
   for (const s of steps) console.log(`  ${s.path}: ${labels[s.action]}`);
   const removed = { remove: "removed", gone: "removed from the Manifest; it was already gone" };
