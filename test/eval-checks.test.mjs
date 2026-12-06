@@ -158,12 +158,34 @@ function assertFail(r) {
   return r.detail;
 }
 
-test("the registry holds the seven checks in order", () => {
+test("the registry holds the eight checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "rules", "committed", "no-symlinks", "stayed-inside", "one-round"],
+    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
+});
+
+// modules
+
+test("modules: passes when the Manifest enables exactly the modules the sample expects, in any order", (t) => {
+  const sample = { ...SAMPLE, expected: { ...SAMPLE.expected, modules: ["worktree", "core"] } };
+  const { record } = endState(t, { sample, after: { ".metastack/manifest.json": manifest({ modules: ["core", "worktree"] }) } });
+  assertPass(check("modules").run(record));
+});
+
+test("modules: fails on a module left off, one turned on that wasn't asked for, or no Manifest", (t) => {
+  const sample = { ...SAMPLE, expected: { ...SAMPLE.expected, modules: ["core", "worktree"] } };
+  for (const [modules, why] of [[["core"], /worktree/], [["core", "worktree", "commit-gate"], /commit-gate/]]) {
+    const { record } = endState(t, { sample, after: { ".metastack/manifest.json": manifest({ modules }) } });
+    assert.match(assertFail(check("modules").run(record)), why);
+  }
+  const { record } = endState(t, { sample, after: { ".metastack/manifest.json": null } });
+  assert.match(assertFail(check("modules").run(record)), /manifest/i);
+});
+
+test("modules: doesn't apply to a sample that names no modules", (t) => {
+  assert.ok("na" in check("modules").run(endState(t).record));
 });
 
 // label

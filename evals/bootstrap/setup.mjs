@@ -76,6 +76,7 @@ export function loadSamples(names) {
       : !ENVIRONMENTS.includes(data.expected?.environment) ? `expected.environment must be one of ${ENVIRONMENTS.join(", ")}`
       : typeof data.expected?.packages !== "object" ? "expected.packages must be an object"
       : !Array.isArray(data.rules) ? "rules must be an array"
+      : data.expected.modules !== undefined && !(Array.isArray(data.expected.modules) && data.expected.modules.includes("core")) ? "expected.modules must list the modules turned on, core included"
       : null;
     if (problem) throw new Error(`samples/${name}/sample.json: ${problem}`);
     return { name, ...data };
