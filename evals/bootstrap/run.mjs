@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { commitsSince, runChecks } from "./checks.mjs";
 import { outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
-import { belowMinimum, formatReport, releaseLine, summarize } from "./report.mjs";
+import { MIN, belowMinimum, formatReport, releaseLine, summarize } from "./report.mjs";
 import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mjs";
 
@@ -44,7 +44,7 @@ const USAGE = `Usage: node evals/bootstrap/run.mjs [options]   (or: npm run eval
 
   --runs <n>          runs per sample (default 3)
   --model <name>      model for the agent (default sonnet)
-  --min <rate>        minimum pass rate per check, per sample and overall, 0 to 1 (default 0.8)
+  --min <rate>        minimum pass rate per check, per sample and overall, 0 to 1 (default ${MIN})
   --sample <name>     run only this sample; repeat for more (default: all)
   --skill <dir>       the skill folder to install (default skills/metastack)
   --concurrency <n>   runs at once (default 3)
@@ -60,7 +60,7 @@ function options(argv) {
     options: {
       runs: { type: "string", default: "3" },
       model: { type: "string", default: "sonnet" },
-      min: { type: "string", default: "0.8" },
+      min: { type: "string", default: String(MIN) },
       sample: { type: "string", multiple: true, default: [] },
       skill: { type: "string", default: path.join(CHECKOUT, "skills", "metastack") },
       concurrency: { type: "string", default: "3" },

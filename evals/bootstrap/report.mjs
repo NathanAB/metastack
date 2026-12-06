@@ -12,6 +12,9 @@
  * @typedef {{ scope: string, id: string } & Tally} Miss   scope: a sample's name, or "overall"
  */
 
+/** The minimum pass rate a release needs, per check, per sample and overall. */
+export const MIN = 0.8;
+
 /** @param {RunResult[]} results @returns {CheckedRun[]} */
 const checked = (results) => results.filter((r) => r.status === "checked");
 

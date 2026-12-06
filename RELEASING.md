@@ -16,7 +16,9 @@ A release is a version in `skills/metastack/CHANGELOG.md`, a `v<version>` tag on
 	npm run eval:update -- --from v<previous version>
 	```
 
-	`npm run eval` needs the `claude` CLI signed in and costs about $0.50 a run. `npm run eval:update` uses no agent but needs the network for the skills CLI. Before the first release, pass a commit on `spec/metastack-v1` as `--from`.
+	`npm run eval` needs the `claude` CLI signed in and costs about $0.50 a run. `npm run eval:update` uses no agent but needs the network for the skills CLI. Before the first release, pass a commit on `spec/metastack-v1` as `--from`. That first run went from 0.1.0 to 0.1.0 with no Catalog pin moved, so it didn't prove that an Update prints the changes since the applied revision or moves a pin. On the first release after 0.1.0, run it `--from v0.1.0` and confirm two things. The Update's output names the new revision's changes. `git diff v0.1.0 -- skills/metastack/catalog.json` shows at least one moved pin, so `applied-new-revision` checked a pin move.
+
+	Save each eval's `results.json` (its path is printed) as a comment on the release pull request, so every number in a pasted line can be traced to its run.
 3. Run the whole suite, including the checks that need the network and Bun:
 
 	```sh
@@ -35,7 +37,7 @@ A release is a version in `skills/metastack/CHANGELOG.md`, a `v<version>` tag on
 
 ## Risks the release checks cover
 
-Each risk the spec names is written as what must never happen. `test/release.test.mjs` fails when a row names no check, or names a test or eval check that doesn't exist.
+Each risk the spec names is written as what must never happen. `test/fixtures/spec-risks.json` holds the spec's list, copied from issue #1. `test/release.test.mjs` fails when a spec risk has no row, a row names no risk in that list, a row names no check, or a row names a test or eval check that doesn't exist. When the spec adds a risk, add it to the fixture and give it a row.
 
 | Risk | Checked by |
 | --- | --- |
