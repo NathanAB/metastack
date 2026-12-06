@@ -2,12 +2,20 @@
 
 /**
  * @typedef {import("./checks.mjs").CheckResult} CheckResult
- * @typedef {{ sample: string, run: number, costUsd: number, checks: Record<string, CheckResult> }} RunResult
+ * @typedef {{ sample: string, run: number, costUsd: number }} RunBase
+ * @typedef {RunBase & { status: "checked", checks: Record<string, CheckResult> }} CheckedRun
+ * @typedef {RunBase & { status: "error", error: string }} ErrorRun   a crash or an infrastructure failure: no verdict on the skill
+ * @typedef {CheckedRun | ErrorRun} RunResult
  * @typedef {{ passed: number, applicable: number }} Tally
  * @typedef {Record<string, Tally>} Rates   by check id
+ * @typedef {{ samples: Record<string, Rates>, overall: Rates }} Summary
+ * @typedef {{ scope: string, id: string } & Tally} Miss   scope: a sample's name, or "overall"
  */
 
-/** @param {RunResult[]} results @returns {Rates} */
+/** @param {RunResult[]} results @returns {CheckedRun[]} */
+const checked = (results) => results.filter((r) => r.status === "checked");
+
+/** @param {CheckedRun[]} results @returns {Rates} */
 function tally(results) {
   /** @type {Rates} */
   const out = {};
@@ -23,30 +31,37 @@ function tally(results) {
 }
 
 /**
- * Passed over applicable runs (n/a left out), per sample and overall.
- * @param {RunResult[]} results
- * @returns {{ samples: Record<string, Rates>, overall: Rates }}
+ * Passed over applicable runs (n/a left out), per sample and overall. Error
+ * runs are in no rate.
+ * @param {RunResult[]} results @returns {Summary}
  */
 export function summarize(results) {
-  const names = [...new Set(results.map((r) => r.sample))];
+  const done = checked(results);
+  const names = [...new Set(done.map((r) => r.sample))];
   return {
-    samples: Object.fromEntries(names.map((n) => [n, tally(results.filter((r) => r.sample === n))])),
-    overall: tally(results),
+    samples: Object.fromEntries(names.map((n) => [n, tally(done.filter((r) => r.sample === n))])),
+    overall: tally(done),
   };
 }
 
 /**
- * The checks whose rate is under `min`. A check that never applied has no rate.
- * @param {Rates} rates @param {number} min @returns {{ id: string, rate: number }[]}
+ * Each check, per sample and overall, whose rate is under `min`. A check that
+ * never applied has no rate.
+ * @param {Summary} summary @param {number} min @returns {Miss[]}
  */
-export function belowMinimum(rates, min) {
-  return Object.entries(rates)
-    .filter(([, t]) => t.applicable > 0 && t.passed / t.applicable < min)
-    .map(([id, t]) => ({ id, rate: t.passed / t.applicable }));
+export function belowMinimum({ samples, overall }, min) {
+  return [...Object.entries(samples), ["overall", overall]].flatMap(([scope, rates]) =>
+    Object.entries(rates)
+      .filter(([, t]) => t.applicable > 0 && t.passed / t.applicable < min)
+      .map(([id, t]) => ({ scope, id, ...t })),
+  );
 }
 
-/** @param {number} rate */
-const percent = (rate) => `${Math.round(rate * 100)}%`;
+/** The rate cut to one decimal, never rounded up: 39/49 is 79.5%, not 79.6% or 80%. */
+const rate = (/** @type {Tally} */ t) => `${(Math.floor((t.passed * 1000) / t.applicable) / 10).toFixed(1)}%`;
+
+/** @param {number} min 0 to 1, as given */
+const minimum = (min) => `${Number((min * 100).toPrecision(12))}%`;
 
 /** @param {number} ms */
 function duration(ms) {
@@ -58,8 +73,8 @@ function duration(ms) {
 function table(title, rates) {
   const width = Math.max(...Object.keys(rates).map((id) => id.length));
   const rows = Object.entries(rates).map(([id, t]) => {
-    const rate = t.applicable ? percent(t.passed / t.applicable) : "n/a";
-    return `  ${id.padEnd(width)}  ${`${t.passed}/${t.applicable}`.padStart(5)}  ${rate.padStart(4)}`;
+    const shown = t.applicable ? rate(t) : "n/a";
+    return `  ${id.padEnd(width)}  ${`${t.passed}/${t.applicable}`.padStart(5)}  ${shown.padStart(6)}`;
   });
   return [title, ...rows].join("\n");
 }
@@ -70,26 +85,34 @@ function table(title, rates) {
  * @returns {string}
  */
 export function formatReport({ results, min, wallMs }) {
-  const { samples, overall } = summarize(results);
+  const summary = summarize(results);
+  const done = checked(results);
   const runs = (/** @type {number} */ n) => `${n} run${n === 1 ? "" : "s"}`;
-  const parts = Object.entries(samples).map(([name, rates]) =>
-    table(`${name} (${runs(results.filter((r) => r.sample === name).length)})`, rates),
+  const parts = Object.entries(summary.samples).map(([name, rates]) =>
+    table(`${name} (${runs(done.filter((r) => r.sample === name).length)})`, rates),
   );
-  parts.push(table(`Overall (${runs(results.length)})`, overall));
+  if (done.length) parts.push(table(`Overall (${runs(done.length)})`, summary.overall));
 
   const cost = results.reduce((sum, r) => sum + r.costUsd, 0);
   parts.push(`Cost: $${cost.toFixed(2)}   Wall time: ${duration(wallMs)}`);
 
-  const failures = results.flatMap((r) =>
+  const failures = done.flatMap((r) =>
     Object.entries(r.checks).flatMap(([id, c]) => ("pass" in c && !c.pass ? [`  ${r.sample} #${r.run} ${id}: ${c.detail}`] : [])),
   );
   if (failures.length) parts.push(["Failures", ...failures].join("\n"));
 
-  const below = belowMinimum(overall, min);
-  parts.push(
-    below.length
-      ? `Below the minimum of ${percent(min)}: ${below.map((b) => `${b.id} (${percent(b.rate)})`).join(", ")}`
-      : `Every check met the minimum of ${percent(min)}.`,
-  );
+  const errors = results.flatMap((r) => (r.status === "error" ? [`  ${r.sample} #${r.run}: ${r.error}`] : []));
+  if (errors.length) parts.push([`Errors (${runs(errors.length)}, in no pass rate)`, ...errors].join("\n"));
+
+  if (!done.length) {
+    parts.push("No run completed: every run ended in an error, so there is no pass rate.");
+  } else {
+    const below = belowMinimum(summary, min);
+    parts.push(
+      below.length
+        ? [`Below the minimum of ${minimum(min)}:`, ...below.map((b) => `  ${b.scope} ${b.id}: ${b.passed}/${b.applicable} (${rate(b)})`)].join("\n")
+        : `Every check met the minimum of ${minimum(min)}, per sample and overall.`,
+    );
+  }
   return parts.join("\n\n") + "\n";
 }

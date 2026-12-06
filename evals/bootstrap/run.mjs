@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { CHECKS, commitsSince, runChecks } from "./checks.mjs";
+import { commitsSince, runChecks } from "./checks.mjs";
 import { belowMinimum, formatReport, summarize } from "./report.mjs";
 import { GIT_ENV, claudeArgs, loadSamples, prepare } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream } from "./transcript.mjs";
@@ -88,7 +88,7 @@ const log = (line) => process.stderr.write(line + "\n");
 /**
  * One `claude -p` turn in the sample copy. Its raw stream-json goes to `transcript`.
  * @param {{ repo: string, reply: string, sessionId: string | null, model: string, transcript: string }} args
- * @returns {Promise<{ turn: Turn, sessionId: string | null }>}
+ * @returns {Promise<{ turn: Turn, sessionId: string | null, exit: string }>}
  */
 function runTurn({ repo, reply, sessionId, model, transcript }) {
   return new Promise((resolve) => {
@@ -110,7 +110,8 @@ function runTurn({ repo, reply, sessionId, model, transcript }) {
       const stderr = Buffer.concat(err).toString("utf8");
       fs.writeFileSync(transcript, stdout);
       if (stderr || code !== 0) fs.writeFileSync(transcript.replace(/\.jsonl$/, ".stderr"), `exit ${code} ${signal ?? ""}\n${stderr}`);
-      resolve(parseStream(stdout, reply));
+      const exit = signal === "SIGTERM" ? `killed after the ${TURN_TIMEOUT_MS / 60000}-minute turn timeout` : `exit ${code}${signal ? ` ${signal}` : ""}`;
+      resolve({ ...parseStream(stdout, reply), exit });
     });
   });
 }
@@ -142,25 +143,36 @@ async function runOne({ sample, run, opts, resultsDir }) {
     let sessionId = null;
     /** @type {string | null} */
     let reply = FIRST_PROMPT;
+    /** @type {string | null} */
+    let error = null;
     while (reply !== null) {
-      log(`${label}: turn ${turns.length + 1}`);
-      const r = await runTurn({ repo, reply, sessionId, model: opts.model, transcript: path.join(dir, `turn-${turns.length + 1}.jsonl`) });
+      const n = turns.length + 1;
+      log(`${label}: turn ${n}`);
+      const r = await runTurn({ repo, reply, sessionId, model: opts.model, transcript: path.join(dir, `turn-${n}.jsonl`) });
       turns.push(r.turn);
       sessionId = r.sessionId ?? sessionId;
-      if (sessionId === null) break; // nothing to resume
+      error = r.turn.isError ? `turn ${n} failed (${r.exit}): ${r.turn.text.slice(0, 300) || "no result event"}`
+        : sessionId === null ? `turn ${n} gave no session to resume (${r.exit})`
+        : null;
+      if (error) break;
       reply = nextReply({ turns, committed: commitsSince(repo, base) > 0, interviewReply: sample.interviewReply });
     }
     /** @type {RunRecord} */
     const record = { sample, repo, base, turns };
-    const checks = runChecks(record);
     const costUsd = turns.reduce((s, t) => s + t.costUsd, 0);
+    const kept = opts.keep ? { kept: repo } : {};
+    if (error) {
+      log(`${label}: error, ${error}`);
+      return { sample: sample.name, run, costUsd, status: "error", error, record: slim(record), ...kept };
+    }
+    const checks = runChecks(record);
     const failed = Object.entries(checks).filter(([, c]) => "pass" in c && !c.pass).map(([id]) => id);
     log(`${label}: done in ${turns.length} turns, $${costUsd.toFixed(2)}${failed.length ? `, failed ${failed.join(", ")}` : ""}`);
-    return { sample: sample.name, run, costUsd, checks, record: slim(record), ...(opts.keep ? { kept: repo } : {}) };
+    return { sample: sample.name, run, costUsd, status: "checked", checks, record: slim(record), ...kept };
   } catch (e) {
-    const detail = `the run crashed: ${e instanceof Error ? e.message : String(e)}`;
-    log(`${label}: ${detail}`);
-    return { sample: sample.name, run, costUsd: 0, checks: Object.fromEntries(CHECKS.map((c) => [c.id, { pass: false, detail }])) };
+    const error = `the run crashed: ${e instanceof Error ? e.message : String(e)}`;
+    log(`${label}: ${error}`);
+    return { sample: sample.name, run, costUsd: 0, status: "error", error };
   } finally {
     if (root && !opts.keep) fs.rmSync(root, { recursive: true, force: true });
   }
@@ -211,18 +223,19 @@ async function main() {
   const results = await pool(jobs, opts.concurrency, runOne);
   const wallMs = Date.now() - started;
 
-  const { overall } = summarize(results);
+  const summary = summarize(results);
   const resultsFile = path.join(resultsDir, "results.json");
   fs.writeFileSync(
     resultsFile,
-    JSON.stringify({ options: opts, claude: probe.stdout.trim(), wallMs, summary: summarize(results), runs: results }, null, 2) + "\n",
+    JSON.stringify({ options: opts, claude: probe.stdout.trim(), wallMs, summary, runs: results }, null, 2) + "\n",
   );
 
   process.stdout.write(formatReport({ results, min: opts.min, wallMs }));
   const kept = results.flatMap((r) => (r.kept ? [`  ${r.sample} #${r.run}: ${r.kept}`] : []));
   if (kept.length) console.log(["\nSample copies kept:", ...kept].join("\n"));
   console.log(`\nResults: ${resultsFile}`);
-  return belowMinimum(overall, opts.min).length ? 1 : 0;
+  const completed = results.some((r) => r.status === "checked");
+  return !completed || belowMinimum(summary, opts.min).length ? 1 : 0;
 }
 
 main().then(

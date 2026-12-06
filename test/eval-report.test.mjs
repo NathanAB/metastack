@@ -12,9 +12,15 @@ const na = { na: "no rules" };
 
 /** @type {RunResult[]} */
 const RESULTS = [
-  { sample: "shop", run: 1, costUsd: 1.5, checks: { label: pass, rules: fail("rule X found in 2 files") } },
-  { sample: "shop", run: 2, costUsd: 1.25, checks: { label: pass, rules: pass } },
-  { sample: "recipe-box", run: 1, costUsd: 0.25, checks: { label: fail("Manifest records Adapted"), rules: na } },
+  { sample: "shop", run: 1, costUsd: 1.5, status: "checked", checks: { label: pass, rules: fail("rule X found in 2 files") } },
+  { sample: "shop", run: 2, costUsd: 1.25, status: "checked", checks: { label: pass, rules: pass } },
+  { sample: "recipe-box", run: 1, costUsd: 0.25, status: "checked", checks: { label: fail("Manifest records Adapted"), rules: na } },
+];
+
+/** @type {RunResult[]} */
+const ERRORS = [
+  { sample: "shop", run: 3, costUsd: 0.5, status: "error", error: "turn 2 ended with no result event (exit null SIGTERM)" },
+  { sample: "garden", run: 1, costUsd: 0, status: "error", error: "the run crashed: git failed" },
 ];
 
 test("pass rates count passes over applicable runs, per sample and overall, leaving n/a out", () => {
@@ -27,23 +33,64 @@ test("pass rates count passes over applicable runs, per sample and overall, leav
   });
 });
 
-test("a check below the minimum is named; one that never applied is not", () => {
-  const { overall } = summarize(RESULTS);
-  assert.deepEqual(belowMinimum(overall, 0.6), [{ id: "rules", rate: 0.5 }]);
-  assert.deepEqual(belowMinimum(overall, 0.5), []);
-  assert.deepEqual(belowMinimum({ rules: { passed: 0, applicable: 0 } }, 1), []);
+test("error runs count in no pass rate", () => {
+  assert.deepEqual(summarize([...RESULTS, ...ERRORS]), summarize(RESULTS));
+});
+
+test("the minimum applies per check per sample and overall; a check that never applied has no rate", () => {
+  assert.deepEqual(belowMinimum(summarize(RESULTS), 0.6), [
+    { scope: "shop", id: "rules", passed: 1, applicable: 2 },
+    { scope: "recipe-box", id: "label", passed: 0, applicable: 1 },
+    { scope: "overall", id: "rules", passed: 1, applicable: 2 },
+  ]);
+  assert.deepEqual(belowMinimum(summarize(RESULTS), 0), []);
+  assert.deepEqual(belowMinimum({ samples: {}, overall: { rules: { passed: 0, applicable: 0 } } }, 1), []);
 });
 
 test("the report prints each rate, the cost, the time, each failure and each miss", () => {
   const out = formatReport({ results: RESULTS, min: 0.8, wallMs: 125_000 });
-  assert.match(out, /shop/);
-  assert.match(out, /label\s+2\/2\s+100%/);
-  assert.match(out, /rules\s+1\/2\s+50%/);
+  assert.match(out, /shop \(2 runs\)/);
+  assert.match(out, /label\s+2\/2\s+100\.0%/);
+  assert.match(out, /rules\s+1\/2\s+50\.0%/);
   assert.match(out, /rules\s+0\/0\s+n\/a/);
-  assert.match(out, /Overall[\s\S]*label\s+2\/3\s+67%/);
+  assert.match(out, /Overall \(3 runs\)[\s\S]*label\s+2\/3\s+66\.6%/);
   assert.match(out, /\$3\.00/);
   assert.match(out, /2m 05s/);
   assert.match(out, /shop #1 rules: rule X found in 2 files/);
   assert.match(out, /recipe-box #1 label: Manifest records Adapted/);
-  assert.match(out, /Below the minimum of 80%: label \(67%\), rules \(50%\)/);
+  assert.match(out, /Below the minimum of 80%:/);
+  assert.match(out, /^  shop rules: 1\/2 \(50\.0%\)$/m);
+  assert.match(out, /^  recipe-box label: 0\/1 \(0\.0%\)$/m);
+  assert.match(out, /^  overall label: 2\/3 \(66\.6%\)$/m);
+  assert.match(out, /^  overall rules: 1\/2 \(50\.0%\)$/m);
+  assert.doesNotMatch(out, /^  shop label/m);
+});
+
+test("a rate is truncated, never rounded up to the minimum", () => {
+  /** @type {RunResult[]} */
+  const results = Array.from({ length: 49 }, (_, i) => ({
+    sample: "shop",
+    run: i + 1,
+    costUsd: 0,
+    status: "checked",
+    checks: { label: i < 39 ? pass : fail("no") },
+  }));
+  const out = formatReport({ results, min: 0.8, wallMs: 0 });
+  assert.match(out, /label\s+39\/49\s+79\.5%/);
+  assert.match(out, /^  shop label: 39\/49 \(79\.5%\)$/m);
+  assert.doesNotMatch(out, /Every check met the minimum/);
+});
+
+test("error runs are listed on their own and left out of the run counts", () => {
+  const out = formatReport({ results: [...RESULTS, ...ERRORS], min: 0.8, wallMs: 0 });
+  assert.match(out, /shop \(2 runs\)/);
+  assert.match(out, /Overall \(3 runs\)/);
+  assert.match(out, /Errors \(2 runs, in no pass rate\)\n  shop #3: turn 2 ended with no result event \(exit null SIGTERM\)\n  garden #1: the run crashed: git failed/);
+  assert.match(out, /\$3\.50/);
+});
+
+test("the report says so when no run completed", () => {
+  const out = formatReport({ results: ERRORS, min: 0.8, wallMs: 0 });
+  assert.match(out, /No run completed/);
+  assert.doesNotMatch(out, /Every check met the minimum/);
 });
