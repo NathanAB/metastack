@@ -26,8 +26,9 @@ A release is a version in `skills/metastack/CHANGELOG.md`, a `v<version>` tag on
 	```
 
 	`npm test` fails while the new section lacks a group or a passing line, or while a risk below has no check. CI runs the same suite on every pull request.
-4. Merge the pull request into `main` once CI passes.
-5. Tag the merge commit and publish the release:
+4. Read `README.md` and check that it still matches what ships: the modules, the skill packs, the tested stack, the supported systems, and the install and update commands. The maintainer writes the page and reviews it by hand; no test reads it.
+5. Merge the pull request into `main` once CI passes.
+6. Tag the merge commit and publish the release:
 
 	```sh
 	git tag v<version> <merge commit>

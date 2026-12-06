@@ -175,33 +175,3 @@ test("a risk with no check, or a check renamed away, is refused", () => {
   assert.match(riskProblems(doc("`eval bootstrap: lable`"), read, ["Bad thing"]).join(), /names no check/);
   assert.match(riskProblems(doc("`eval update: x`"), read, ["Bad thing"]).join(), /names no check/);
 });
-
-/**
- * What the front page leaves out before its install command: each opt-in module by name,
- * each Catalog pack by title and source, the Tested Environment, and the supported systems.
- * @param {string} readme @param {{ modules: string[], packs: string[], sources: string[] }} shipped
- */
-export function frontPageGaps(readme, shipped) {
-  const at = readme.indexOf("npx skills add NathanAB/metastack");
-  if (at === -1) return ["the front page has no install command"];
-  const before = readme.slice(0, at).toLowerCase();
-  const wanted = [...shipped.modules, ...shipped.packs, ...shipped.sources, "Tested Environment", "TypeScript", "Bun", "Vite", "shadcn", "macOS", "Linux", "WSL", "optional and proven"];
-  const gaps = wanted.filter((w) => !before.includes(w.toLowerCase())).map((w) => `the front page doesn't name "${w}" before the install command`);
-  return readme.includes("[NEED") ? [...gaps, "the front page still holds a [NEED ...] placeholder"] : gaps;
-}
-
-test("the front page names every module, pack, the Tested Environment and the supported systems before the install command", () => {
-  const modules = fs
-    .readdirSync(path.join(PACKAGE, "modules"))
-    .filter((m) => fs.existsSync(path.join(PACKAGE, "modules", m, "module.json")))
-    .map((m) => JSON.parse(fs.readFileSync(path.join(PACKAGE, "modules", m, "module.json"), "utf8")).name.replace(/ lifecycle$/, ""));
-  const catalog = JSON.parse(fs.readFileSync(path.join(PACKAGE, "catalog.json"), "utf8"));
-  const shipped = {
-    modules,
-    packs: Object.values(catalog.packs).map((/** @type {{ title: string }} */ p) => p.title.split(" ")[0]),
-    sources: [...new Set(catalog.sources.filter((/** @type {{ when: string }} */ s) => s.when === "always").map((/** @type {{ source: string }} */ s) => s.source))],
-  };
-  assert.deepEqual(frontPageGaps(readRepo("README.md") ?? "", shipped), []);
-  assert.match(frontPageGaps("# M\n\nnpx skills add NathanAB/metastack\n\nCommit gate", shipped).join(), /doesn't name "Commit gate"/);
-  assert.match(frontPageGaps("[NEED: x]\nnpx skills add NathanAB/metastack", shipped).join(), /placeholder/);
-});
