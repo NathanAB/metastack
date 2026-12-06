@@ -1,0 +1,13 @@
+{
+  "name": "Supply-chain defaults",
+  "question": "Turn on supply-chain defaults? The package manager refuses any release published in the last 3 days and runs no dependency's install script you haven't approved, dependency update pull requests wait 7 days after a release, and every CI action is pinned to a full commit.",
+  "default": "on",
+  "requires": ["installCommand"],
+  "guardrail": {
+    "trigger": "install",
+    "kinds": ["release-age", "install-scripts"],
+    "optionalKinds": [],
+    "settings": ["update-cooldown", "pinned-actions"],
+    "config": ["bunfig.toml", ".npmrc", "pnpm-workspace.yaml", ".yarnrc.yml"]
+  }
+}
