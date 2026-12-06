@@ -12,9 +12,11 @@ The `guardrail` key of `modules/<m>/module.json` lists the `kinds` a Proof must 
 
 Start from the module guide's plant table. For each kind in `kinds`, and each optional kind the maintainer turned on, write one violation:
 
-- `file`: a new path whose name starts with `planted` (`src/planted-lint.ts`; a test: `src/planted.test.ts` or the stack's equivalent). It must not exist yet.
+- `file`: a new path whose name starts with `planted` (`src/planted-lint.ts`; a test: `src/planted.test.ts` or the stack's equivalent). It must not exist yet, and must sit in the working tree, not inside a `.git` folder.
 - `planted`: the whole text of that file. Make it the smallest violation of that kind and nothing else, in the repository's own style (semicolons, quotes, indentation), so it passes every check the Guardrail runs before the one it targets: a lint violation the type checker would also catch proves the type check, not the linter.
 - `fix`: words the Guardrail's output must contain, naming what to change: at least 8 characters of the refusing tool's own message for that violation, not part of the planted path, and never a line the Guardrail prints on every failure. The plant table gives them for the Tested Environment.
+
+The Installer can't tell which of a Guardrail's steps refused a plant. It checks only that the run failed and that the output names the file and holds the `fix` words, so the `kind` you write is your claim. A `format` plant the linter refuses first still records as proving `format`. Keep each plant clean for every step but its own, and take the `fix` words from a message only the targeted tool prints.
 
 ## 2. Hand it to the Installer
 
@@ -48,4 +50,4 @@ After every Guardrail is proven, run `node <skill folder>/scripts/install.mjs --
 - for each Guardrail that is not enforced: that it is not enforced, and why;
 - each kind a Guardrail does not check, and why.
 
-A Proof goes stale when its Guardrail changes. `install.mjs --proof` with nothing on stdin replays every recorded Proof and drops each one that no longer blocks, and every Update does the same at its end. `--rules` leaves out a Guardrail whose files the Manifest records are gone. Both check the Manifest's recorded command and Proofs as a fresh one is checked, and treat a record that fails as no Proof.
+A Proof goes stale when its Guardrail changes. `install.mjs --proof` with nothing on stdin replays every recorded Proof and drops each one that no longer blocks, and every Update does the same at its end. `--rules` runs no Guardrail. It leaves out a Guardrail when a Managed File it relies on is gone or no longer what Metastack wrote, and a commit Guardrail when git runs no executable pre-commit hook (`core.hooksPath` unset, say). Any other break, such as a hook runner that no longer calls the hook or a check that no longer refuses, shows only when the Proof is replayed. Both check the Manifest's recorded command and Proofs as a fresh one is checked, and treat a record that fails as no Proof.

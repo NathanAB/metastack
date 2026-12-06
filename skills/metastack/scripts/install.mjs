@@ -696,6 +696,7 @@ function proofPath(repo, file, label) {
     return { problem: `${label} ${file} must be relative to the repository, with no "..".` };
   }
   const rel = path.posix.normalize(p);
+  if (rel.split("/").some((s) => s.toLowerCase() === ".git")) return { problem: `${label} ${rel} is inside git's own folder; plant in the working tree.` };
   try {
     assertInside(repo, rel);
   } catch (e) {
@@ -1026,7 +1027,7 @@ function readPlanting(repo, marker) {
 }
 
 /**
- * Removes a planted file, unstages it and undoes the commit it made, then deletes the record.
+ * Removes a planted file, unstages everything (a hook may have staged other files) and undoes the commit it made, then deletes the record.
  * Stops, keeping the record for the next run, while git holds the index or a git step fails, and
  * leaves HEAD alone unless it is the Proof's own commit on top of the commit the Proof started from.
  * @param {string} repo @param {Planting} planting @param {string} marker
@@ -1058,7 +1059,8 @@ function undoPlant(repo, planting, marker) {
     }
     step(planting.head ? ["reset", "-q", "--soft", planting.head] : ["update-ref", "-d", "HEAD"]);
   }
-  step(["rm", "-q", "--cached", "--ignore-unmatch", "--", planting.file]);
+  // The Proof started from an empty index, so reset all of it: a hook may have staged other files too.
+  step(planting.head ? ["reset", "-q", planting.head] : ["read-tree", "--empty"]);
   fs.rmSync(path.join(repo, planting.file), { force: true });
   // An install Proof's folder also holds the copied settings, the install and its caches.
   if (planting.tree) fs.rmSync(path.join(repo, planting.tree), { recursive: true, force: true });
@@ -1357,9 +1359,35 @@ async function replayProofs(repo, pkg, manifest) {
   return { lines, failed };
 }
 
-/** The first file the Manifest records for a module that is gone from the working tree, or null. */
-function goneFileOf(/** @type {string} */ repo, /** @type {Manifest} */ manifest, /** @type {string} */ module) {
-  return Object.keys(manifest.files).find((p) => manifest.files[p].module === module && !fs.existsSync(path.join(repo, p))) ?? null;
+/**
+ * Why a proven Guardrail can't be working without a replay, or null: a Managed File it relies on,
+ * its module's own or one it shares, is gone or no longer what Metastack wrote; or, for a commit
+ * Guardrail, git runs no pre-commit hook. A cheap check: only a replay shows the Guardrail still refuses.
+ * @param {string} repo @param {string} pkg @param {Manifest} manifest @param {string} module @param {GuardrailDef} def
+ */
+function disarmedBy(repo, pkg, manifest, module, def) {
+  const shared = Object.values(readModuleDef(pkg, module)?.sharedFiles ?? {}).flat();
+  for (const [p, e] of Object.entries(manifest.files)) {
+    if (e.module !== module && !shared.includes(p)) continue;
+    const disk = path.join(repo, p);
+    if (!fs.existsSync(disk)) return `${p} is gone. Restore it`;
+    let bytes = null;
+    try {
+      assertInside(repo, p);
+      bytes = fs.readFileSync(disk);
+    } catch {}
+    if (e.kind === "managed" && (!bytes || fingerprint(bytes) !== e.fingerprint)) {
+      return `${p} changed since Metastack wrote it. Restore it with git checkout, or keep the change with an Update's --keep ${p}`;
+    }
+  }
+  if (def.trigger === "commit") {
+    const hook = git(["rev-parse", "--git-path", "hooks/pre-commit"], repo).stdout.trim();
+    const st = hook ? fs.statSync(path.resolve(repo, hook), { throwIfNoEntry: false }) : undefined;
+    if (!st?.isFile() || !(st.mode & 0o111)) {
+      return `git runs no pre-commit hook: ${hook || "hooks/pre-commit"} is missing or not executable. Point core.hooksPath at the hook's folder with the step that sets it, such as the prepare script`;
+    }
+  }
+  return null;
 }
 
 /** Whether a repository file, read only inside the repository, holds the given text; with key, inside that top-level key of the JSON file. */
@@ -1373,7 +1401,7 @@ function fileHolds(/** @type {string} */ repo, /** @type {string} */ rel, /** @t
   }
 }
 
-/** Prints the root map's rule rows for the enabled modules; a Guardrail's only while it is proven and its files are all there. */
+/** Prints the root map's rule rows for the enabled modules; a Guardrail's only while it is proven and disarmedBy finds nothing. */
 function printRules(/** @type {string} */ repo, /** @type {string} */ pkg, /** @type {Manifest} */ manifest) {
   /** @type {string[]} */
   const lines = [];
@@ -1390,9 +1418,9 @@ function printRules(/** @type {string} */ repo, /** @type {string} */ pkg, /** @
       notes.push(`Not enforced: ${def.name}, because its record in ${MANIFEST} is refused: ${refused.join(" ")} Prove the Guardrail again; leave its row out of the root map and tell the maintainer.`);
       continue;
     }
-    const gone = def ? goneFileOf(repo, manifest, module) : null;
-    if (def && gone) {
-      notes.push(`Not enforced: ${def.name}, because ${gone} is gone. Restore it and prove the Guardrail again; leave its row out of the root map and tell the maintainer.`);
+    const disarmed = def ? disarmedBy(repo, pkg, manifest, module, def) : null;
+    if (disarmed) {
+      notes.push(`Not enforced: ${def?.name}, because ${disarmed}, and prove the Guardrail again; leave its row out of the root map and tell the maintainer.`);
       continue;
     }
     const file = path.join(pkg, "modules", module, "rules.md");

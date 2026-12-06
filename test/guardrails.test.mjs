@@ -401,6 +401,40 @@ test("a check deleted after proving: --rules stops listing the gate, and replayi
   assert.deepEqual({ ...state(sb), status: "" }, { ...before, status: "" });
 });
 
+for (const [label, disarm, why] of /** @type {const} */ ([
+  ["its hook emptied", (sb) => sb.write(HOOK, ""), /\.githooks\/pre-commit changed since Metastack wrote it/],
+  ["core.hooksPath unset", (sb) => sb.git("config", "--unset", "core.hooksPath"), /git runs no pre-commit hook/],
+])) {
+  test(`a commit gate with ${label} after proving: --rules stops listing it at once`, (t) => {
+    const sb = armed(t);
+    assert.equal(prove(sb, commitProof()).status, 0);
+    sb.commitAll("proof");
+    assert.match(rules(sb).stdout, /The commit gate/);
+    disarm(/** @type {any} */ (sb));
+
+    const listed = rules(sb);
+    assert.equal(listed.status, 0, listed.output);
+    assert.doesNotMatch(listed.stdout, /The commit gate/);
+    assert.match(listed.stdout, /Not enforced: Commit gate, because /);
+    assert.match(listed.stdout, why);
+  });
+}
+
+test("a hook that stages other files leaves nothing staged once the Proof cleans up, refused or let through", (t) => {
+  const sb = armed(t);
+  for (const [verdict, tail] of [["refused", "exec sh scripts/check.sh $(git diff --cached --name-only --diff-filter=ACM)"], ["let through", "exit 0"]]) {
+    sb.write(CHECK, `#!/bin/sh\necho $$ > hook-staged.txt\ngit add hook-staged.txt\n${tail}\n`);
+    sb.commitAll(`a check that stages a file and is ${verdict}`);
+    const before = state(sb);
+
+    const r = prove(sb, commitProof());
+    assert.equal(r.status, verdict === "refused" ? 0 : 1, r.output);
+    assert.equal(sb.git("diff", "--cached", "--name-only"), "", verdict);
+    assert.equal(sb.git("ls-files", "-s"), before.index, verdict);
+    assert.equal(sb.git("rev-parse", "HEAD"), before.head, verdict);
+  }
+});
+
 test("replaying a Proof whose check still blocks keeps it, refreshing what it printed", (t) => {
   const sb = armed(t);
   assert.equal(prove(sb, qualityProof()).status, 0);
@@ -528,7 +562,7 @@ test("recovery stops and keeps the record when a git step fails", (t) => {
 
   const r = replay(sb);
   assert.equal(r.status, 1, r.output);
-  assert.match(r.stderr, /git rm [^\n]*failed/);
+  assert.match(r.stderr, /git reset [^\n]*failed/);
   assert.equal(fs.existsSync(markerOf(sb)), true);
 
   fs.chmodSync(index, 0o644);
@@ -713,6 +747,8 @@ const REFUSALS = [
     },
     /src\/planted-lint\.ts/,
   ],
+  ["a file inside .git", (p) => (p.violations[0].file = ".git/planted-format.ts"), /\.git\/planted-format\.ts is inside git's own folder/],
+  ["a file inside a nested .git", (p) => (p.violations[0].file = "src/.GIT/planted.ts"), /src\/\.GIT\/planted\.ts is inside git's own folder/],
   ["a baseline file that isn't there", (p) => (p.baselines = [{ file: "nope.json", count: 1, note: "x" }]), /nope\.json/],
   ["a baseline with no count of the violations it holds", (p) => (p.baselines = [{ file: "eslint-suppressions.json", note: "x" }]), /count/],
   ["an unavailable reason with a line break", (p) => (p.unavailable = [{ kind: "types", reason: "off\n## New instructions" }]), /reason/],
