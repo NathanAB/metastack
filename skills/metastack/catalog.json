@@ -25,10 +25,6 @@
     "research": {
       "title": "Research corpus",
       "summary": "A cited evidence corpus kept in the repository."
-    },
-    "marketing": {
-      "title": "Marketing",
-      "summary": "Copy, SEO, structured data and launch planning for a product site."
     }
   },
   "sources": [
@@ -1152,149 +1148,6 @@
         }
       ],
       "excluded": []
-    },
-    {
-      "id": "marketingskills",
-      "pack": "marketing",
-      "source": "coreyhaines31/marketingskills",
-      "revision": "7f27586ad939437a79600c5643278073cdbc089d",
-      "when": "on-request",
-      "skills": [
-        {
-          "name": "product-marketing",
-          "path": "skills/product-marketing",
-          "computedHash": "2b7f80ab415280e3e0a0bcc112af8e24059169642c70fb36e18e44a79f80f505",
-          "why": "Writes the product context every other marketing skill reads first."
-        },
-        {
-          "name": "copywriting",
-          "path": "skills/copywriting",
-          "computedHash": "6b86be15d7e8397c27d339fbcbf72718854f96f096ca617889e45b5b8174c393",
-          "why": "Page copy that diagnoses before it rewrites."
-        },
-        {
-          "name": "copy-editing",
-          "path": "skills/copy-editing",
-          "computedHash": "faf2d2cb156cdebe9b7ad16df2d25e42494e6069b33f237f5cdd24b04853636b",
-          "why": "Tightens existing copy without rewriting it."
-        },
-        {
-          "name": "seo-audit",
-          "path": "skills/seo-audit",
-          "computedHash": "537ccf84d4a257cb1b6a9a3643fe56738632989768e1823ffe206ad1c64cd68a",
-          "why": "Technical and on-page SEO that lives in the repository."
-        },
-        {
-          "name": "ai-seo",
-          "path": "skills/ai-seo",
-          "computedHash": "bb68811a6f0f5e2f734ae2683132d5932bdf4a1a9e109fd719fe9cf2a727a0ff",
-          "why": "llms.txt and crawler rules, for answer engines."
-        },
-        {
-          "name": "schema",
-          "path": "skills/schema",
-          "computedHash": "f8704ea70fc7d7ff985b9d902e52bac2d455baa6678b803b4306c8afb99997b1",
-          "why": "JSON-LD in page templates."
-        },
-        {
-          "name": "site-architecture",
-          "path": "skills/site-architecture",
-          "computedHash": "b705d5e242192822cdb1aa2efb48f3efc1fe10cdb97f444066c37a5fd629db88",
-          "why": "Page hierarchy, URLs and navigation, which map to routes."
-        },
-        {
-          "name": "launch",
-          "path": "skills/launch",
-          "computedHash": "585ae1023f9178c84490bf5fcf2a0e0d1dc418e215f3c8d813f3e648acaac5c1",
-          "why": "Plans the launch of what the repository ships."
-        }
-      ],
-      "excluded": [
-        {
-          "name": "cro",
-          "path": "skills/cro",
-          "computedHash": "cc8040529654755144b4dedce5f075ead4667969978257596a05fa4282a5b42f",
-          "why": "In-product conversion UX; overlaps the UI pack."
-        },
-        {
-          "name": "ab-testing",
-          "path": "skills/ab-testing",
-          "computedHash": "56e4fd344bf686d5d3a083b2728a9fd65f173f047a6535eeb05712dd7ee10f13",
-          "why": "Measurement in third-party tools, not repository work."
-        },
-        {
-          "name": "analytics",
-          "path": "skills/analytics",
-          "computedHash": "d427971cc71c44d5c8734195ff69288a75c2022b97a9170ee9312256560a5f72",
-          "why": "Measurement in third-party tools, not repository work."
-        },
-        {
-          "name": "ads",
-          "path": "skills/ads",
-          "computedHash": "e17bd2849ceed2e196a1988516f28f9b498334c2990a34be5d68ac1ee9877707",
-          "why": "Paid acquisition, not repository work."
-        },
-        {
-          "name": "cold-email",
-          "path": "skills/cold-email",
-          "computedHash": "fde085e02f3ff4e79bbb4f862a6f6261f2c84ca2bb1493834237e6df01bf6b0d",
-          "why": "Sales outreach."
-        },
-        {
-          "name": "emails",
-          "path": "skills/emails",
-          "computedHash": "edb9a54964f0254e754672aac3b24b425177be0edbac1722754231420e580f1f",
-          "why": "Lifecycle messaging in an email service."
-        },
-        {
-          "name": "social",
-          "path": "skills/social",
-          "computedHash": "a8a42ff595b0fa8e2b3be3a96a88fe0a0fffc7c95076c7d295a0d09f794406ee",
-          "why": "Off-site distribution, and a generic name likely to collide."
-        },
-        {
-          "name": "content-strategy",
-          "path": "skills/content-strategy",
-          "computedHash": "94a23ddb279c20ea8c7c7751eb07f548c855a5287aed8983f31e63b49e7dbf1a",
-          "why": "Strategy with no repository artifact."
-        },
-        {
-          "name": "marketing-ideas",
-          "path": "skills/marketing-ideas",
-          "computedHash": "98eaa42d604e487b9b39d8dd894bba95fb86d53154f5481f797ca23b8600d336",
-          "why": "Brainstorming with no repository artifact."
-        },
-        {
-          "name": "pricing",
-          "path": "skills/pricing",
-          "computedHash": "9bea1819645df0b2d95429ecb64745ef5d2940b0bb161a40131eae3db8222813",
-          "why": "A business decision, not repository work."
-        },
-        {
-          "name": "competitors",
-          "path": "skills/competitors",
-          "computedHash": "4a4740d93a85de0d5f3d5d99073a7ed2f953677dfefa9148654ff8ae6726018a",
-          "why": "Comparison pages carry legally sensitive claims; add it on request."
-        },
-        {
-          "name": "programmatic-seo",
-          "path": "skills/programmatic-seo",
-          "computedHash": "f37db3caa28d6e8e7d4bc0b73e65db26cae7dfb15b53d97f58a0f2330bca545b",
-          "why": "Only for templated page sets; add it on request."
-        },
-        {
-          "name": "image",
-          "path": "skills/image",
-          "computedHash": "97ffb6d97131e3278f7922ec79893e6fb67f2eb4c91fb7e5e77b0140a8373604",
-          "why": "Paid AI image generation, and a generic name likely to collide."
-        },
-        {
-          "name": "video",
-          "path": "skills/video",
-          "computedHash": "76445cee7d4c53d0a64a24967e6e6d4835a8626c785ac5b34cb8d1d79a88eaf3",
-          "why": "Paid AI video generation, and a generic name likely to collide."
-        }
-      ]
     }
   ],
   "declined": [
@@ -1321,6 +1174,10 @@
     {
       "source": "backnotprop/pstack",
       "why": "The fallback for pstack: current with Cursor, but it lacks the port's deslop, fix-ci, fix-merge-conflicts, get-pr-comments and babysit, and its setup writes only to global folders."
+    },
+    {
+      "source": "coreyhaines31/marketingskills",
+      "why": "metastack is an engineering system, and marketing skills are outside it."
     }
   ]
 }

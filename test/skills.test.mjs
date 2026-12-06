@@ -47,7 +47,7 @@ function catalog() {
       building: { title: "Building", summary: "Build and verify changes." },
       ui: { title: "UI", summary: "Build interfaces." },
       infra: { title: "Infrastructure", summary: "Write Terraform." },
-      marketing: { title: "Marketing", summary: "Write copy." },
+      docs: { title: "Docs", summary: "Write documentation." },
     },
     sources: [
       {
@@ -66,10 +66,10 @@ function catalog() {
       { id: "design", pack: "ui", source: "acme/design", revision: E, when: "ui", skills: [skill("frontend-polish")], excluded: [left("logo-maker")] },
       { id: "tf", pack: "infra", source: "hashicorp/agent-skills", revision: F, when: "terraform", skills: [skill("terraform-style")], excluded: [] },
       {
-        id: "mkt", pack: "marketing", source: "acme/marketing", revision: G, when: "on-request",
-        skills: [skill("copywriting"), skill("seo")], excluded: [left("cold-email")],
+        id: "docs", pack: "docs", source: "acme/docs", revision: G, when: "on-request",
+        skills: [skill("readme"), skill("changelog")], excluded: [left("api-docs")],
       },
-      { id: "mkt2", pack: "marketing", source: "acme/more-marketing", revision: H, when: "on-request", skills: [skill("launch")], excluded: [left("cold-email")] },
+      { id: "docs2", pack: "docs", source: "acme/more-docs", revision: H, when: "on-request", skills: [skill("adr")], excluded: [left("api-docs")] },
     ],
     declined: [{ source: "someone/everything", why: "too broad" }],
   };
@@ -191,8 +191,8 @@ test("selection takes every entry whose trait holds, in Catalog order", () => {
 
 test("selection adds packs on request, adds named skills and drops others", () => {
   const c = validateCatalog(catalog());
-  const s = selectSkills(c, PLAIN, { packs: ["marketing"], add: ["loop-me", "bro"], drop: ["triage", "tdd"] });
-  assert.deepEqual(s, ["setup-matt", "grilling", "loop-me", "setup-pstack", "poteto-mode", "bro", "copywriting", "seo", "launch"]);
+  const s = selectSkills(c, PLAIN, { packs: ["docs"], add: ["loop-me", "bro"], drop: ["triage", "tdd"] });
+  assert.deepEqual(s, ["setup-matt", "grilling", "loop-me", "setup-pstack", "poteto-mode", "bro", "readme", "changelog", "adr"]);
   assert.ok(!selectSkills(c, PLAIN, { add: ["loop-me"], drop: ["loop-me"] }).includes("loop-me"), "a drop wins over an add");
 });
 
@@ -205,15 +205,15 @@ test("an added name resolves to the entry that chose it, else the one entry that
   const c = validateCatalog(catalog());
   assert.equal(entryOf(c, "tdd").id, "pstack");
   assert.equal(entryOf(c, "loop-me").id, "matt");
-  assert.throws(() => entryOf(c, "cold-email"), /cold-email.*"mkt".*"mkt2"/s);
-  assert.throws(() => selectSkills(c, PLAIN, { add: ["cold-email"] }), /cold-email.*"mkt".*"mkt2"/s);
+  assert.throws(() => entryOf(c, "api-docs"), /api-docs.*"docs".*"docs2"/s);
+  assert.throws(() => selectSkills(c, PLAIN, { add: ["api-docs"] }), /api-docs.*"docs".*"docs2"/s);
 });
 
 for (const [label, choice, message] of /** @type {const} */ ([
-  ["an unknown pack", { packs: ["games"] }, /games.*planning, building, ui, infra, marketing/s],
+  ["an unknown pack", { packs: ["games"] }, /games.*planning, building, ui, infra, docs/s],
   ["an unknown added skill", { add: ["nope"] }, /nope.*grilling/s],
   ["an unknown dropped skill", { drop: ["nope"] }, /nope.*grilling/s],
-  ["packs that isn't a list", { packs: "ui" }, /packs/],
+  ["packs that isn't a list", { packs: "ui" }, /skills\.packs must be a list of names/],
 ])) {
   test(`selection refuses ${label}, listing the valid names`, () => {
     const c = validateCatalog(catalog());
@@ -230,7 +230,7 @@ test("the offer has one line per pack whose trait holds, and names the packs on 
   assert.match(lines[0], /^Planning: mattpocock\/skills, 3 skills\. Grill a plan and triage issues\. Offered because every repository/);
   assert.match(lines[1], /^Building: michael-denyer\/pstack-claude \(origin: cursor\/plugins \(folder pstack\/\), written for Cursor\), acme\/ops, 4 skills\./);
   assert.match(lines[2], /^UI: shadcn\/ui, acme\/design, 2 skills\..*Offered because .*shadcn.*UI/i);
-  assert.equal(lines[3], "On request, by the id to name in skills.packs: marketing (Marketing, 3 skills).");
+  assert.equal(lines[3], "On request, by the id to name in skills.packs: docs (Docs, 3 skills).");
   assert.doesNotMatch(out, /Infrastructure|grilling/);
 });
 
@@ -249,7 +249,7 @@ test("the offer names a source once when two of its entries apply", () => {
 test("--full lists the skills of each pack on request under the on-request line", () => {
   const out = offerText(validateCatalog(catalog()), PLAIN, { full: true });
   const tail = out.slice(out.indexOf("On request"));
-  for (const line of ["  copywriting: why copywriting", "  launch: why launch", "  left out: cold-email: not cold-email"]) assert.ok(tail.includes(line + "\n"), `missing ${line} in\n${tail}`);
+  for (const line of ["  readme: why readme", "  adr: why adr", "  left out: api-docs: not api-docs"]) assert.ok(tail.includes(line + "\n"), `missing ${line} in\n${tail}`);
 });
 
 test("a repository without a UI hears of no UI pack or UI skill, even with --full", () => {
@@ -343,7 +343,7 @@ test("a new selection removes a marked skill the maintainer dropped, and reinsta
  * `content` installs other text for a skill.
  * @param {string} repo @param {{ failAt?: number, skipLock?: boolean, content?: Record<string, string> }} [opts]
  */
-function fakeCli(repo, { failAt = -1, skipLock = false, content = {} } = {}) {
+function fakeCli(repo, { failAt = -1, skipLock = false, content = {}, onDisk = {}, skillPaths = {} } = {}) {
   /** @type {{ cmd: string, args: string[], cwd: string }[]} */
   const calls = [];
   const file = path.join(repo, "skills-lock.json");
@@ -371,11 +371,11 @@ function fakeCli(repo, { failAt = -1, skipLock = false, content = {} } = {}) {
       const folders = agents.map((a) => /** @type {Record<string, string>} */ (FOLDER)[a]);
       for (const name of rest.slice(rest.indexOf("--skill") + 1, rest.indexOf("--"))) {
         const text = content[name] ?? skillText(name);
-        if (!skipLock) lock.skills[name] = { source, ref: rev, commit: rev, sourceType: "github", skillPath: `skills/${name}/SKILL.md`, computedHash: hashOf(text) };
+        if (!skipLock) lock.skills[name] = { source, ref: rev, commit: rev, sourceType: "github", skillPath: skillPaths[name] ?? `skills/${name}/SKILL.md`, computedHash: hashOf(text) };
         const [first, ...others] = folders.map((f) => path.join(repo, f, name));
         fs.rmSync(first, { recursive: true, force: true });
         fs.mkdirSync(first, { recursive: true });
-        fs.writeFileSync(path.join(first, "SKILL.md"), text);
+        fs.writeFileSync(path.join(first, "SKILL.md"), onDisk[name] ?? text);
         for (const o of others) {
           fs.rmSync(o, { recursive: true, force: true });
           fs.mkdirSync(path.dirname(o), { recursive: true });
@@ -639,6 +639,23 @@ test("a skill installed with other content than the Catalog's computedHash is un
   assert.deepEqual(skillTree(sb.repo), before.tree);
   assert.deepEqual(sb.read(MANIFEST), before.manifest);
 });
+
+for (const [label, fault, message] of /** @type {const} */ ([
+  ["from another path than the Catalog's", { skillPaths: { grilling: "skills/elsewhere/SKILL.md" } }, /grilling: installed from skills\/elsewhere\/SKILL\.md, not skills\/grilling\/SKILL\.md/],
+  ["with files that differ from the lock's computedHash", { onDisk: { grilling: "---\nname: grilling\n---\nsomething else\n" } }, /grilling: \.agents\/skills\/grilling doesn't match skills-lock\.json/],
+])) {
+  test(`a skill installed ${label} is undone: folders, lock and Manifest as before`, (t) => {
+    const sb = bootstrapped(t);
+    const before = { tree: skillTree(sb.repo), manifest: sb.read(MANIFEST) };
+    const { run } = fakeCli(sb.repo, fault);
+    assert.throws(
+      () => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS), run }),
+      (/** @type {any} */ e) => e.code === 1 && message.test(e.message) && /back as they were/.test(e.message),
+    );
+    assert.deepEqual(skillTree(sb.repo), before.tree);
+    assert.deepEqual(sb.read(MANIFEST), before.manifest);
+  });
+}
 
 test("an Update whose add fails after its remove puts the removed skill back", (t) => {
   const sb = applied(t);

@@ -57,7 +57,7 @@ One JSON object, with every value the maintainer confirmed:
   "modules": ["commit-gate", "quality-gate", "worktree"],
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
   "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", "tsconfig.test.json", ".github/workflows/quality-gate.yml"],
-  "skills": { "packs": ["marketing"], "add": [], "drop": ["retro"] },
+  "skills": { "packs": ["research"], "add": [], "drop": ["retro"] },
   "skillFolders": "committed"
 }
 ```
