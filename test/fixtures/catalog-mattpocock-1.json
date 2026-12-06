@@ -18,13 +18,13 @@
         {
           "name": "grilling",
           "path": "skills/productivity/grilling",
-          "hash": "sha256:22da26e2b6cc921f243a6d5bed3df62a64a928822a0ee10b94ebdd6acf2d30ed",
+          "computedHash": "485451958784497cd4c4dbea13cb5bbb579da58fac0d0e45f3bcb310fab68ac7",
           "why": "Grill a plan before building it."
         },
         {
           "name": "triage",
           "path": "skills/engineering/triage",
-          "hash": "sha256:f656e783c40fd58d45c5823039fedbafefb775425d64ecc60697cbf2e07b02f1",
+          "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
           "why": "Triage incoming issues."
         }
       ],
@@ -32,7 +32,7 @@
         {
           "name": "grill-me",
           "path": "skills/productivity/grill-me",
-          "hash": "sha256:7e1993ae9f97d876f115fd6528071875bae7a50bd6f9d55eb2222cc255b1ab0a",
+          "computedHash": "ab1acb9fbd9eaee03da254abb8a8de228d1e7a07475fe959da4a5eefa34ea4b9",
           "why": "Left for the network test's maintainer to install by hand."
         }
       ]

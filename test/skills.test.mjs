@@ -12,10 +12,7 @@ import {
   TRAITS,
   apply,
   check,
-  contentHash,
   entryOf,
-  folderHash,
-  frontmatterName,
   offerText,
   plan,
   selectSkills,
@@ -28,19 +25,17 @@ const NO_REAL_CATALOG = !fs.existsSync(REAL_CATALOG) && "skills/metastack/catalo
 const sha = (/** @type {string} */ c) => c.repeat(40);
 const [A, B, C, D, E, F, G, H] = ["a", "b", "c", "d", "e", "f", "1", "2"].map(sha);
 
-/** What the stand-in skills CLI and GitHub hold for a skill: one SKILL.md. */
+/** What the stand-in skills CLI installs for a skill: one SKILL.md, and its computedHash. */
 const skillText = (/** @type {string} */ name) => `---\nname: ${name}\n---\n`;
-const blob = (/** @type {string} */ text) => createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0`).update(text).digest("hex");
-const hashOf = (/** @type {string} */ name, text = skillText(name)) => contentHash([["SKILL.md", blob(text)]]);
-const skill = (/** @type {string} */ name, dir = "skills") => ({ name, path: `${dir}/${name}`, hash: hashOf(name), why: `why ${name}` });
-const left = (/** @type {string} */ name, why = `not ${name}`) => ({ name, path: `skills/${name}`, hash: hashOf(name), why });
+const hashOf = (/** @type {string} */ text) => createHash("sha256").update(text).digest("hex");
+const skill = (/** @type {string} */ name, dir = "skills") => ({ name, path: `${dir}/${name}`, computedHash: hashOf(skillText(name)), why: `why ${name}` });
+const left = (/** @type {string} */ name, why = `not ${name}`) => ({ name, path: `skills/${name}`, computedHash: hashOf(skillText(name)), why });
 
 const AGENTS = ["universal", "claude-code"];
 /** @param {string} source @param {string[]} names */
 const addCmd = (source, names, copy = false) => ["add", "-y", ...(copy ? ["--copy"] : []), "-a", ...AGENTS, "--skill", ...names, "--", source];
 const removeCmd = (/** @type {string[]} */ ...names) => ["remove", "-y", "--", ...names];
-/** The Manifest's record of installed skills: each name with its content hash. */
-const marksOf = (/** @type {string[]} */ ...names) => Object.fromEntries(names.map((n) => [n, hashOf(n)]));
+
 
 /** A small Catalog shaped like the real one. Each call returns a fresh copy. */
 function catalog() {
@@ -159,8 +154,8 @@ const BAD = [
   ["a source that climbs out", (c) => (c.sources[0].source = "../.."), /"matt".*source/s],
   ["a source that starts like an option", (c) => (c.sources[0].source = "-x/y"), /"matt".*source/s],
   ["a skill path that climbs out", (c) => (c.sources[0].skills[1].path = "skills/../../x"), /"matt".*skills\[1\]\.path/s],
-  ["a skill with no hash", (c) => delete c.sources[0].skills[1].hash, /"matt".*skills\[1\].*hash/s],
-  ["an excluded skill with a malformed hash", (c) => (c.sources[1].excluded[0].hash = "md5:abc"), /"pstack".*excluded\[0\]\.hash/s],
+  ["a skill with no computedHash", (c) => delete c.sources[0].skills[1].computedHash, /"matt".*skills\[1\].*computedHash/s],
+  ["an excluded skill with a malformed computedHash", (c) => (c.sources[1].excluded[0].computedHash = "abc"), /"pstack".*excluded\[0\]\.computedHash/s],
 ];
 for (const [label, mutate, message] of BAD) {
   test(`a Catalog with ${label} is refused, naming the entry and field`, () => {
@@ -341,9 +336,11 @@ test("a new selection removes a marked skill the maintainer dropped, and reinsta
 // --- Apply -----------------------------------------------------------------
 
 /**
- * A stand-in for `npx -y skills@... add|remove`: records each call, and writes
- * skill folders and skills-lock.json the way the real CLI does. `failAt` fails
- * that call; `skipLock` leaves the lock alone; `content` writes other text for a skill.
+ * A stand-in for `npx -y skills@... add|remove|list`: records each add and
+ * remove, and writes skill folders and skills-lock.json the way the real CLI
+ * does. `list --json` says "modified" when the first copy no longer matches the
+ * lock. `failAt` fails that add or remove; `skipLock` leaves the lock alone;
+ * `content` installs other text for a skill.
  * @param {string} repo @param {{ failAt?: number, skipLock?: boolean, content?: Record<string, string> }} [opts]
  */
 function fakeCli(repo, { failAt = -1, skipLock = false, content = {} } = {}) {
@@ -351,23 +348,34 @@ function fakeCli(repo, { failAt = -1, skipLock = false, content = {} } = {}) {
   const calls = [];
   const file = path.join(repo, "skills-lock.json");
   const FOLDER = { universal: ".agents/skills", "claude-code": ".claude/skills" };
+  const readLock = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { version: 2, skills: {} });
   /** @param {string} cmd @param {string[]} args @param {{ cwd: string }} opts */
   const run = (cmd, args, { cwd }) => {
-    calls.push({ cmd, args, cwd });
-    if (calls.length - 1 === failAt) return { status: 1, output: "boom from the skills CLI" };
-    const lock = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { version: 2, skills: {} };
     const [, , verb, ...rest] = args;
+    const lock = readLock();
+    if (verb === "list") {
+      const list = Object.entries(lock.skills).flatMap(([name, entry]) => {
+        const skillMd = path.join(repo, FOLDER.universal, name, "SKILL.md");
+        if (!fs.existsSync(skillMd)) return [];
+        const status = hashOf(fs.readFileSync(skillMd, "utf8")) === /** @type {any} */ (entry).computedHash ? "tracked" : "modified";
+        return [{ name, path: path.dirname(skillMd), scope: "project", status }];
+      });
+      return { status: 0, stdout: JSON.stringify(list), output: "" };
+    }
+    calls.push({ cmd, args, cwd });
+    if (calls.length - 1 === failAt) return { status: 1, stdout: "", output: "boom from the skills CLI" };
     const after = rest.slice(rest.indexOf("--") + 1);
     if (verb === "add") {
       const [source, rev] = after[0].split("#");
       const agents = rest.slice(rest.indexOf("-a") + 1, rest.indexOf("--skill"));
       const folders = agents.map((a) => /** @type {Record<string, string>} */ (FOLDER)[a]);
       for (const name of rest.slice(rest.indexOf("--skill") + 1, rest.indexOf("--"))) {
-        if (!skipLock) lock.skills[name] = { source, ref: rev, commit: rev, sourceType: "github" };
+        const text = content[name] ?? skillText(name);
+        if (!skipLock) lock.skills[name] = { source, ref: rev, commit: rev, sourceType: "github", skillPath: `skills/${name}/SKILL.md`, computedHash: hashOf(text) };
         const [first, ...others] = folders.map((f) => path.join(repo, f, name));
         fs.rmSync(first, { recursive: true, force: true });
         fs.mkdirSync(first, { recursive: true });
-        fs.writeFileSync(path.join(first, "SKILL.md"), content[name] ?? skillText(name));
+        fs.writeFileSync(path.join(first, "SKILL.md"), text);
         for (const o of others) {
           fs.rmSync(o, { recursive: true, force: true });
           fs.mkdirSync(path.dirname(o), { recursive: true });
@@ -382,7 +390,7 @@ function fakeCli(repo, { failAt = -1, skipLock = false, content = {} } = {}) {
       }
     }
     fs.writeFileSync(file, JSON.stringify(lock, null, 2) + "\n");
-    return { status: 0, output: "" };
+    return { status: 0, stdout: "", output: "" };
   };
   return { run, calls };
 }
@@ -430,7 +438,7 @@ test("apply runs the planned commands in the repo, marks the skills and prints t
     folders: "committed",
     agents: AGENTS,
     choice: { packs: [], add: [], drop: ["frontend-polish", "shadcn-ui", "observability"] },
-    installed: marksOf("grilling", "poteto-mode", "setup-matt", "setup-pstack", "tdd", "triage"),
+    installed: ["grilling", "poteto-mode", "setup-matt", "setup-pstack", "tdd", "triage"],
   });
   assert.equal(sb.read(MANIFEST).toString(), JSON.stringify(m, null, 2) + "\n");
   const out = lines.join("\n");
@@ -450,7 +458,7 @@ test("an Update without answers moves pins, removes dropped skills and leaves th
   const { run, calls } = fakeCli(sb.repo);
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
   assert.deepEqual(calls.map((c) => c.args.slice(2)), [removeCmd("triage"), addCmd(`mattpocock/skills#${F}`, ["setup-matt", "grilling"])]);
-  assert.deepEqual(sb.manifest().skills.installed, marksOf("grilling", "setup-matt"));
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt"]);
   const lock = JSON.parse(sb.read("skills-lock.json").toString()).skills;
   assert.equal(lock.mine.commit, C);
   assert.equal(lock.grilling.commit, F);
@@ -463,7 +471,7 @@ test("an Update removes a skill the Catalog moved to its exclusions, and keeps a
   const first = fakeCli(sb.repo);
   const choice = { packs: [], add: ["loop-me"], drop: ["frontend-polish", "shadcn-ui", "observability", "tdd", "setup-pstack", "poteto-mode"] };
   apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(choice, "ignored"), run: first.run });
-  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: marksOf("grilling", "loop-me", "setup-matt", "triage") });
+  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: ["grilling", "loop-me", "setup-matt", "triage"] });
 
   const next = catalog();
   next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "triage");
@@ -471,7 +479,7 @@ test("an Update removes a skill the Catalog moved to its exclusions, and keeps a
   const { run, calls } = fakeCli(sb.repo);
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
   assert.deepEqual(calls.map((c) => c.args.slice(2)), [removeCmd("triage")]);
-  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: marksOf("grilling", "loop-me", "setup-matt") });
+  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: ["grilling", "loop-me", "setup-matt"] });
   assert.match(lines.join("\n"), /loop-me: unchanged/);
 });
 
@@ -486,7 +494,7 @@ test("an Update installs a skill the new Catalog chooses for a pack in use, but 
   const { run, calls } = fakeCli(sb.repo);
   apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
   assert.deepEqual(calls.map((c) => c.args.slice(2)), [addCmd(`mattpocock/skills#${A}`, ["diagnosing-bugs"])]);
-  assert.deepEqual(sb.manifest().skills.installed, marksOf("diagnosing-bugs", "setup-matt", "triage"));
+  assert.deepEqual(sb.manifest().skills.installed, ["diagnosing-bugs", "setup-matt", "triage"]);
 });
 
 test("an Update forgets a recorded choice that names a skill the Catalog no longer has, and says so", (t) => {
@@ -573,7 +581,7 @@ const moved = () => {
 test("an Update refuses a Manifest that marks a name the skills CLI would read as an option, and runs nothing", (t) => {
   const sb = applied(t);
   const m = sb.manifest();
-  m.skills.installed["--all"] = hashOf("grilling");
+  m.skills.installed.push("--all");
   sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
   const lock = JSON.parse(sb.read("skills-lock.json").toString());
   lock.skills["--all"] = { source: "mattpocock/skills", ref: A, commit: A };
@@ -620,13 +628,13 @@ test("apply refuses an agent the Manifest names that it has no folder for", (t) 
   assert.equal(calls.length, 0);
 });
 
-test("a skill installed with other content than the Catalog's hash is undone: folders, lock and Manifest as before", (t) => {
+test("a skill installed with other content than the Catalog's computedHash is undone: folders, lock and Manifest as before", (t) => {
   const sb = bootstrapped(t);
   const before = { tree: skillTree(sb.repo), manifest: sb.read(MANIFEST) };
   const { run } = fakeCli(sb.repo, { content: { grilling: "---\nname: grilling\n---\nsomething else\n" } });
   assert.throws(
     () => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS), run }),
-    (/** @type {any} */ e) => e.code === 1 && /grilling: \.agents\/skills\/grilling doesn't match the Catalog's content/.test(e.message) && /back as they were/.test(e.message),
+    (/** @type {any} */ e) => e.code === 1 && /grilling: its content at a{7} isn't what the Catalog reviewed/.test(e.message) && /back as they were/.test(e.message),
   );
   assert.deepEqual(skillTree(sb.repo), before.tree);
   assert.deepEqual(sb.read(MANIFEST), before.manifest);
@@ -674,7 +682,7 @@ test("--take installs metastack's version over the edits; --keep leaves the skil
   assert.equal(sb.read(".claude/skills/triage/SKILL.md").toString(), "edited\n");
   assert.match(lines, /grilling: installed again at a{7}, replacing your edits/);
   assert.match(lines, /triage: kept as yours/);
-  assert.deepEqual(sb.manifest().skills.installed, marksOf("grilling", "setup-matt"));
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt"]);
 
   const later = fakeCli(sb.repo);
   apply({ repo: sb.repo, pkg: PACKAGE, catalog: moved(), answers: null, run: later.run });
@@ -726,52 +734,52 @@ test("the script's apply exits 1 with a message before the Installer has run", (
 
 /**
  * A stand-in GitHub where each Catalog entry is fine unless `over` says otherwise.
- * @param {{ repos?: Record<string, { fullName: string, defaultBranch: string } | null>, commits?: string[], names?: Record<string, string | null>, texts?: Record<string, string>, ahead?: number }} over
+ * @param {{ repos?: Record<string, { fullName: string, defaultBranch: string } | null>, ahead?: number }} over
  */
 function fakeGitHub(over = {}) {
   return {
     repo: (/** @type {string} */ s) => (over.repos && s in over.repos ? over.repos[s] : { fullName: s, defaultBranch: "main" }),
-    hasCommit: (/** @type {string} */ _s, /** @type {string} */ rev) => !over.commits?.includes(rev),
-    skillName: (/** @type {string} */ _s, /** @type {string} */ _rev, /** @type {string} */ p) => (over.names && p in over.names ? over.names[p] : p.split("/").at(-1) ?? null),
-    files: (/** @type {string} */ _s, /** @type {string} */ _rev, /** @type {string} */ p) => {
-      const name = p.split("/").at(-1) ?? "";
-      return /** @type {[string, string][]} */ ([["SKILL.md", blob(over.texts?.[p] ?? skillText(name))]]);
-    },
     aheadBy: async () => over.ahead ?? 0,
   };
 }
 
+/**
+ * A stand-in throwaway install: each skill lands at its path with its computedHash, unless `over` says otherwise.
+ * @param {{ fail?: string[], missing?: string[], paths?: Record<string, string>, hashes?: Record<string, string> }} over
+ */
+const fakeInstall = (over = {}) => (/** @type {any} */ e) => ({
+  status: over.fail?.includes(e.id) ? 1 : 0,
+  output: over.fail?.includes(e.id) ? "fatal: remote did not send all necessary objects" : "",
+  lock: Object.fromEntries(
+    [...e.skills, ...e.excluded]
+      .filter((s) => !over.missing?.includes(s.name))
+      .map((s) => [s.name, { skillPath: over.paths?.[s.name] ?? `${s.path}/SKILL.md`, computedHash: over.hashes?.[s.name] ?? s.computedHash }]),
+  ),
+});
+
 test("check passes a Catalog whose pins all resolve, reporting how far each branch moved", async () => {
-  const r = await check(validateCatalog(catalog()), fakeGitHub({ ahead: 3 }));
+  const r = await check(validateCatalog(catalog()), fakeGitHub({ ahead: 3 }), fakeInstall());
   assert.equal(r.failed, false, r.lines.join("\n"));
   assert.match(r.lines.join("\n"), /^ok\s+matt: moved ahead by 3 commits on main$/m);
 });
 
-for (const [label, gh, message] of /** @type {const} */ ([
-  ["a removed repository", { repos: { "acme/ops": null } }, /^FAIL ops: removed/m],
-  ["a renamed repository", { repos: { "acme/ops": { fullName: "acme/operations", defaultBranch: "main" } } }, /^FAIL ops: renamed to acme\/operations/m],
-  ["a pin that does not resolve", { commits: [C] }, /^FAIL ops: pin c{40} does not resolve/m],
-  ["a missing skill", { names: { "skills/triage": null } }, /^FAIL matt: skill triage missing at skills\/triage/m],
-  ["a misnamed skill", { names: { "skills/triage": "triage-issues" } }, /^FAIL matt: skill triage misnamed.*triage-issues/m],
-  ["a skill whose content changed at its pin", { texts: { "skills/triage": "---\nname: triage\n---\nnew text\n" } }, /^FAIL matt: skill triage at skills\/triage doesn't match its hash/m],
-  ["an excluded skill missing at its pin", { names: { "skills/loop-me": null } }, /^FAIL matt: skill loop-me missing/m],
+for (const [label, gh, install, message] of /** @type {const} */ ([
+  ["a removed repository", { repos: { "acme/ops": null } }, {}, /^FAIL ops: removed/m],
+  ["a renamed repository", { repos: { "acme/ops": { fullName: "acme/operations", defaultBranch: "main" } } }, {}, /^FAIL ops: renamed to acme\/operations/m],
+  ["a pin the skills CLI can't install", {}, { fail: ["ops"] }, /^FAIL ops: the skills CLI couldn't install from acme\/ops#c{40}: fatal/m],
+  ["a missing skill", {}, { missing: ["triage"] }, /^FAIL matt: skill triage not found at its pin/m],
+  ["a skill at another path", {}, { paths: { triage: "skills/old/triage/SKILL.md" } }, /^FAIL matt: skill triage is at skills\/old\/triage\/SKILL\.md, not skills\/triage\/SKILL\.md/m],
+  ["a skill whose content changed at its pin", {}, { hashes: { triage: "f".repeat(64) } }, /^FAIL matt: skill triage has computedHash f{64} at its pin, not the reviewed one/m],
+  ["an excluded skill missing at its pin", {}, { missing: ["loop-me"] }, /^FAIL matt: skill loop-me not found/m],
 ])) {
   test(`check fails on ${label}`, async () => {
-    const r = await check(validateCatalog(catalog()), fakeGitHub(/** @type {any} */ (gh)));
+    const r = await check(validateCatalog(catalog()), fakeGitHub(/** @type {any} */ (gh)), fakeInstall(/** @type {any} */ (install)));
     assert.equal(r.failed, true);
     assert.match(r.lines.join("\n"), message);
   });
 }
 
 test("a repository renamed only in case still passes", async () => {
-  const r = await check(validateCatalog(catalog()), fakeGitHub({ repos: { "acme/ops": { fullName: "Acme/Ops", defaultBranch: "main" } } }));
+  const r = await check(validateCatalog(catalog()), fakeGitHub({ repos: { "acme/ops": { fullName: "Acme/Ops", defaultBranch: "main" } } }), fakeInstall());
   assert.equal(r.failed, false, r.lines.join("\n"));
 });
-
-for (const [text, name] of /** @type {const} */ ([
-  ["---\nname: grilling\ndescription: x\n---\n# body", "grilling"],
-  ['---\r\ndescription: "y"\r\nname: "triage"\r\n---\r\n', "triage"],
-  ["# no frontmatter\nname: nope\n", null],
-])) {
-  test(`frontmatterName reads ${JSON.stringify(name)}`, () => assert.equal(frontmatterName(text), name));
-}

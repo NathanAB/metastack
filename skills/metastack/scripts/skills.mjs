@@ -17,7 +17,6 @@
 // Exit codes: 0 done, 1 error (or, for check, a Catalog entry that fails), 3 edited skills need a choice.
 
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -29,7 +28,7 @@ const FOLDERS = ["committed", "ignored"];
 const NAME = /^[a-z0-9][a-z0-9._-]*$/;
 const SOURCE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 const SKILL_PATH = /^(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
-const HASH = /^sha256:[0-9a-f]{64}$/;
+const HASH = /^[0-9a-f]{64}$/;
 
 /**
  * The folder each skills CLI agent reads project skills from. Every add names
@@ -43,20 +42,17 @@ const DEFAULT_AGENTS = ["universal", "claude-code"];
 /**
  * @typedef {{ ui: null | { components?: unknown, [key: string]: unknown }, language?: unknown, database?: unknown, [key: string]: unknown }} Package
  * @typedef {{ repository: { infrastructure?: unknown, [key: string]: unknown }, packages: Record<string, Package> }} Traits
- * @typedef {{ name: string, path: string, hash: string, why: string }} Skill
+ * @typedef {{ name: string, path: string, computedHash: string, why: string }} Skill
  * @typedef {Skill} Excluded
  * @typedef {{ id: string, pack: string, source: string, revision: string, when: string, origin?: string, fallback?: string, setup?: string, skills: Skill[], excluded: Excluded[] }} Entry
  * @typedef {{ schema: 1, cli: string, packs: Record<string, { title: string, summary: string }>, sources: Entry[], declined?: { source: string, why: string }[] }} Catalog
- * @typedef {{ source?: string, ref?: string, commit?: string, [key: string]: unknown }} LockEntry
+ * @typedef {{ source?: string, ref?: string, commit?: string, skillPath?: string, computedHash?: string, [key: string]: unknown }} LockEntry
  * @typedef {{ packs?: string[], add?: string[], drop?: string[] }} SkillChoice
  * @typedef {"kept" | "unchanged" | "install" | "move" | "remove" | "unmark"} Action
  * @typedef {{ name: string, action: Action, source?: string, revision?: string, from?: string }} Step
  * @typedef {{ steps: Step[], commands: string[][], setup: string[], marks: string[] }} Plan
- * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, output: string }} Run
+ * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, stdout: string, output: string }} Run
  * @typedef {{ repo(source: string): Promise<{ fullName: string, defaultBranch: string } | null> | { fullName: string, defaultBranch: string } | null,
- *   hasCommit(source: string, rev: string): Promise<boolean> | boolean,
- *   skillName(source: string, rev: string, path: string): Promise<string | null> | string | null,
- *   files(source: string, rev: string, path: string): Promise<[string, string][]> | [string, string][],
  *   aheadBy(source: string, rev: string, branch: string): Promise<number> | number }} GitHub
  */
 
@@ -76,48 +72,18 @@ const isName = (/** @type {unknown} */ v) => typeof v === "string" && NAME.test(
 const lower = (/** @type {unknown} */ v) => (typeof v === "string" ? v.trim().toLowerCase() : v);
 const short = (/** @type {string} */ rev) => rev.slice(0, 7);
 
-/** Folders and files the skills CLI leaves out of a skill it installs. */
-const SKIPPED_DIRS = new Set([".git", "__pycache__", "__pypackages__"]);
-const skipped = (/** @type {string} */ rel) => {
-  const parts = rel.split("/");
-  return parts.at(-1) === "metadata.json" || parts.slice(0, -1).some((p) => SKIPPED_DIRS.has(p));
-};
-
 /**
- * A skill's content hash: every file's path inside the skill folder with its git
- * blob id, so a GitHub tree at a pin and a folder on disk hash the same way.
- * @param {[string, string][]} files [path, git blob sha] pairs
+ * Whether two skill folders hold the same files with the same bytes. The skills
+ * CLI hashes only the first agent's copy, so the other copies are compared to it.
+ * @param {string} a @param {string} b
  */
-export const contentHash = (files) =>
-  "sha256:" +
-  createHash("sha256")
-    .update(
-      files
-        .filter(([p]) => !skipped(p))
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(([p, sha]) => `${p}\0${sha}\n`)
-        .join(""),
-    )
-    .digest("hex");
-
-/** The content hash of a skill folder on disk, or null when there is none. */
-export function folderHash(/** @type {string} */ dir) {
-  if (!fs.existsSync(dir)) return null;
-  /** @type {[string, string][]} */
-  const files = [];
-  const walk = (/** @type {string} */ d, /** @type {string} */ prefix) => {
-    for (const n of fs.readdirSync(d)) {
-      const f = path.join(d, n);
-      const st = fs.statSync(f);
-      if (st.isDirectory()) walk(f, `${prefix}${n}/`);
-      else if (st.isFile()) {
-        const bytes = fs.readFileSync(f);
-        files.push([prefix + n, createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex")]);
-      }
-    }
-  };
-  walk(dir, "");
-  return contentHash(files);
+function sameFolder(a, b) {
+  if (!fs.existsSync(a) || !fs.existsSync(b)) return fs.existsSync(a) === fs.existsSync(b);
+  const [sa, sb] = [fs.statSync(a), fs.statSync(b)];
+  if (sa.isDirectory() !== sb.isDirectory()) return false;
+  if (!sa.isDirectory()) return fs.readFileSync(a).equals(fs.readFileSync(b));
+  const [na, nb] = [fs.readdirSync(a).sort(), fs.readdirSync(b).sort()];
+  return na.length === nb.length && na.every((n, i) => n === nb[i] && sameFolder(path.join(a, n), path.join(b, n)));
 }
 const skillCount = (/** @type {Entry[]} */ entries) => ((n) => `${n} skill${n === 1 ? "" : "s"}`)(entries.reduce((n, e) => n + e.skills.length, 0));
 const packagesOf = (/** @type {Traits} */ t) => Object.values(t.packages ?? {});
@@ -188,10 +154,10 @@ export function validateCatalog(raw) {
     const own = new Set();
     for (const list of ["skills", "excluded"]) {
       e[list].forEach((/** @type {any} */ s, /** @type {number} */ j) => {
-        for (const f of ["name", "path", "hash", "why"]) if (!isObject(s) || !isText(s[f])) fail(`${at}.${list}[${j}] needs a ${f}.`);
+        for (const f of ["name", "path", "computedHash", "why"]) if (!isObject(s) || !isText(s[f])) fail(`${at}.${list}[${j}] needs a ${f}.`);
         if (!isName(s.name)) fail(`${at}.${list}[${j}].name ${JSON.stringify(s.name)} must be lowercase letters, digits, ".", "_" or "-", starting with a letter or digit.`);
         if (!SKILL_PATH.test(s.path)) fail(`${at}.${list}[${j}].path ${JSON.stringify(s.path)} must be a relative path inside the repository.`);
-        if (!HASH.test(s.hash)) fail(`${at}.${list}[${j}].hash must be "sha256:" and 64 hex digits.`);
+        if (!HASH.test(s.computedHash)) fail(`${at}.${list}[${j}].computedHash must be the skills CLI's 64-hex-digit hash.`);
         if (own.has(s.name)) fail(`${at} lists the skill ${s.name} twice.`);
         own.add(s.name);
         if (list === "skills") {
@@ -434,24 +400,38 @@ const LABELS = {
 };
 
 /**
- * The Manifest's `skills` key, checked: each installed name is a skill name
- * with its content hash, and each agent is one this script knows.
+ * The Manifest's `skills` key, checked: each installed name is a skill name,
+ * and each agent is one this script knows.
  * @param {unknown} raw
  */
 function recordedSkills(raw) {
   const r = isObject(raw) ? raw : {};
-  const installed = r.installed ?? {};
-  if (!isObject(installed)) throw new Exit(1, `${MANIFEST}: skills.installed must map each skill metastack installed to its content hash.`);
-  for (const [name, hash] of Object.entries(installed)) {
-    if (!isName(name) || typeof hash !== "string" || !HASH.test(hash)) {
-      throw new Exit(1, `${MANIFEST}: skills.installed has ${JSON.stringify(name)}: ${JSON.stringify(hash)}, which isn't a skill name with a content hash. Fix or remove it, then run this again.`);
-    }
+  const installed = r.installed ?? [];
+  if (!Array.isArray(installed)) throw new Exit(1, `${MANIFEST}: skills.installed must list the skills metastack installed.`);
+  for (const name of installed) {
+    if (!isName(name)) throw new Exit(1, `${MANIFEST}: skills.installed lists ${JSON.stringify(name)}, which isn't a skill name. Fix or remove it, then run this again.`);
   }
   const agents = r.agents ?? DEFAULT_AGENTS;
   if (!Array.isArray(agents) || agents.length === 0 || agents.some((a) => !Object.hasOwn(AGENT_FOLDERS, a))) {
     throw new Exit(1, `${MANIFEST}: skills.agents must list agents from ${Object.keys(AGENT_FOLDERS).join(", ")}.`);
   }
-  return { folders: r.folders, agents: /** @type {string[]} */ (agents), choice: r.choice, installed: /** @type {Record<string, string>} */ (installed) };
+  return { folders: r.folders, agents: /** @type {string[]} */ (agents), choice: r.choice, installed: /** @type {string[]} */ (installed) };
+}
+
+/**
+ * The skills CLI's own status for each project skill: "modified" when the
+ * folder no longer matches the lock's computedHash.
+ * @param {Run} run @param {string} cli @param {string} repo
+ * @returns {Map<string, { status: string, path: string }>}
+ */
+function cliStatus(run, cli, repo) {
+  const r = run("npx", ["-y", cli, "list", "--json"], { cwd: repo });
+  let list;
+  try {
+    list = JSON.parse(r.stdout);
+  } catch {}
+  if (r.status !== 0 || !Array.isArray(list)) throw new Exit(1, `npx -y ${cli} list --json failed.\n${r.output.trim()}`);
+  return new Map(list.filter((s) => s.scope === "project").map((s) => [s.name, { status: s.status, path: s.path }]));
 }
 
 /**
@@ -527,11 +507,16 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   const selection = selectSkills(c, checkTraits(answers?.traits ?? manifest.traits), choice);
   const lock = readLock(repo);
 
-  for (const rel of [LOCK, ...agents.map((a) => AGENT_FOLDERS[a]), ...[...Object.keys(installed), ...selection].flatMap(copies)]) assertInside(repo, rel);
+  for (const rel of [LOCK, ...agents.map((a) => AGENT_FOLDERS[a]), ...[...installed, ...selection].flatMap(copies)]) assertInside(repo, rel);
 
-  const edited = Object.keys(installed)
-    .filter((n) => lock[n])
-    .map((name) => ({ name, where: copies(name).filter((rel) => ![null, installed[name]].includes(folderHash(path.join(repo, rel)))) }))
+  const mine = installed.filter((n) => lock[n]);
+  const status = mine.length > 0 ? cliStatus(run, c.cli, repo) : new Map();
+  const edited = mine
+    .map((name) => {
+      const [first, ...others] = copies(name);
+      if (status.get(name)?.status === "modified") return { name, where: [first] };
+      return { name, where: others.filter((rel) => !sameFolder(path.join(repo, rel), path.join(repo, first))) };
+    })
     .filter((e) => e.where.length > 0);
   for (const n of [...take, ...keep]) {
     if (!edited.some((e) => e.name === n)) throw new Exit(1, `${n} has no edits to resolve, so --take/--keep doesn't apply to it. Check the name.`);
@@ -553,7 +538,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
     );
   }
 
-  const marked = Object.keys(installed).filter((n) => !keep.includes(n));
+  const marked = installed.filter((n) => !keep.includes(n));
   const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers });
 
   const saved = snapshot(repo, [LOCK, ...agents.map((a) => AGENT_FOLDERS[a])]);
@@ -562,20 +547,22 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
       const r = run("npx", ["-y", c.cli, ...args], { cwd: repo });
       if (r.status !== 0) throw new Exit(1, `npx -y ${c.cli} ${args.join(" ")} failed.\n${r.output.trim()}`);
     }
+    const changed = p.steps.filter((s) => s.action === "install" || s.action === "move");
     const after = readLock(repo);
-    const wrong = p.steps
-      .filter((s) => s.action === "install" || s.action === "move")
-      .flatMap((s) => {
-        const at = after[s.name]?.commit ?? after[s.name]?.ref;
-        const want = skillOf(c, s.name).hash;
-        return [
-          ...(at === s.revision ? [] : [`${s.name}: ${LOCK} shows ${at ? short(at) : "nothing"}, not ${short(s.revision ?? "")}`]),
-          ...copies(s.name).flatMap((rel) => {
-            const h = folderHash(path.join(repo, rel));
-            return h === want ? [] : [`${s.name}: ${rel} ${h === null ? "is missing" : `doesn't match the Catalog's content at ${short(s.revision ?? "")}`}`];
-          }),
-        ];
-      });
+    const now = changed.length > 0 ? cliStatus(run, c.cli, repo) : new Map();
+    const wrong = changed.flatMap((s) => {
+      const got = after[s.name];
+      const want = skillOf(c, s.name);
+      const at = got?.commit ?? got?.ref;
+      const [first, ...others] = copies(s.name);
+      return [
+        ...(at === s.revision ? [] : [`${s.name}: ${LOCK} shows ${at ? short(at) : "nothing"}, not ${short(s.revision ?? "")}`]),
+        ...(got?.skillPath === `${want.path}/SKILL.md` ? [] : [`${s.name}: installed from ${got?.skillPath ?? "nowhere"}, not ${want.path}/SKILL.md`]),
+        ...(got?.computedHash === want.computedHash ? [] : [`${s.name}: its content at ${short(s.revision ?? "")} isn't what the Catalog reviewed`]),
+        ...(now.get(s.name)?.status === "tracked" ? [] : [`${s.name}: ${first} doesn't match ${LOCK}`]),
+        ...others.filter((rel) => !sameFolder(path.join(repo, rel), path.join(repo, first))).map((rel) => `${s.name}: ${rel} differs from ${first}`),
+      ];
+    });
     if (wrong.length > 0) throw new Exit(1, `the skills CLI didn't leave these skills as the Catalog pins them:\n${wrong.map((l) => `  ${l}`).join("\n")}`);
     if (folders === "ignored") {
       const tracked = p.marks.flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0);
@@ -591,8 +578,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
     fs.rmSync(saved.dir, { recursive: true, force: true });
   }
 
-  const marks = Object.fromEntries(p.marks.map((n) => [n, skillOf(c, n).hash]));
-  const next = { ...manifest, skills: { folders, agents, choice, installed: marks } };
+  const next = { ...manifest, skills: { folders, agents, choice, installed: p.marks } };
   const file = path.join(repo, MANIFEST);
   const text = JSON.stringify(next, null, 2) + "\n";
   if (fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text);
@@ -605,37 +591,41 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   return lines;
 }
 
-/** The `name` in a SKILL.md's frontmatter, or null. */
-export function frontmatterName(/** @type {string} */ text) {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  const line = m?.[1].split(/\r?\n/).find((l) => /^name:/.test(l));
-  return line ? line.slice(5).trim().replace(/^(["'])(.*)\1$/, "$2") : null;
-}
-
 /**
  * Checks each Catalog entry upstream. Fails on a removed or renamed repository,
- * a pin that does not resolve, or a skill missing, misnamed or with other
- * content than its hash at its pin.
+ * or on a skill the skills CLI can't install at its pin from its path with the
+ * computedHash the Catalog reviewed.
  * @param {Catalog} c @param {GitHub} gh
+ * @param {(e: Entry) => { status: number | null, output: string, lock: Record<string, LockEntry> }} install
+ *   installs every skill the entry names into a throwaway repository with the skills CLI
  */
-export async function check(c, gh) {
+export async function check(c, gh, install) {
+  // Every GitHub read comes first: each install blocks for a while, and GitHub closes connections left idle that long.
+  const upstream = [];
+  for (const e of c.sources) {
+    const repo = await gh.repo(e.source);
+    const same = repo !== null && lower(repo.fullName) === lower(e.source);
+    upstream.push({ repo, same, ahead: same ? await gh.aheadBy(e.source, e.revision, repo.defaultBranch) : 0 });
+  }
   const lines = [];
   let failed = false;
-  for (const e of c.sources) {
+  for (const [i, e] of c.sources.entries()) {
     const problems = [];
     let note = "";
-    const repo = await gh.repo(e.source);
+    const { repo, same, ahead } = upstream[i];
     if (!repo) problems.push(`removed: ${e.source} no longer exists`);
-    else if (lower(repo.fullName) !== lower(e.source)) problems.push(`renamed to ${repo.fullName}; fix the Catalog`);
-    else if (!(await gh.hasCommit(e.source, e.revision))) problems.push(`pin ${e.revision} does not resolve in ${e.source}`);
+    else if (!same) problems.push(`renamed to ${repo.fullName}; fix the Catalog`);
     else {
-      for (const s of [...e.skills, ...e.excluded]) {
-        const name = await gh.skillName(e.source, e.revision, s.path);
-        if (name === null) problems.push(`skill ${s.name} missing at ${s.path}/SKILL.md`);
-        else if (name !== s.name) problems.push(`skill ${s.name} misnamed: ${s.path}/SKILL.md names ${name}`);
-        else if (contentHash(await gh.files(e.source, e.revision, s.path)) !== s.hash) problems.push(`skill ${s.name} at ${s.path} doesn't match its hash; review it, then record its new hash`);
+      const r = install(e);
+      if (r.status !== 0) problems.push(`the skills CLI couldn't install from ${e.source}#${e.revision}: ${r.output.trim().split("\n").at(-1)}`);
+      else {
+        for (const s of [...e.skills, ...e.excluded]) {
+          const got = r.lock[s.name];
+          if (!got) problems.push(`skill ${s.name} not found at its pin`);
+          else if (got.skillPath !== `${s.path}/SKILL.md`) problems.push(`skill ${s.name} is at ${got.skillPath}, not ${s.path}/SKILL.md`);
+          else if (got.computedHash !== s.computedHash) problems.push(`skill ${s.name} has computedHash ${got.computedHash} at its pin, not the reviewed one; review it, then record that hash`);
+        }
       }
-      const ahead = await gh.aheadBy(e.source, e.revision, repo.defaultBranch);
       note = ahead > 0 ? `moved ahead by ${ahead} commits on ${repo.defaultBranch}` : `at the tip of ${repo.defaultBranch}`;
     }
     if (problems.length > 0) failed = true;
@@ -645,46 +635,39 @@ export async function check(c, gh) {
   return { lines, failed };
 }
 
-/** The GitHub reader `check` uses: api.github.com and raw.githubusercontent.com. */
+/** Installs every skill an entry names, chosen or left out, into a throwaway repository and returns its lock. */
+function throwawayInstall(/** @type {string} */ cli) {
+  return (/** @type {Entry} */ e) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "metastack-check-"));
+    try {
+      spawnSync("git", ["init", "-q"], { cwd: dir });
+      const names = [...e.skills, ...e.excluded].map((s) => s.name);
+      const r = runCommand("npx", ["-y", cli, "add", "-y", "--copy", "-a", "universal", "--skill", ...names, "--", `${e.source}#${e.revision}`], { cwd: dir });
+      return { status: r.status, output: r.output, lock: readLock(dir) };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+}
+
+/** The GitHub API reads `check` makes: whether a source still exists under its name, and how far its branch moved. */
 function liveGitHub() {
   /** @type {Record<string, string>} */
   const headers = { Accept: "application/vnd.github+json", "User-Agent": "metastack-catalog-check" };
   if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-  /** @param {string} url @param {number[]} absent statuses that mean "not there" */
-  const get = async (url, absent = [404]) => {
+  const get = async (/** @type {string} */ url) => {
     const r = await fetch(url, { headers });
-    if (absent.includes(r.status)) return null;
+    if (r.status === 404) return null;
     if (!r.ok) throw new Exit(1, `GET ${url} answered ${r.status} ${r.statusText}.`);
     return r;
   };
   const api = (/** @type {string} */ p) => `https://api.github.com/repos/${p}`;
-  /** @type {Map<string, any[]>} */
-  const trees = new Map();
   return /** @type {GitHub} */ ({
     repo: async (s) => {
       const r = await get(api(s));
       if (!r) return null;
       const j = await r.json();
       return { fullName: j.full_name, defaultBranch: j.default_branch };
-    },
-    hasCommit: async (s, rev) => (await get(api(`${s}/commits/${rev}`), [404, 422])) !== null,
-    files: async (s, rev, p) => {
-      const key = `${s}#${rev}`;
-      if (!trees.has(key)) {
-        const r = await get(api(`${s}/git/trees/${rev}?recursive=1`));
-        const j = r ? await r.json() : { tree: [] };
-        if (j.truncated) throw new Exit(1, `GitHub truncated the file list of ${s} at ${rev}, so its skills can't be hashed.`);
-        trees.set(key, j.tree);
-      }
-      const prefix = `${p}/`;
-      return trees
-        .get(key)
-        .filter((/** @type {any} */ f) => f.type === "blob" && f.path.startsWith(prefix))
-        .map((/** @type {any} */ f) => [f.path.slice(prefix.length), f.sha]);
-    },
-    skillName: async (s, rev, p) => {
-      const r = await get(`https://raw.githubusercontent.com/${s}/${rev}/${p}/SKILL.md`);
-      return r ? frontmatterName(await r.text()) : null;
     },
     aheadBy: async (s, rev, branch) => {
       const r = await get(api(`${s}/compare/${rev}...${encodeURIComponent(branch)}`));
@@ -714,7 +697,7 @@ function parseArgs(argv) {
 /** @type {Run} */
 function runCommand(cmd, args, { cwd }) {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, CI: "1" } });
-  return { status: r.status, output: (r.stdout ?? "") + (r.stderr ?? "") + (r.error ? r.error.message : "") };
+  return { status: r.status, stdout: r.stdout ?? "", output: (r.stdout ?? "") + (r.stderr ?? "") + (r.error ? r.error.message : "") };
 }
 
 async function main() {
@@ -724,7 +707,8 @@ async function main() {
   const raw = readJson(catalogFile, catalogFile);
 
   if (opts.command === "check") {
-    const r = await check(validateCatalog(raw), liveGitHub());
+    const c = validateCatalog(raw);
+    const r = await check(c, liveGitHub(), throwawayInstall(c.cli));
     console.log(r.lines.join("\n"));
     return r.failed ? 1 : 0;
   }

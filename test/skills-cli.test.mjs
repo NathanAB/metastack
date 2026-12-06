@@ -76,7 +76,7 @@ test("skills.mjs installs Catalog skills at their pins, and an Update moves and 
   assert.equal(first.status, 0, first.output);
   assert.equal(pin(lock().grilling), REV1);
   assert.equal(pin(lock().triage), REV1);
-  assert.deepEqual(Object.keys(sb.manifest().skills.installed), ["grilling", "triage"]);
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "triage"]);
   const triage = await pinned(REV1, "skills/engineering/triage");
   for (const dir of COPIES) {
     assert.equal(sb.read(`${dir}/triage/SKILL.md`).toString(), triage, dir);
@@ -88,7 +88,7 @@ test("skills.mjs installs Catalog skills at their pins, and an Update moves and 
   assert.equal(own.status, 0, own.output);
   const mine = lock()["grill-me"];
   assert.equal(pin(mine), REV1);
-  assert.deepEqual(Object.keys(sb.manifest().skills.installed), ["grilling", "triage"]);
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "triage"]);
 
   sb.write(".claude/skills/grilling/SKILL.md", "my edits\n");
   const update2 = path.join(FIXTURES, "catalog-mattpocock-2.json");
@@ -107,11 +107,11 @@ test("skills.mjs installs Catalog skills at their pins, and an Update moves and 
   for (const dir of COPIES) assert.equal(sb.exists(`${dir}/triage`), false, dir);
   assert.deepEqual(lock()["grill-me"], mine);
   assert.ok(sb.exists(".agents/skills/grill-me/SKILL.md"));
-  assert.deepEqual(Object.keys(sb.manifest().skills.installed), ["grilling"]);
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling"]);
 });
 
 // The release gate: CI runs this, so a Catalog entry that no longer resolves at its pin fails the build.
-test("every Catalog entry resolves at its pin", { skip: NETWORK, timeout: 300_000 }, () => {
+test("every Catalog entry resolves at its pin", { skip: NETWORK, timeout: 600_000 }, () => {
   const r = spawnSync(process.execPath, [path.join(CHECKOUT, "skills", "metastack", "scripts", "skills.mjs"), "check"], {
     encoding: "utf8",
     env: process.env,
