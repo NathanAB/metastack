@@ -1,0 +1,1050 @@
+{
+  "schema": 1,
+  "cli": "skills@1.10.1",
+  "packs": {
+    "planning": {
+      "title": "Planning",
+      "summary": "Grill a plan against the glossary and ADRs, write the spec and tickets, triage issues."
+    },
+    "building": {
+      "title": "Building",
+      "summary": "pstack's poteto mode: playbooks for features, bugs and reviews, verification skills, and opening a PR."
+    },
+    "ui": {
+      "title": "UI",
+      "summary": "Distinctive visual design, interface copy and motion, plus shadcn's own rules where shadcn is used."
+    },
+    "security": {
+      "title": "Security",
+      "summary": "Whole-repository security audits, unsafe-default review and dependency risk."
+    },
+    "infra": {
+      "title": "Infrastructure",
+      "summary": "Terraform style, tests and refactors; Docker builds and Compose."
+    },
+    "research": {
+      "title": "Research",
+      "summary": "A cited evidence corpus kept in the repository."
+    },
+    "marketing": {
+      "title": "Marketing",
+      "summary": "Copy, SEO, structured data and launch planning for a product site."
+    }
+  },
+  "sources": [
+    {
+      "id": "mattpocock-skills",
+      "pack": "planning",
+      "source": "mattpocock/skills",
+      "revision": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
+      "when": "always",
+      "setup": "setup-matt-pocock-skills",
+      "skills": [
+        {
+          "name": "setup-matt-pocock-skills",
+          "path": "skills/engineering/setup-matt-pocock-skills",
+          "why": "Writes the issue-tracker, triage-label and domain-doc config the planning skills read."
+        },
+        {
+          "name": "ask-matt",
+          "path": "skills/engineering/ask-matt",
+          "why": "The map of the planning flow, for the maintainer to ask which skill fits."
+        },
+        {
+          "name": "grill-with-docs",
+          "path": "skills/engineering/grill-with-docs",
+          "why": "The entry point for planning: grills a plan against the glossary and ADRs."
+        },
+        {
+          "name": "grilling",
+          "path": "skills/productivity/grilling",
+          "why": "The interview the other planning skills call."
+        },
+        {
+          "name": "domain-modeling",
+          "path": "skills/engineering/domain-modeling",
+          "why": "Keeps the glossary and ADRs current as decisions land."
+        },
+        {
+          "name": "to-spec",
+          "path": "skills/engineering/to-spec",
+          "why": "Turns a settled plan into a spec issue."
+        },
+        {
+          "name": "to-tickets",
+          "path": "skills/engineering/to-tickets",
+          "why": "Splits a spec into tickets with their blocking order."
+        },
+        {
+          "name": "triage",
+          "path": "skills/engineering/triage",
+          "why": "Moves issues through the triage labels and writes agent briefs."
+        },
+        {
+          "name": "wayfinder",
+          "path": "skills/engineering/wayfinder",
+          "why": "Plans work too big for one session as a chain of decision tickets."
+        },
+        {
+          "name": "prototype",
+          "path": "skills/engineering/prototype",
+          "why": "Settles a design question with throwaway code during planning."
+        },
+        {
+          "name": "research",
+          "path": "skills/engineering/research",
+          "why": "A background agent writes a cited research note into the repository."
+        },
+        {
+          "name": "diagnosing-bugs",
+          "path": "skills/engineering/diagnosing-bugs",
+          "why": "Builds a failing feedback loop before guessing at a hard bug."
+        },
+        {
+          "name": "writing-for-agents",
+          "path": "skills/productivity/writing-for-agents",
+          "why": "The standard for editing skills, AGENTS.md and other files agents read."
+        },
+        {
+          "name": "codebase-design",
+          "path": "skills/engineering/codebase-design",
+          "why": "The deep-module vocabulary improve-codebase-architecture relies on."
+        },
+        {
+          "name": "improve-codebase-architecture",
+          "path": "skills/engineering/improve-codebase-architecture",
+          "why": "Finds a clean seam when a change has no good place to be tested."
+        },
+        {
+          "name": "to-questionnaire",
+          "path": "skills/productivity/to-questionnaire",
+          "why": "Turns open questions into a questionnaire for someone outside the session."
+        },
+        {
+          "name": "retro",
+          "path": "skills/engineering/retro",
+          "why": "Turns a finished piece of work into lessons; it reads the machine's session logs, outside the repository."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "tdd",
+          "why": "Same name as pstack's tdd, which the building flow uses."
+        },
+        {
+          "name": "teach",
+          "why": "Same name as pstack's teach, which does a different job."
+        },
+        {
+          "name": "code-review",
+          "why": "pstack owns review (interrogate, thermo-nuclear-review)."
+        },
+        {
+          "name": "pr",
+          "why": "pstack owns writing the pull request."
+        },
+        {
+          "name": "implement",
+          "why": "Building belongs to pstack's poteto mode."
+        },
+        {
+          "name": "implement-spec",
+          "why": "Building a spec belongs to pstack's building-a-spec."
+        },
+        {
+          "name": "grill-me",
+          "why": "For use outside a repository; grill-with-docs does it better inside one."
+        },
+        {
+          "name": "handoff",
+          "why": "Overlaps the Harness's own compaction and pstack's recall."
+        },
+        {
+          "name": "wait-what",
+          "why": "Overlaps pstack's bro."
+        },
+        {
+          "name": "wizard",
+          "why": "Generates scripts that write .env and GitHub secrets; not part of planning."
+        },
+        {
+          "name": "git-guardrails-claude-code",
+          "why": "Works in one Harness only and offers to write to the global agent settings."
+        },
+        {
+          "name": "migrate-to-shoehorn",
+          "why": "A one-off migration for one library."
+        },
+        {
+          "name": "scaffold-exercises",
+          "why": "Course scaffolding."
+        },
+        {
+          "name": "setup-pre-commit",
+          "why": "Installs husky and commits on its own; metastack's Guardrails own git hooks."
+        },
+        {
+          "name": "chief-of-staff",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "claude-handoff",
+          "why": "In progress upstream, and one Harness only."
+        },
+        {
+          "name": "loop-me",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "perfect-docs",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "setup-ts-deep-modules",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "software-factory",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "writing-beats",
+          "why": "In progress upstream; article writing."
+        },
+        {
+          "name": "writing-fragments",
+          "why": "In progress upstream; article writing."
+        },
+        {
+          "name": "writing-shape",
+          "why": "In progress upstream; article writing."
+        }
+      ]
+    },
+    {
+      "id": "pstack",
+      "pack": "building",
+      "source": "michael-denyer/pstack-claude",
+      "origin": "cursor/plugins, folder pstack/: Cursor's original, written for Cursor",
+      "fallback": "backnotprop/pstack, a daily mirror of Cursor's files, if the port stops being maintained",
+      "revision": "12c312016126ccb7243fb2e8103580ffbb1e0dde",
+      "when": "always",
+      "setup": "setup-pstack",
+      "skills": [
+        {
+          "name": "setup-pstack",
+          "path": "plugins/pstack/skills/setup-pstack",
+          "why": "Configures which models pstack uses per role, in a project-scoped sheet."
+        },
+        {
+          "name": "poteto-mode",
+          "path": "plugins/pstack/skills/poteto-mode",
+          "why": "The entry point for building: playbooks for features, bugs, reviews and opening a PR."
+        },
+        {
+          "name": "poteto-help",
+          "path": "plugins/pstack/skills/poteto-help",
+          "why": "Answers which pstack skill or playbook fits a task."
+        },
+        {
+          "name": "architect",
+          "path": "plugins/pstack/skills/architect",
+          "why": "Sketches types, signatures and module structure before code."
+        },
+        {
+          "name": "arena",
+          "path": "plugins/pstack/skills/arena",
+          "why": "Runs several attempts at one task and grafts the best parts together."
+        },
+        {
+          "name": "interrogate",
+          "path": "plugins/pstack/skills/interrogate",
+          "why": "Adversarial review in which only findings proven by a run survive."
+        },
+        {
+          "name": "in-your-own-words",
+          "path": "plugins/pstack/skills/in-your-own-words",
+          "why": "interrogate states the change's intent through it."
+        },
+        {
+          "name": "swarm",
+          "path": "plugins/pstack/skills/swarm",
+          "why": "Fans mechanical work out to parallel workers."
+        },
+        {
+          "name": "deslop",
+          "path": "plugins/pstack/skills/deslop",
+          "why": "Cleans AI-generated code slop before a commit."
+        },
+        {
+          "name": "no-comments",
+          "path": "plugins/pstack/skills/no-comments",
+          "why": "Reviews code comments before review."
+        },
+        {
+          "name": "unslop",
+          "path": "plugins/pstack/skills/unslop",
+          "why": "Cuts AI tells from prose."
+        },
+        {
+          "name": "technical-writing",
+          "path": "plugins/pstack/skills/technical-writing",
+          "why": "The standard for docs, PR descriptions and commit messages."
+        },
+        {
+          "name": "create-verification-skill",
+          "path": "plugins/pstack/skills/create-verification-skill",
+          "why": "Writes the repository's own skill for driving the app as a user would."
+        },
+        {
+          "name": "maintain-verification-skill",
+          "path": "plugins/pstack/skills/maintain-verification-skill",
+          "why": "Keeps that verification skill true as the app changes."
+        },
+        {
+          "name": "create-formal-verification-skill",
+          "path": "plugins/pstack/skills/create-formal-verification-skill",
+          "why": "Writes a formal-verification skill for code where tests reach least."
+        },
+        {
+          "name": "maintain-formal-verification-skill",
+          "path": "plugins/pstack/skills/maintain-formal-verification-skill",
+          "why": "Keeps that formal-verification skill current."
+        },
+        {
+          "name": "statechart",
+          "path": "plugins/pstack/skills/statechart",
+          "why": "Runs the model checks create-formal-verification-skill sets up."
+        },
+        {
+          "name": "how",
+          "path": "plugins/pstack/skills/how",
+          "why": "Explains how a subsystem works before it changes."
+        },
+        {
+          "name": "why",
+          "path": "plugins/pstack/skills/why",
+          "why": "Explains why the code is the way it is, from its history."
+        },
+        {
+          "name": "teach",
+          "path": "plugins/pstack/skills/teach",
+          "why": "Walks a person through a change or subsystem."
+        },
+        {
+          "name": "tdd",
+          "path": "plugins/pstack/skills/tdd",
+          "why": "Writes the failing test before the fix."
+        },
+        {
+          "name": "correct",
+          "path": "plugins/pstack/skills/correct",
+          "why": "Turns a repeated agent mistake into a check that prevents it."
+        },
+        {
+          "name": "reflect",
+          "path": "plugins/pstack/skills/reflect",
+          "why": "Turns a session's lessons into skill changes."
+        },
+        {
+          "name": "fix-ci",
+          "path": "plugins/pstack/skills/fix-ci",
+          "why": "Reads a failing CI run and fixes the cause."
+        },
+        {
+          "name": "babysit",
+          "path": "plugins/pstack/skills/babysit",
+          "why": "Watches a pull request through CI and review."
+        },
+        {
+          "name": "fix-merge-conflicts",
+          "path": "plugins/pstack/skills/fix-merge-conflicts",
+          "why": "Resolves merge conflicts and re-runs the checks; babysit calls it."
+        },
+        {
+          "name": "get-pr-comments",
+          "path": "plugins/pstack/skills/get-pr-comments",
+          "why": "Fetches review comments; babysit calls it."
+        },
+        {
+          "name": "blast-radius",
+          "path": "plugins/pstack/skills/blast-radius",
+          "why": "Finds what a change could break outside the diff."
+        },
+        {
+          "name": "benchmark-checklist",
+          "path": "plugins/pstack/skills/benchmark-checklist",
+          "why": "Vets a measured number before it is reported."
+        },
+        {
+          "name": "figure-it-out",
+          "path": "plugins/pstack/skills/figure-it-out",
+          "why": "poteto-mode sends large or unmatched tasks here."
+        },
+        {
+          "name": "show-me-your-work",
+          "path": "plugins/pstack/skills/show-me-your-work",
+          "why": "Keeps a decision trail for long or unattended work."
+        },
+        {
+          "name": "recall",
+          "path": "plugins/pstack/skills/recall",
+          "why": "Rebuilds working context when a session picks work back up."
+        },
+        {
+          "name": "ketchup",
+          "path": "plugins/pstack/skills/ketchup",
+          "why": "Catches the maintainer up after a long run."
+        },
+        {
+          "name": "principle-attack-the-premise",
+          "path": "plugins/pstack/skills/principle-attack-the-premise",
+          "why": "poteto-mode cites it. Apply when two or more fixes that share one premise have failed the same gate."
+        },
+        {
+          "name": "principle-boundary-discipline",
+          "path": "plugins/pstack/skills/principle-boundary-discipline",
+          "why": "poteto-mode cites it. Apply when wiring validation, error handling, or framework adapters."
+        },
+        {
+          "name": "principle-build-the-lever",
+          "path": "plugins/pstack/skills/principle-build-the-lever",
+          "why": "poteto-mode cites it. Apply to any non-trivial work, not just bulk work: edits, migrations, analyses, checks."
+        },
+        {
+          "name": "principle-encode-lessons-in-structure",
+          "path": "plugins/pstack/skills/principle-encode-lessons-in-structure",
+          "why": "poteto-mode cites it. Apply when you catch yourself writing the same instruction a second time, or notice a recurring correction."
+        },
+        {
+          "name": "principle-exhaust-the-design-space",
+          "path": "plugins/pstack/skills/principle-exhaust-the-design-space",
+          "why": "poteto-mode cites it. Apply when facing a novel UI interaction or architectural decision with no precedent in the codebase."
+        },
+        {
+          "name": "principle-experience-first",
+          "path": "plugins/pstack/skills/principle-experience-first",
+          "why": "poteto-mode cites it. Apply when product, UX, or feature-scope tradeoffs come up."
+        },
+        {
+          "name": "principle-explain-the-number",
+          "path": "plugins/pstack/skills/principle-explain-the-number",
+          "why": "poteto-mode cites it. Apply before you measure, and before you trust, report, or act on a number you measured: a speedup, a regression, a throughput, a latency, or an eval result."
+        },
+        {
+          "name": "principle-fix-root-causes",
+          "path": "plugins/pstack/skills/principle-fix-root-causes",
+          "why": "poteto-mode cites it. Apply when debugging."
+        },
+        {
+          "name": "principle-foundational-thinking",
+          "path": "plugins/pstack/skills/principle-foundational-thinking",
+          "why": "poteto-mode cites it. Apply before writing logic: choosing core types and data structures, sequencing scaffold-vs-feature work, asking what concurrent actors share."
+        },
+        {
+          "name": "principle-guard-the-context-window",
+          "path": "plugins/pstack/skills/principle-guard-the-context-window",
+          "why": "poteto-mode cites it. Apply when context is filling up: large outputs, long files, repeated reads, fan-out planning."
+        },
+        {
+          "name": "principle-laziness-protocol",
+          "path": "plugins/pstack/skills/principle-laziness-protocol",
+          "why": "poteto-mode cites it. Apply when refactoring, evaluating diff size, or tempted to add abstractions, layers, or signal threading."
+        },
+        {
+          "name": "principle-make-operations-idempotent",
+          "path": "plugins/pstack/skills/principle-make-operations-idempotent",
+          "why": "poteto-mode cites it. Apply when designing commands, lifecycle steps, or processing loops that run amid crashes, restarts, and retries."
+        },
+        {
+          "name": "principle-migrate-callers-then-delete-legacy-apis",
+          "path": "plugins/pstack/skills/principle-migrate-callers-then-delete-legacy-apis",
+          "why": "poteto-mode cites it. Apply when introducing a new internal API while old callers still exist."
+        },
+        {
+          "name": "principle-minimize-reader-load",
+          "path": "plugins/pstack/skills/principle-minimize-reader-load",
+          "why": "poteto-mode cites it. Apply when reviewing or shaping code that's hard to trace."
+        },
+        {
+          "name": "principle-model-the-domain",
+          "path": "plugins/pstack/skills/principle-model-the-domain",
+          "why": "poteto-mode cites it. Apply when writing stateful logic, or when code branches a lot or repeats a shape assumption across files."
+        },
+        {
+          "name": "principle-never-block-on-the-human",
+          "path": "plugins/pstack/skills/principle-never-block-on-the-human",
+          "why": "poteto-mode cites it. Apply when tempted to ask 'should I do X?' on reversible work."
+        },
+        {
+          "name": "principle-outcome-oriented-execution",
+          "path": "plugins/pstack/skills/principle-outcome-oriented-execution",
+          "why": "poteto-mode cites it. Apply during planned rewrites and migrations with explicit phase boundaries."
+        },
+        {
+          "name": "principle-prove-it-works",
+          "path": "plugins/pstack/skills/principle-prove-it-works",
+          "why": "poteto-mode cites it. Apply after completing a task, before declaring done."
+        },
+        {
+          "name": "principle-redesign-from-first-principles",
+          "path": "plugins/pstack/skills/principle-redesign-from-first-principles",
+          "why": "poteto-mode cites it. Apply when integrating a new requirement into an existing design."
+        },
+        {
+          "name": "principle-separate-before-serializing-shared-state",
+          "path": "plugins/pstack/skills/principle-separate-before-serializing-shared-state",
+          "why": "poteto-mode cites it. Apply when concurrent actors might write to the same file, branch, key, or state object."
+        },
+        {
+          "name": "principle-sequence-verifiable-units",
+          "path": "plugins/pstack/skills/principle-sequence-verifiable-units",
+          "why": "poteto-mode cites it. Apply to multi-step work (sweeps, migrations, runs of similar edits) and to how you stack commits and PRs."
+        },
+        {
+          "name": "principle-subtract-before-you-add",
+          "path": "plugins/pstack/skills/principle-subtract-before-you-add",
+          "why": "poteto-mode cites it. Apply when sequencing an addition, refactor, or rewrite."
+        },
+        {
+          "name": "principle-test-behavior-not-implementation",
+          "path": "plugins/pstack/skills/principle-test-behavior-not-implementation",
+          "why": "poteto-mode cites it. Apply when you write, change, or keep a test."
+        },
+        {
+          "name": "principle-type-system-discipline",
+          "path": "plugins/pstack/skills/principle-type-system-discipline",
+          "why": "poteto-mode cites it. Apply when designing types, reviewing a function signature, or writing code in any statically-typed language."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "thermos",
+          "why": "Needs pstack's plugin agents, which a skills CLI install doesn't include; overlaps interrogate."
+        },
+        {
+          "name": "thermo-nuclear-review",
+          "why": "Only thermos uses it; interrogate covers review."
+        },
+        {
+          "name": "thermo-nuclear-code-quality-review",
+          "why": "Only thermos uses it; interrogate covers review."
+        },
+        {
+          "name": "make-pr-easy-to-review",
+          "why": "Rewrites history and force-pushes."
+        },
+        {
+          "name": "what-did-i-get-done",
+          "why": "A personal standup summary."
+        },
+        {
+          "name": "automate-me",
+          "why": "Builds a personal mode skill and may write to the global skills folder."
+        },
+        {
+          "name": "ketchup-video",
+          "why": "Renders a video outside the repository."
+        },
+        {
+          "name": "bro",
+          "why": "Personal flavour; adds context load for little."
+        },
+        {
+          "name": "sharpen",
+          "why": "Overlaps mattpocock/skills' grilling."
+        },
+        {
+          "name": "reframe",
+          "why": "Overlaps domain-modeling and grilling."
+        },
+        {
+          "name": "pstack-routing",
+          "why": "For one Harness only (Grok)."
+        }
+      ]
+    },
+    {
+      "id": "pstack-typescript",
+      "pack": "building",
+      "source": "michael-denyer/pstack-claude",
+      "revision": "12c312016126ccb7243fb2e8103580ffbb1e0dde",
+      "when": "typescript",
+      "skills": [
+        {
+          "name": "typescript-best-practices",
+          "path": "plugins/pstack/skills/typescript-best-practices",
+          "why": "pstack's TypeScript rules, which its briefs name for code-writing agents."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "anthropic-skills",
+      "pack": "ui",
+      "source": "anthropics/skills",
+      "revision": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "when": "ui",
+      "skills": [
+        {
+          "name": "frontend-design",
+          "path": "skills/frontend-design",
+          "why": "Aesthetic direction, type and layout choices that don't read as template defaults."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "webapp-testing",
+          "why": "pstack's verification skill and PR screenshots already cover testing the UI."
+        },
+        {
+          "name": "web-artifacts-builder",
+          "why": "Builds claude.ai artifacts, not the repository's UI."
+        },
+        {
+          "name": "theme-factory",
+          "why": "Preset themes, against frontend-design's own advice."
+        },
+        {
+          "name": "brand-guidelines",
+          "why": "Applies Anthropic's brand."
+        },
+        {
+          "name": "canvas-design",
+          "why": "Posters and art, not product UI."
+        },
+        {
+          "name": "algorithmic-art",
+          "why": "Generative art, not product UI."
+        },
+        {
+          "name": "slack-gif-creator",
+          "why": "Slack GIFs."
+        },
+        {
+          "name": "docx",
+          "why": "Office documents, not UI."
+        },
+        {
+          "name": "pdf",
+          "why": "Office documents, not UI."
+        },
+        {
+          "name": "pptx",
+          "why": "Office documents, not UI."
+        },
+        {
+          "name": "xlsx",
+          "why": "Office documents, not UI."
+        },
+        {
+          "name": "doc-coauthoring",
+          "why": "Document workflow; planning is mattpocock/skills' job."
+        },
+        {
+          "name": "internal-comms",
+          "why": "Company communications."
+        },
+        {
+          "name": "claude-api",
+          "why": "SDK reference, not UI."
+        },
+        {
+          "name": "mcp-builder",
+          "why": "Building MCP servers, not UI."
+        },
+        {
+          "name": "skill-creator",
+          "why": "Skill authoring; writing-for-agents covers it."
+        },
+        {
+          "name": "academy-guide",
+          "why": "Course recommendations."
+        },
+        {
+          "name": "discernment-nudge",
+          "why": "Chat behaviour, not UI."
+        }
+      ]
+    },
+    {
+      "id": "copy-taste",
+      "pack": "ui",
+      "source": "Leonxlnx/copy-taste",
+      "revision": "8f1f602e1eedb574c79ac41019f1464545e3d48d",
+      "when": "ui",
+      "skills": [
+        {
+          "name": "copy-taste",
+          "path": "skills/copy-taste",
+          "why": "Interface copy from real facts, with a visible placeholder where proof is missing."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "motion-design",
+      "pack": "ui",
+      "source": "lottiefiles/motion-design-skill",
+      "revision": "d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb",
+      "when": "ui",
+      "skills": [
+        {
+          "name": "motion-design",
+          "path": "skills/motion-design",
+          "why": "Timing, easing and reduced motion, which frontend-design leaves open."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "shadcn",
+      "pack": "ui",
+      "source": "shadcn-ui/ui",
+      "revision": "e4734c7c1a09272e5fad0713cee2b35979eedad4",
+      "when": "shadcn",
+      "skills": [
+        {
+          "name": "shadcn",
+          "path": "skills/shadcn",
+          "why": "The vendor's own rules for adding, composing and theming shadcn components."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "migrate-radix-to-base",
+          "why": "A one-off migration; install it by hand when the repository does one."
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-security-audit",
+      "pack": "security",
+      "source": "cloudflare/security-audit-skill",
+      "revision": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "when": "service",
+      "skills": [
+        {
+          "name": "security-audit",
+          "path": "skills/security-audit",
+          "why": "A whole-repository audit with a coverage ledger; pstack's reviews cover a diff, not the standing code."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "trailofbits-skills",
+      "pack": "security",
+      "source": "trailofbits/skills",
+      "revision": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "when": "service",
+      "skills": [
+        {
+          "name": "sharp-edges",
+          "path": "plugins/sharp-edges/skills/sharp-edges",
+          "why": "Reviews APIs and settings for unsafe defaults and footguns."
+        },
+        {
+          "name": "variant-analysis",
+          "path": "plugins/variant-analysis/skills/variant-analysis",
+          "why": "Finds the other places a known bug's pattern repeats."
+        },
+        {
+          "name": "supply-chain-risk-auditor",
+          "path": "plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor",
+          "why": "Measures dependency risk with scripts; it sends package names, never source, to public registries."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "agentic-actions-auditor",
+          "why": "Only for repositories whose CI runs AI agents; add it when yours does."
+        },
+        {
+          "name": "differential-review",
+          "why": "Same job as pstack's thermo-nuclear-review."
+        },
+        {
+          "name": "second-opinion",
+          "why": "Same job as pstack's interrogate."
+        },
+        {
+          "name": "fp-check",
+          "why": "Overlaps interrogate and relies on plugin hooks the skills CLI doesn't install."
+        },
+        {
+          "name": "code-improver",
+          "why": "Overlaps pstack's review skills."
+        },
+        {
+          "name": "patching-bugs",
+          "why": "Overlaps diagnosing-bugs and tdd."
+        },
+        {
+          "name": "audit-context-building",
+          "why": "Overlaps pstack's how and needs a plugin command."
+        },
+        {
+          "name": "semgrep",
+          "why": "Needs the tool installed; static analysis belongs in the quality gate."
+        },
+        {
+          "name": "codeql",
+          "why": "Needs the tool installed; static analysis belongs in the quality gate."
+        },
+        {
+          "name": "property-based-testing",
+          "why": "A testing technique, not a security review; add it on request."
+        }
+      ]
+    },
+    {
+      "id": "hashicorp-terraform",
+      "pack": "infra",
+      "source": "hashicorp/agent-skills",
+      "revision": "5e30fa5c867ba6777c37e4206babfd08049c396f",
+      "when": "terraform",
+      "skills": [
+        {
+          "name": "terraform-style-guide",
+          "path": "plugins/terraform/skills/terraform-style-guide",
+          "why": "HashiCorp's own HCL style, for every .tf edit."
+        },
+        {
+          "name": "terraform-test",
+          "path": "plugins/terraform/skills/terraform-test",
+          "why": "Writes .tftest.hcl tests with mocks, in plan mode by default."
+        },
+        {
+          "name": "refactor-module",
+          "path": "plugins/terraform/skills/refactor-module",
+          "why": "Extracts modules with moved blocks so state survives the refactor."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "terraform-search-import",
+          "why": "Imports live infrastructure with real credentials; add it on request."
+        },
+        {
+          "name": "terraform-stacks",
+          "why": "HCP Terraform Stacks only."
+        },
+        {
+          "name": "terraform-policy",
+          "why": "HCP policy only."
+        },
+        {
+          "name": "azure-verified-modules",
+          "why": "Azure module certification only."
+        },
+        {
+          "name": "new-terraform-provider",
+          "why": "For authors of a Terraform provider."
+        },
+        {
+          "name": "provider-resources",
+          "why": "For authors of a Terraform provider."
+        },
+        {
+          "name": "run-acceptance-tests",
+          "why": "For authors of a Terraform provider."
+        },
+        {
+          "name": "aws-ami-builder",
+          "why": "Packer image builds are rare in application repositories."
+        }
+      ]
+    },
+    {
+      "id": "docker-skills",
+      "pack": "infra",
+      "source": "docker/skills",
+      "revision": "ce4693b88722334625780ca8e9d54201b2d96f6d",
+      "when": "docker",
+      "skills": [
+        {
+          "name": "docker-build-strategies",
+          "path": "skills/docker-build-strategies",
+          "why": "Multi-stage builds, cache mounts, non-root users and pinned bases."
+        },
+        {
+          "name": "docker-compose-patterns",
+          "path": "skills/docker-compose-patterns",
+          "why": "Compose wiring and health checks."
+        },
+        {
+          "name": "docker-destructive-guardrails",
+          "path": "skills/docker-destructive-guardrails",
+          "why": "Confirms before a prune or a volume removal."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "docker-project-foundations",
+          "why": "For a first Dockerfile, which this trait means already exists; add it on request."
+        },
+        {
+          "name": "docker-docs",
+          "why": "Documentation lookup the Harness already does."
+        },
+        {
+          "name": "docker-agent-run",
+          "why": "For Docker's own agent runtime, and writes outside the repository."
+        },
+        {
+          "name": "docker-sandboxes-lifecycle",
+          "why": "For Docker's sandbox product."
+        }
+      ]
+    },
+    {
+      "id": "corpus",
+      "pack": "research",
+      "source": "nathanab/corpus-skill",
+      "revision": "26a916316f3990b3ffba7a63046835041bfd6d81",
+      "when": "on-request",
+      "skills": [
+        {
+          "name": "corpus",
+          "path": "skills/corpus",
+          "why": "Keeps the sources behind research as a cited corpus in the repository; core research writes findings but not the evidence."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "marketingskills",
+      "pack": "marketing",
+      "source": "coreyhaines31/marketingskills",
+      "revision": "7f27586ad939437a79600c5643278073cdbc089d",
+      "when": "on-request",
+      "skills": [
+        {
+          "name": "product-marketing",
+          "path": "skills/product-marketing",
+          "why": "Writes the product context every other marketing skill reads first."
+        },
+        {
+          "name": "copywriting",
+          "path": "skills/copywriting",
+          "why": "Page copy that diagnoses before it rewrites."
+        },
+        {
+          "name": "copy-editing",
+          "path": "skills/copy-editing",
+          "why": "Tightens existing copy without rewriting it."
+        },
+        {
+          "name": "seo-audit",
+          "path": "skills/seo-audit",
+          "why": "Technical and on-page SEO that lives in the repository."
+        },
+        {
+          "name": "ai-seo",
+          "path": "skills/ai-seo",
+          "why": "llms.txt and crawler rules, for answer engines."
+        },
+        {
+          "name": "schema",
+          "path": "skills/schema",
+          "why": "JSON-LD in page templates."
+        },
+        {
+          "name": "site-architecture",
+          "path": "skills/site-architecture",
+          "why": "Page hierarchy, URLs and navigation, which map to routes."
+        },
+        {
+          "name": "launch",
+          "path": "skills/launch",
+          "why": "Plans the launch of what the repository ships."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "cro",
+          "why": "In-product conversion UX; overlaps the UI pack."
+        },
+        {
+          "name": "ab-testing",
+          "why": "Measurement in third-party tools, not repository work."
+        },
+        {
+          "name": "analytics",
+          "why": "Measurement in third-party tools, not repository work."
+        },
+        {
+          "name": "ads",
+          "why": "Paid acquisition, not repository work."
+        },
+        {
+          "name": "cold-email",
+          "why": "Sales outreach."
+        },
+        {
+          "name": "emails",
+          "why": "Lifecycle messaging in an email service."
+        },
+        {
+          "name": "social",
+          "why": "Off-site distribution, and a generic name likely to collide."
+        },
+        {
+          "name": "content-strategy",
+          "why": "Strategy with no repository artifact."
+        },
+        {
+          "name": "marketing-ideas",
+          "why": "Brainstorming with no repository artifact."
+        },
+        {
+          "name": "pricing",
+          "why": "A business decision, not repository work."
+        },
+        {
+          "name": "competitors",
+          "why": "Comparison pages carry legally sensitive claims; add it on request."
+        },
+        {
+          "name": "programmatic-seo",
+          "why": "Only for templated page sets; add it on request."
+        },
+        {
+          "name": "image",
+          "why": "Paid AI image generation, and a generic name likely to collide."
+        },
+        {
+          "name": "video",
+          "why": "Paid AI video generation, and a generic name likely to collide."
+        }
+      ]
+    }
+  ],
+  "declined": [
+    {
+      "source": "Leonxlnx/taste-skill",
+      "why": "design-taste-frontend conflicts with frontend-design, targets marketing sites only, and its stop hook runs a script from the global skill folders."
+    },
+    {
+      "source": "Leonxlnx/taste-skill-classics",
+      "why": "Older style presets kept for back-compatibility."
+    },
+    {
+      "source": "Leonxlnx/imagegen-skills",
+      "why": "Needs an image-generation tool."
+    },
+    {
+      "source": "Leonxlnx/stitch-skills",
+      "why": "Needs the Stitch MCP; its shadcn skill duplicates the official one."
+    },
+    {
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "why": "Picks from preset styles, against frontend-design; its siblings need paid image API keys."
+    },
+    {
+      "source": "backnotprop/pstack",
+      "why": "The fallback for pstack: current with Cursor, but it lacks the port's deslop, fix-ci, fix-merge-conflicts, get-pr-comments and babysit, and its setup writes only to global folders."
+    }
+  ]
+}

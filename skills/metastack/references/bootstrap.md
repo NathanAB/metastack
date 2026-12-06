@@ -16,9 +16,11 @@ Read the repository before saying anything. Find every trait below, and note the
 | Git remote | `git remote get-url origin` |
 | Instruction files | `AGENTS.md` and `CLAUDE.md` at any depth, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`, `.windsurfrules`, `CONTRIBUTING.md`, any coding-standards or style doc |
 | Hook runner | `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `simple-git-hooks` in `package.json`, `git config core.hooksPath` |
+| Infrastructure | `*.tf` outside `.terraform/` (Terraform), `Dockerfile`, `compose.yaml` or `docker-compose.yml` (Docker), `*.pkr.hcl` (Packer), `Pulumi.yaml` (Pulumi), `cdk.json` (CDK) |
 | Monorepo layout | `workspaces` in `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `nx.json`, `go.work`, a Cargo `[workspace]`. A folder with its own manifest outside the workspaces (a `services/api/pyproject.toml`) is a package too |
 | Name and description | The README's title and first paragraph, the root manifest's `name` and `description` |
 | Skill folder habit | Whether `.agents/skills/` or `.claude/skills/` is tracked in git or ignored |
+| Skills already installed | `skills-lock.json`, and skill folders under `.agents/skills/` or `.claude/skills/` |
 
 For each instruction file, list every rule it states, one line each. This inventory is what step 4 checks against.
 
@@ -29,10 +31,11 @@ Send the maintainer one message holding:
 - **What you found:** each trait with its evidence, as a table. In a monorepo, one row per package for the package traits.
 - **The Engineering System it means:** the Tested Environment when every package is TypeScript on Bun, every UI is Vite with shadcn, and there is a UI; otherwise an Adapted Engineering System fitted to the stack you found.
 - **The repository's name and one-line description,** for the root map. Propose them from what you found.
+- **The Upstream Skills:** the output of `node <skill folder>/scripts/skills.mjs offer --answers -`, with the answers' `traits` on stdin. It summarizes each pack the traits call for and names the packs available on request. Tell the maintainer they can ask for the full skill list (the same command with `--full`), add or drop any skill, or ask for another pack. Skills already installed stay theirs: metastack leaves them as they are and doesn't mark them.
 - **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
 - **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
-Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous.
+Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous. When a correction changes a trait, run `offer` again and carry the new packs into the answers without another round.
 
 ## 3. Build the answers
 
@@ -41,20 +44,25 @@ One JSON object, with every value the maintainer confirmed:
 ```json
 {
   "traits": {
-    "repository": { "ci": "github-actions", "remote": "github.com/acme/app", "instructionFiles": ["AGENTS.md"], "hookRunner": "husky", "monorepo": "bun-workspaces" },
+    "repository": { "ci": "github-actions", "remote": "github.com/acme/app", "instructionFiles": ["AGENTS.md"], "hookRunner": "husky", "monorepo": "bun-workspaces", "infrastructure": ["terraform", "docker"] },
     "packages": {
       "apps/web": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": { "framework": "react", "bundler": "vite", "components": "shadcn" }, "database": null },
       "packages/db": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": null, "database": "postgres" }
     }
   },
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
-  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md"]
+  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md"],
+  "skills": { "packs": ["marketing"], "add": [], "drop": ["retro"] },
+  "skillFolders": "committed"
 }
 ```
 
 - Values are lowercase names. Use `null` for none found. The Installer labels the Tested Environment from exactly these spellings: `language` `typescript`, `runtime` `bun`, `ui.bundler` `vite`, `ui.components` `shadcn`. `ui.bundler` is the build tool or framework that serves the UI (`vite`, `next`, `astro`).
 - A single-package repository has one package, `"."`.
 - `remote` is `host/owner/name`: no scheme, user name or token.
+- `infrastructure` lists the infrastructure tools found, by the lowercase names in step 1 (`terraform`, `docker`, `packer`, `pulumi`, `cdk`), or `[]`.
+- `skills` holds only the maintainer's changes to what `offer` recommended: `packs` they asked for, Catalog skills to `add`, and skills to `drop`. Leave each list empty when they took the recommendation.
+- `skillFolders` is `committed` or `ignored`: the repository's habit, or the maintainer's answer.
 - `repoOwned` lists every instruction file step 4 will write or edit: the root map, the coding standards, and any existing instruction file you change. Other files you touch, such as `.gitignore`, stay out of it.
 
 ## 4. Write the Repo-owned Files

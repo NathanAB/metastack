@@ -1,0 +1,36 @@
+# Upstream Skills: install, set up, Update
+
+Run this after the Installer exits 0. `catalog.json` in this skill's folder is the Catalog: each source metastack composes, the revision a metastack release reviewed, the skills chosen from it, the traits that call for it, and why the rest are left out. `scripts/skills.mjs` turns the Catalog and the Manifest into skills CLI commands; you never run `npx skills add` or `npx skills remove` for a Catalog skill yourself.
+
+## 1. Apply
+
+From the repository root:
+
+- **Bootstrap, or changed preferences:** pass the same answers JSON the Installer got.
+
+  ```sh
+  node <skill folder>/scripts/skills.mjs apply --answers - <<'EOF'
+  <answers JSON>
+  EOF
+  ```
+
+- **Update:** run it with no `--answers`. The Manifest says which skills metastack installed; the new Catalog says where each one now belongs.
+
+It installs each chosen skill into this repository at its pinned revision, moves a skill whose pin a newer release changed, removes one the Catalog dropped, and leaves every skill the maintainer installed on their own as it is. It records the skills metastack installed in the Manifest.
+
+Act on its exit code:
+
+- **0, done.** Relay its summary: one line per skill, saying installed, moved, removed, unchanged, or left as the maintainer's.
+- **1, error.** Relay the message. When it names a problem in the answers (an unknown pack or skill), fix the answers and run it again. When a skills CLI command failed, nothing more was changed; relay the command's output and stop.
+
+The step is done when it exits 0.
+
+## 2. Run each pack's own setup
+
+When the summary ends with setup skills to run, run each one now, in the order given. Each pack's setup is run, never copied: read the installed skill's `SKILL.md` and follow it, even when it is marked for the maintainer to start, because the maintainer started it by confirming the bootstrap.
+
+- Answer each question it asks from what the maintainer already confirmed: the git remote, the traits, the preferences. Ask the maintainer only a question that round didn't settle, all such questions in one message.
+- Keep every write inside this repository. When a setup skill offers to write to a global agent folder or anything else outside the repository, take its in-repository option, or skip that part and tell the maintainer.
+- **On an empty repository**, decline any offer to create a verification skill: there is nothing to run yet. Tell the maintainer to run the building pack's setup again once the app runs.
+
+The step is done when every setup skill listed has finished, and the files it wrote are part of the change.
