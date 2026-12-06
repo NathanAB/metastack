@@ -367,16 +367,12 @@ function checkRequires(/** @type {string} */ pkg, /** @type {string[]} */ module
   }
 }
 
-/** Every file the enabled modules ship, by repo path. */
+/** Every file the enabled modules ship, by repo path. resolveModules has checked each module. */
 function desiredFiles(/** @type {string} */ pkg, /** @type {string[]} */ modules) {
   /** @type {Map<string, Source>} */
   const out = new Map();
   for (const module of modules) {
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(module)) {
-      throw new Exit(1, `the Manifest enables module ${JSON.stringify(module)}, which isn't a plain module name.`);
-    }
     const root = path.join(pkg, "modules", module, "files");
-    if (!fs.existsSync(root)) throw new Exit(1, `the Manifest enables module "${module}", which this metastack revision doesn't ship.`);
     for (const rel of fs.readdirSync(root, { recursive: true, encoding: "utf8" })) {
       const source = path.join(root, rel);
       if (!fs.statSync(source).isFile()) continue;
