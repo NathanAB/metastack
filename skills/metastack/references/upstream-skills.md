@@ -31,6 +31,9 @@ When the summary ends with setup skills to run, run each one now, in the order g
 
 - Answer each question it asks from what the maintainer already confirmed: the git remote, the traits, the preferences. Ask the maintainer only a question that round didn't settle, all such questions in one message.
 - Keep every write inside this repository. When a setup skill offers to write to a global agent folder or anything else outside the repository, take its in-repository option, or skip that part and tell the maintainer.
-- **On an empty repository**, decline any offer to create a verification skill: there is nothing to run yet. Tell the maintainer to run the building pack's setup again once the app runs.
+- **On an empty repository**, decline every offer to create a verification or formal-verification skill: there is nothing to run yet. Tell the maintainer to run the building pack's setup again once the app runs.
+- **A root `CLAUDE.md` a setup skill creates or edits** keeps `@AGENTS.md` as its first line, so the root map still loads for Harnesses that read only `CLAUDE.md`.
+
+Files a setup skill writes belong to that pack's setup, not to the rule inventory of [bootstrap.md](bootstrap.md) step 4, which covers the instruction files the repository had before.
 
 The step is done when every setup skill listed has finished, and the files it wrote are part of the change.
