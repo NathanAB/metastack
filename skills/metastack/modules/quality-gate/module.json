@@ -1,0 +1,9 @@
+{
+  "name": "Quality gate",
+  "question": "Turn on the quality gate? One command runs types, lint and format, tests, and dead code, the same locally and in CI.",
+  "default": "on",
+  "guardrail": {
+    "kinds": ["types", "lint", "format", "tests", "dead-code"],
+    "optionalKinds": []
+  }
+}

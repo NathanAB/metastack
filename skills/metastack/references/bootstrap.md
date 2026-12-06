@@ -14,9 +14,12 @@ Read the repository before saying anything. Find every trait below, and note the
 | Database, per package | `prisma/`, `drizzle.config.*`, `supabase/`, a migrations folder, a database client in dependencies, a database service in a compose file |
 | CI provider | `.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.buildkite/` |
 | Git remote | `git remote get-url origin` |
+| Default branch | `git symbolic-ref --short refs/remotes/origin/HEAD` without its `origin/`; with no remote, the current branch |
+| Install command | The command that installs the locked dependencies without changing the lockfile: `bun install --frozen-lockfile`, `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`, `uv sync --locked`. In a monorepo, one command line that installs every package, each from its own folder. `null` when there is nothing to install |
 | Instruction files | `AGENTS.md` and `CLAUDE.md` at any depth, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`, `.windsurfrules`, `CONTRIBUTING.md`, any coding-standards or style doc |
 | Hook runner | `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `simple-git-hooks` in `package.json`, `git config core.hooksPath` |
 | Infrastructure | `*.tf` outside `.terraform/` (Terraform), `Dockerfile`, `compose.yaml` or `docker-compose.yml` (Docker), `*.pkr.hcl` (Packer), `Pulumi.yaml` (Pulumi), `cdk.json` (CDK) |
+| Local hooks | Files in `.git/hooks/` not ending in `.sample`, and Git LFS (`filter=lfs` in `.gitattributes`), whose hooks live there. Setting `core.hooksPath` stops them all |
 | Monorepo layout | `workspaces` in `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `nx.json`, `go.work`, a Cargo `[workspace]`. A folder with its own manifest outside the workspaces (a `services/api/pyproject.toml`) is a package too |
 | Name and description | The README's title and first paragraph, the root manifest's `name` and `description` |
 | Skill folder habit | Whether `.agents/skills/` or `.claude/skills/` is tracked in git or ignored |
@@ -33,6 +36,7 @@ Send the maintainer one message holding:
 - **The repository's name and one-line description,** for the root map. Propose them from what you found.
 - **The Upstream Skills:** the output of `node <skill folder>/scripts/skills.mjs offer --answers -`, with `{ "traits": <the traits you found> }` on stdin. It summarizes each pack the traits call for and names the packs available on request. Tell the maintainer they can ask for the full skill list (the same command with `--full`), add or drop any skill, or ask for another pack. Skills already installed stay theirs: metastack leaves them as they are and doesn't mark them.
 - **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
+- **The opt-in modules:** each folder under `modules/` with a `module.json`, by its `question`, with its `default` as the recommendation. Offer one whose `requires` names a repository trait only when that trait was found. A module with a `guardrail` key is a Guardrail: say which tools it would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
 - **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
 Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous. When a correction changes a trait, run `offer` again and carry the new packs into the answers without another round.
@@ -44,14 +48,15 @@ One JSON object, with every value the maintainer confirmed:
 ```json
 {
   "traits": {
-    "repository": { "ci": "github-actions", "remote": "github.com/acme/app", "instructionFiles": ["AGENTS.md"], "hookRunner": "husky", "monorepo": "bun-workspaces", "infrastructure": ["terraform", "docker"] },
+    "repository": { "ci": "github-actions", "remote": "github.com/acme/app", "instructionFiles": ["AGENTS.md"], "hookRunner": "husky", "monorepo": "bun-workspaces", "defaultBranch": "main", "installCommand": "bun install --frozen-lockfile", "infrastructure": ["terraform", "docker"] },
     "packages": {
       "apps/web": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": { "framework": "react", "bundler": "vite", "components": "shadcn" }, "database": null },
       "packages/db": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": null, "database": "postgres" }
     }
   },
+  "modules": ["commit-gate", "quality-gate", "worktree"],
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
-  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md"],
+  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", "tsconfig.test.json", ".github/workflows/quality-gate.yml"],
   "skills": { "packs": ["marketing"], "add": [], "drop": ["retro"] },
   "skillFolders": "committed"
 }
@@ -60,16 +65,17 @@ One JSON object, with every value the maintainer confirmed:
 - Values are lowercase names. Use `null` for none found. The Installer labels the Tested Environment from exactly these spellings: `language` `typescript`, `runtime` `bun`, `ui.bundler` `vite`, `ui.components` `shadcn`. `ui.bundler` is the build tool or framework that serves the UI (`vite`, `next`, `astro`).
 - A single-package repository has one package, `"."`.
 - `remote` is `host/owner/name`: no scheme, user name or token.
+- `modules` lists the opt-in modules the maintainer turned on. A declined one is left out, and nothing of it is written.
 - `infrastructure` lists the infrastructure tools found, by the lowercase names in step 1 (`terraform`, `docker`, `packer`, `pulumi`, `cdk`), or `[]`.
 - `skills` holds only the maintainer's changes to what `offer` recommended: `packs` they asked for, Catalog skills to `add`, and skills to `drop`. Leave each list empty when they took the recommendation.
 - `skillFolders` is `committed` or `ignored`: the repository's habit, or the maintainer's answer.
-- `repoOwned` lists every instruction file step 4 will write or edit: the root map, the coding standards, and any existing instruction file you change. Other files you touch, such as `.gitignore`, stay out of it.
+- `repoOwned` lists every instruction file step 4 will write or edit, and every new file step 5 will write for a Guardrail: the root map, the coding standards, and any existing instruction file you change. Other files you touch, such as `.gitignore`, stay out of it.
 
 ## 4. Write the Repo-owned Files
 
 Run this after the Installer exits 0, so the Manifest's `environment` is set.
 
-- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table from the `rules.md` of each enabled module, in the Manifest's module order, then add a row for each rule from the inventory that isn't a judgment call: name the tool that enforces it, or write "Nothing yet".
+- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table last, after step 5: start from the rows `install.mjs --rules` prints, then add a row for each rule from the inventory that isn't a judgment call: name the tool that enforces it, or write "Nothing yet".
 - **Coding standards, `docs/agents/CODING-STANDARDS.md`.** Start from `modules/core/repo-owned/docs/agents/CODING-STANDARDS.md`. Keep judgment calls only: a rule a tool could check goes to the root map's table if a tool enforces it, and is left out otherwise.
 
 Each rule lives in exactly one file. Before writing a starter line, check the inventory: when an existing file already states that rule, leave the line out of the starter.
@@ -84,3 +90,11 @@ When the repository already has instruction files:
 - **A committed symlink** among them: recommend replacing it with a real file or an `@` import line, since symlinks break on Windows checkouts.
 
 The step is done when every rule in the inventory is found in exactly one file afterwards. Check them one by one and quote the result in your summary.
+
+## 5. Set up each module, and prove each Guardrail
+
+Run this after the Installer exits 0, before you write the root map's table, for each module it printed under "Modules turned on": every opt-in module at a bootstrap, and the newly enabled ones on a later run. For a module whose `module.json` has a `guardrail` key, follow its `guide.md` to write the fitted check, then prove it with [guardrail-proof.md](guardrail-proof.md). For any other module, follow its `guide.md`'s set-up until its own done line holds.
+
+Every tool a gate runs skips `.metastack/`, `skills-lock.json` and the skill folders (`.agents/` and the like): add them to each tool's ignore list (the formatter's, the linter's, the test runner's, the dead-code tool's). A tool that reads `.gitignore`, such as Prettier 3 or knip, needs no entry for a folder git ignores; ESLint and Vitest need one either way (Vitest: `--exclude '.agents/**'` in the gate's command, which keeps its default excludes). Run the repository's checks before and after: a check that passed before metastack was installed passes after. Format every file you wrote, the root map included, with the repository's formatter.
+
+The step is done when `install.mjs --rules` prints a row for every enabled Guardrail, or names each one that is not enforced and you have told the maintainer why. A Guardrail that is not enforced keeps its files, so the maintainer can fix it and prove it again.

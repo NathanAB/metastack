@@ -1,0 +1,9 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreIssues": {
+    "src/components/ui/**": ["exports"],
+    "src/components/theme-provider.tsx": ["exports"],
+    "src/App.tsx": ["exports", "duplicates"]
+  },
+  "ignoreDependencies": ["lucide-react"]
+}
