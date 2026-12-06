@@ -217,6 +217,11 @@ test("the offer has one line per pack whose trait holds, and names the packs on 
   assert.doesNotMatch(out, /Infrastructure|grilling/);
 });
 
+test("the offer counts one skill as 1 skill", () => {
+  const out = offerText(validateCatalog(catalog()), repoTraits({ ".": NO_UI }, ["terraform"]), { full: false });
+  assert.match(out, /^Infrastructure: hashicorp\/agent-skills, 1 skill\. /m);
+});
+
 test("the offer names a source once when two of its entries apply", () => {
   const raw = catalog();
   raw.sources[2].source = "michael-denyer/pstack-claude";
