@@ -15,10 +15,13 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
   /** @type {string} */ let root;
   /** @type {string} */ let repo;
   /** @type {NodeJS.ProcessEnv} */ let env;
-  /** @type {Record<string, object[]>} */
+  /** @type {Record<string, { kind: string, file: string, planted: string, fix: string }[]>} */
   const planted = { "commit-gate": [], "quality-gate": [] };
-  /** @param {string} output @param {string} fix */
-  const lineWith = (output, fix) => /** @type {string} */ (output.split("\n").find((l) => l.includes(fix)));
+  /** Each kind's fix words, from the plant table in a module's guide. @param {string} module */
+  const fixWords = (module) =>
+    Object.fromEntries(
+      [...fs.readFileSync(path.join(MODULES, module, "guide.md"), "utf8").matchAll(/^\| ([a-z -]+?)(?: \(when on\))? \| `[^`]+` \| .+ \| `([^`]+)` \|$/gm)].map((m) => [m[1].replace(" ", "-"), m[2]]),
+    );
 
   /** @param {string} cmd @param {string[]} args @param {string} [input] */
   const run = (cmd, args, input) => {
@@ -92,7 +95,7 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
       packages: { ".": TESTED_PACKAGE },
       repoOwned: ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml"],
     });
-    const boot = installer(["--answers", "-"], { ...a, modules: ["commit-gate", "quality-gate"] });
+    const boot = installer(["--answers", "-"], { ...a, modules: ["commit-gate", "quality-gate"], commands: { "quality-gate": "bun run check" } });
     assert.equal(boot.status, 0, boot.output);
 
     for (const m of ["commit-gate", "quality-gate"]) {
@@ -144,13 +147,16 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     assert.equal(format.committed, false);
     assert.match(format.output, /Run Prettier with --write to fix/);
     assert.match(format.output, /commit refused by the commit-gate check/);
-    planted["commit-gate"].push({ kind: "format", file: "src/planted-format.ts", planted: "export const planted   =  1;", exitCode: format.status, message: format.output, fix: "Run Prettier with --write to fix" });
+    const fix = fixWords("commit-gate");
+    assert.ok(format.output.includes(fix.format), format.output);
+    planted["commit-gate"].push({ kind: "format", file: "src/planted-format.ts", planted: "export const planted   =  1;\n", fix: fix.format });
 
     const lint = plantAndCommit("src/planted-lint.ts", "export function planted() {\n  debugger\n}\n");
     assert.notEqual(lint.status, 0, lint.output);
     assert.equal(lint.committed, false);
     assert.match(lint.output, /no-debugger/);
-    planted["commit-gate"].push({ kind: "lint", file: "src/planted-lint.ts", planted: "debugger", exitCode: lint.status, message: lint.output, fix: lineWith(lint.output, "no-debugger").trim() });
+    assert.ok(lint.output.includes(fix.lint), lint.output);
+    planted["commit-gate"].push({ kind: "lint", file: "src/planted-lint.ts", planted: "export function planted() {\n  debugger\n}\n", fix: fix.lint });
   });
 
   test("a commit touching only files the gate passes goes through", () => {
@@ -165,18 +171,20 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
   });
 
   test("the quality gate refuses each kind of planted violation", () => {
+    const fix = fixWords("quality-gate");
     const cases = [
-      ["types", "src/planted-types.ts", 'export const plantedType: number = "not a number"\n', "Type 'string' is not assignable to type 'number'"],
-      ["lint", "src/planted-lint.ts", "export function plantedLint() {\n  debugger\n}\n", "no-debugger"],
-      ["format", "src/planted-format.ts", "export const plantedFormat   =  1;\n", "Run Prettier with --write to fix"],
-      ["tests", "src/planted.test.ts", 'import { expect, test } from "bun:test"\n\ntest("planted", () => {\n  expect(1).toBe(2)\n})\n', "(fail) planted"],
-      ["dead-code", "src/planted-dead.ts", "export const plantedDeadCode = 1\n", "Unused files"],
+      ["types", "src/planted-types.ts", 'export const plantedType: number = "not a number"\n'],
+      ["lint", "src/planted-lint.ts", "export function plantedLint() {\n  debugger\n}\n"],
+      ["format", "src/planted-format.ts", "export const plantedFormat   =  1\n"],
+      ["tests", "src/planted.test.ts", 'import { expect, test } from "bun:test"\n\ntest("planted", () => {\n  expect(1).toBe(2)\n})\n'],
+      ["dead-code", "src/planted-dead.ts", "export const plantedDeadCode = 1\n"],
     ];
-    for (const [kind, rel, text, fix] of cases) {
-      const r = plantAndCheck(rel, text);
+    assert.deepEqual(Object.keys(fix).sort(), cases.map(([kind]) => kind).sort());
+    for (const [kind, file, text] of cases) {
+      const r = plantAndCheck(file, text);
       assert.notEqual(r.status, 0, `${kind} got through:\n${r.output}`);
-      assert.ok(r.output.includes(fix), `${kind}: ${fix}\n${r.output}`);
-      planted["quality-gate"].push({ kind, file: rel, planted: text.trim(), exitCode: r.status, message: r.output, fix });
+      assert.ok(r.output.includes(fix[kind]), `${kind}: ${fix[kind]}\n${r.output}`);
+      planted["quality-gate"].push({ kind, file, planted: text, fix: fix[kind] });
     }
     ok("bun", ["run", "check"]);
   });
@@ -185,11 +193,14 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     assert.match(read(".github/workflows/quality-gate.yml"), /^\s*- run: bun run check$/m);
   });
 
-  test("both Guardrail Proofs are recorded, and the root map's rows list both gates", () => {
-    for (const [guardrail, command] of [["commit-gate", "git commit"], ["quality-gate", "bun run check"]]) {
-      const r = installer(["--proof", "-"], { guardrail, command, violations: planted[guardrail] });
+  test("the Installer runs both Guardrail Proofs and records them, and the root map's rows list both gates", () => {
+    const before = ok("git", ["rev-parse", "HEAD"]) + ok("git", ["status", "--porcelain"]);
+    for (const guardrail of ["commit-gate", "quality-gate"]) {
+      const r = installer(["--proof", "-"], { guardrail, violations: planted[guardrail] });
       assert.equal(r.status, 0, r.output);
     }
+    assert.equal(ok("git", ["rev-parse", "HEAD"]) + ok("git", ["status", "--porcelain"]).replace(" M .metastack/manifest.json\n", ""), before);
+    ok("git", ["commit", "-q", "-am", "proofs"]);
     const proofs = JSON.parse(read(".metastack/manifest.json")).proofs;
     assert.deepEqual(proofs["commit-gate"].violations.map((/** @type {any} */ v) => v.kind), ["format", "lint"]);
     assert.deepEqual(proofs["quality-gate"].violations.map((/** @type {any} */ v) => v.kind), ["types", "lint", "format", "tests", "dead-code"]);
@@ -222,5 +233,16 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     assert.notEqual(commit.status, 0, commit.output);
     assert.equal(head(), before);
     ok("git", ["checkout", "-q", "HEAD", "--", "src/App.tsx"]);
+  });
+
+  test("with the commit gate's check gone, replaying drops its Proof and keeps the quality gate's", () => {
+    fs.rmSync(path.join(repo, ".githooks/pre-commit.d/commit-gate"));
+    ok("git", ["commit", "-q", "--no-verify", "-am", "drop the check"]);
+    const r = installer(["--proof"]);
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.output, /Commit gate no longer blocks format/);
+    assert.match(r.output, /Quality gate still blocks every planted violation/);
+    const proofs = JSON.parse(read(".metastack/manifest.json")).proofs;
+    assert.deepEqual(Object.keys(proofs), ["quality-gate"]);
   });
 });

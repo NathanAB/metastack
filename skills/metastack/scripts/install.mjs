@@ -640,7 +640,7 @@ function undoPlant(/** @type {string} */ repo, /** @type {{ file: string, head: 
   git(["rm", "-q", "--cached", "--ignore-unmatch", "--", planting.file], repo);
   fs.rmSync(path.join(repo, planting.file), { force: true });
   for (const d of planting.dirs) {
-    if (fs.readdirSync(path.join(repo, d), { withFileTypes: false }).length === 0) fs.rmdirSync(path.join(repo, d));
+    if (fs.readdirSync(path.join(repo, d)).length === 0) fs.rmdirSync(path.join(repo, d));
   }
   fs.rmSync(path.join(repo, PLANTING), { force: true });
 }
@@ -674,7 +674,7 @@ function runPlanted(repo, command, violations) {
   for (const v of violations) {
     const disk = path.join(repo, v.file);
     const dirs = [];
-    for (let d = path.dirname(v.file); d !== "." && !fs.existsSync(path.join(repo, d)); d = path.posix.dirname(d)) dirs.push(d);
+    for (let d = path.posix.dirname(v.file); d !== "." && !fs.existsSync(path.join(repo, d)); d = path.posix.dirname(d)) dirs.push(d);
     const planting = { file: v.file, head: headOf(repo), dirs };
     fs.writeFileSync(path.join(repo, PLANTING), JSON.stringify(planting) + "\n");
     let r;
