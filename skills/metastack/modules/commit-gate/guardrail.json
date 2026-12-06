@@ -1,0 +1,7 @@
+{
+  "name": "Commit gate",
+  "question": "Turn on the commit gate? Every commit, whoever makes it, is refused when a staged file fails format or lint. A type check at commit time is optional, since it checks the whole project.",
+  "default": "on",
+  "kinds": ["format", "lint"],
+  "optionalKinds": ["types"]
+}
