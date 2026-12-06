@@ -65,7 +65,7 @@ const infrastructure = (/** @type {Traits} */ t) =>
  * @type {Record<string, { because: string, holds: (traits: Traits) => boolean }>}
  */
 export const TRAITS = {
-  always: { because: "every repository", holds: () => true },
+  always: { because: "every repository gets the core workflow", holds: () => true },
   ui: { because: "a package has a UI", holds: (t) => packagesOf(t).some((p) => p.ui !== null && p.ui !== undefined) },
   shadcn: { because: "a package's UI uses shadcn components", holds: (t) => packagesOf(t).some((p) => lower(p.ui?.components) === "shadcn") },
   service: {
@@ -205,7 +205,10 @@ export function offerText(c, traits, { full }) {
   for (const [id, pack] of Object.entries(c.packs)) {
     const entries = c.sources.filter((e) => e.pack === id && TRAITS[e.when].holds(traits));
     if (entries.length === 0) continue;
-    const sources = entries.map((e) => (e.origin ? `${e.source} (from ${e.origin})` : e.source)).join(", ");
+    /** @type {Map<string, string>} source -> how the offer names it, with its origin when an entry records one */
+    const named = new Map();
+    for (const e of entries) if (e.origin || !named.has(lower(e.source))) named.set(lower(e.source), e.origin ? `${e.source} (origin: ${e.origin})` : e.source);
+    const sources = [...named.values()].join(", ");
     const count = entries.reduce((n, e) => n + e.skills.length, 0);
     const because = [...new Set(entries.map((e) => TRAITS[e.when].because))].join("; ");
     out.push(`${pack.title}: ${sources}, ${count} skills. ${pack.summary} Offered because ${because}.`);
@@ -223,13 +226,14 @@ export function offerText(c, traits, { full }) {
 }
 
 /**
- * Decides every skills CLI command before any runs.
- * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[] | null, folders: string }} input
+ * Decides every skills CLI command before any runs. On an Update, `selection`
+ * comes from the recorded choice against the new Catalog, or is null to keep
+ * every marked skill the Catalog still knows.
+ * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[] | null, folders: string, update?: boolean }} input
  * @returns {Plan}
  */
-export function plan({ catalog: c, marked, lock, selection, folders }) {
+export function plan({ catalog: c, marked, lock, selection, folders, update = selection === null }) {
   const known = new Set(ownedNames(c));
-  const update = selection === null;
   const target = selection ?? marked.filter((n) => known.has(n));
   /** @type {Step[]} */
   const steps = [];
@@ -317,6 +321,28 @@ function readManifest(repo) {
   return fs.existsSync(file) ? readJson(file, MANIFEST) : null;
 }
 
+/** The maintainer's changes to the recommended skills, each list present. @returns {Required<SkillChoice>} */
+function choiceOf(/** @type {unknown} */ raw) {
+  const c = /** @type {SkillChoice} */ (raw ?? {});
+  return { packs: c.packs ?? [], add: c.add ?? [], drop: c.drop ?? [] };
+}
+
+/**
+ * The choice the Manifest recorded, minus any pack or skill this Catalog no
+ * longer has, with a note for each one forgotten.
+ * @param {Catalog} c @param {unknown} recorded
+ */
+function recordedChoice(c, recorded) {
+  const { packs, add, drop } = choiceOf(recorded);
+  const names = new Set(allNames(c));
+  /** @type {string[]} */
+  const notes = [];
+  const keep = (/** @type {string[]} */ list, /** @type {(n: string) => boolean} */ has) =>
+    list.filter((n) => has(n) || (notes.push(`  ${n}: no longer in the Catalog, so your choice about it is dropped`), false));
+  const choice = { packs: keep(packs, (p) => Object.hasOwn(c.packs, p)), add: keep(add, (n) => names.has(n)), drop: keep(drop, (n) => names.has(n)) };
+  return { choice, notes };
+}
+
 /** @type {Record<Action, (s: Step) => string>} */
 const LABELS = {
   install: (s) => `installed at ${short(s.revision ?? "")}`,
@@ -344,9 +370,10 @@ export function apply({ repo, pkg, catalog: raw, answers, run }) {
   if (!FOLDERS.includes(folders)) {
     throw new Exit(1, `skillFolders is ${JSON.stringify(folders ?? null)}; pass "committed" or "ignored" in the answers.`);
   }
-  const selection = answers ? selectSkills(c, checkTraits(answers.traits ?? manifest.traits), answers.skills) : null;
+  const { choice, notes } = answers ? { choice: choiceOf(answers.skills), notes: [] } : recordedChoice(c, manifest.skills?.choice);
+  const selection = selectSkills(c, checkTraits(answers?.traits ?? manifest.traits), choice);
   const marked = Array.isArray(manifest.skills?.installed) ? manifest.skills.installed : [];
-  const p = plan({ catalog: c, marked, lock: readLock(repo), selection, folders });
+  const p = plan({ catalog: c, marked, lock: readLock(repo), selection, folders, update: !answers });
 
   for (const args of p.commands) {
     const r = run("npx", ["-y", c.cli, ...args], { cwd: repo });
@@ -360,12 +387,12 @@ export function apply({ repo, pkg, catalog: raw, answers, run }) {
     throw new Exit(1, `${LOCK} doesn't show ${missing.map((s) => s.name).join(", ")} at the pinned commit after the skills CLI ran; the Manifest is unchanged.`);
   }
 
-  const next = { ...manifest, skills: { folders, installed: p.marks } };
+  const next = { ...manifest, skills: { folders, choice, installed: p.marks } };
   const file = path.join(repo, MANIFEST);
   const text = JSON.stringify(next, null, 2) + "\n";
   if (fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text);
 
-  const lines = ["Upstream Skills:"];
+  const lines = ["Upstream Skills:", ...notes];
   for (const s of p.steps) lines.push(`  ${s.name}: ${LABELS[s.action](s)}`);
   if (p.steps.length === 0) lines.push("  none chosen");
   if (p.setup.length > 0) lines.push(`Run these setup skills now: ${p.setup.join(", ")}`);

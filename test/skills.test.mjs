@@ -211,10 +211,17 @@ test("the offer has one line per pack whose trait holds, and names the packs on 
   const lines = out.trimEnd().split("\n");
   assert.equal(lines.length, 4, out);
   assert.match(lines[0], /^Planning: mattpocock\/skills, 3 skills\. Grill a plan and triage issues\. Offered because every repository/);
-  assert.match(lines[1], /^Building: michael-denyer\/pstack-claude \(from cursor\/plugins \(folder pstack\/\), written for Cursor\), acme\/ops, 4 skills\./);
+  assert.match(lines[1], /^Building: michael-denyer\/pstack-claude \(origin: cursor\/plugins \(folder pstack\/\), written for Cursor\), acme\/ops, 4 skills\./);
   assert.match(lines[2], /^UI: shadcn\/ui, acme\/design, 2 skills\..*Offered because .*shadcn.*UI/i);
   assert.match(lines[3], /^On request: Marketing\b/);
   assert.doesNotMatch(out, /Infrastructure|grilling/);
+});
+
+test("the offer names a source once when two of its entries apply", () => {
+  const raw = catalog();
+  raw.sources[2].source = "michael-denyer/pstack-claude";
+  const building = offerText(validateCatalog(raw), TESTED, { full: false }).split("\n")[1];
+  assert.equal(building.match(/michael-denyer\/pstack-claude/g)?.length, 1, building);
 });
 
 test("a repository without a UI hears of no UI pack or UI skill, even with --full", () => {
@@ -366,7 +373,11 @@ test("apply runs the planned commands in the repo, marks the skills and prints t
   assert.ok(calls.every((c) => c.cwd === sb.repo && c.args.includes("--copy") && !c.args.includes("-a")));
   const m = sb.manifest();
   assert.deepEqual(Object.keys(m), [...Object.keys(before), "skills"]);
-  assert.deepEqual(m.skills, { folders: "committed", installed: ["grilling", "poteto-mode", "setup-matt", "setup-pstack", "tdd", "triage"] });
+  assert.deepEqual(m.skills, {
+    folders: "committed",
+    choice: { packs: [], add: [], drop: ["frontend-polish", "shadcn-ui", "observability"] },
+    installed: ["grilling", "poteto-mode", "setup-matt", "setup-pstack", "tdd", "triage"],
+  });
   assert.equal(sb.read(MANIFEST).toString(), JSON.stringify(m, null, 2) + "\n");
   const out = lines.join("\n");
   assert.match(out, new RegExp(`grilling: installed at ${A.slice(0, 7)}`));
@@ -385,12 +396,59 @@ test("an Update without answers moves pins, removes dropped skills and leaves th
   const { run, calls } = fakeCli(sb.repo);
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
   assert.deepEqual(calls.map((c) => c.args.slice(2)), [["remove", "triage", "-y"], ["add", `mattpocock/skills#${F}`, "-y", "--skill", "setup-matt", "grilling"]]);
-  assert.deepEqual(sb.manifest().skills, { folders: "ignored", installed: ["grilling", "setup-matt"] });
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt"]);
   const lock = JSON.parse(sb.read("skills-lock.json").toString()).skills;
   assert.equal(lock.mine.commit, C);
   assert.equal(lock.grilling.commit, F);
   assert.match(lines.join("\n"), /triage: removed/);
   assert.doesNotMatch(lines.join("\n"), /Run these setup skills/);
+});
+
+test("an Update removes a skill the Catalog moved to its exclusions, and keeps an excluded one the maintainer added", (t) => {
+  const sb = bootstrapped(t);
+  const first = fakeCli(sb.repo);
+  const choice = { packs: [], add: ["loop-me"], drop: ["frontend-polish", "shadcn-ui", "observability", "tdd", "setup-pstack", "poteto-mode"] };
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(choice, "ignored"), run: first.run });
+  assert.deepEqual(sb.manifest().skills, { folders: "ignored", choice, installed: ["grilling", "loop-me", "setup-matt", "triage"] });
+
+  const next = catalog();
+  next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "triage");
+  next.sources[0].excluded.push(left("triage", "replaced upstream"));
+  const { run, calls } = fakeCli(sb.repo);
+  const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [["remove", "triage", "-y"]]);
+  assert.deepEqual(sb.manifest().skills, { folders: "ignored", choice, installed: ["grilling", "loop-me", "setup-matt"] });
+  assert.match(lines.join("\n"), /loop-me: unchanged/);
+});
+
+test("an Update installs a skill the new Catalog chooses for a pack in use, but not one the maintainer dropped", (t) => {
+  const sb = bootstrapped(t);
+  const first = fakeCli(sb.repo);
+  const choice = { drop: ["frontend-polish", "shadcn-ui", "observability", "tdd", "setup-pstack", "poteto-mode", "grilling"] };
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(choice, "ignored"), run: first.run });
+
+  const next = catalog();
+  next.sources[0].skills.push(skill("diagnosing-bugs"));
+  const { run, calls } = fakeCli(sb.repo);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [["add", `mattpocock/skills#${A}`, "-y", "--skill", "diagnosing-bugs"]]);
+  assert.deepEqual(sb.manifest().skills.installed, ["diagnosing-bugs", "setup-matt", "triage"]);
+});
+
+test("an Update forgets a recorded choice that names a skill the Catalog no longer has, and says so", (t) => {
+  const sb = bootstrapped(t);
+  const first = fakeCli(sb.repo);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills({ add: ["loop-me"], drop: ["bro"] }, "ignored"), run: first.run });
+
+  const next = catalog();
+  next.sources[0].excluded = next.sources[0].excluded.filter((s) => s.name !== "loop-me");
+  next.sources[1].excluded = [];
+  const { run } = fakeCli(sb.repo);
+  const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
+  assert.deepEqual(sb.manifest().skills.choice, { packs: [], add: [], drop: [] });
+  assert.ok(!sb.manifest().skills.installed.includes("loop-me"));
+  assert.match(lines.join("\n"), /loop-me.*no longer in the Catalog/);
+  assert.match(lines.join("\n"), /bro.*no longer in the Catalog/);
 });
 
 test("apply stops at the first failing command and leaves the Manifest unchanged", (t) => {

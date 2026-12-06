@@ -67,7 +67,7 @@ test("skills.mjs installs Catalog skills at their pins, and an Update moves and 
   assert.equal(first.status, 0, first.output);
   assert.equal(pin(lock().grilling), REV1);
   assert.equal(pin(lock().triage), REV1);
-  assert.deepEqual(sb.manifest().skills, { folders: "committed", installed: ["grilling", "triage"] });
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "triage"]);
   // Committed folders are real copies, not links into a store outside the repo.
   assert.equal(fs.lstatSync(path.join(sb.repo, ".claude/skills/triage")).isSymbolicLink(), false);
 
@@ -85,5 +85,5 @@ test("skills.mjs installs Catalog skills at their pins, and an Update moves and 
   for (const dir of [".agents/skills/triage", ".claude/skills/triage"]) assert.equal(sb.exists(dir), false, dir);
   assert.deepEqual(lock()["grill-me"], mine);
   assert.ok(sb.exists(".agents/skills/grill-me/SKILL.md"));
-  assert.deepEqual(sb.manifest().skills, { folders: "committed", installed: ["grilling"] });
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling"]);
 });

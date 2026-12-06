@@ -14,9 +14,9 @@ From the repository root:
   EOF
   ```
 
-- **Update:** run it with no `--answers`. The Manifest says which skills metastack installed; the new Catalog says where each one now belongs.
+- **Update:** run it with no `--answers`. The Manifest holds the traits, the maintainer's changes to the recommended skills, and which skills metastack installed; the new Catalog turns those into this revision's selection.
 
-It installs each chosen skill into this repository at its pinned revision, moves a skill whose pin a newer release changed, removes one the Catalog dropped, and leaves every skill the maintainer installed on their own as it is. It records the skills metastack installed in the Manifest.
+It installs each chosen skill into this repository at its pinned revision, moves a skill whose pin a newer release changed, removes one the Catalog dropped, installs one the Catalog newly chose for a pack in use, and leaves every skill the maintainer installed on their own as it is. It records the choice and the skills metastack installed in the Manifest.
 
 Act on its exit code:
 
