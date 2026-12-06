@@ -363,10 +363,16 @@ function checkTraits(traits) {
   return /** @type {Traits} */ (traits);
 }
 
-/** @param {string} repo */
-function readManifest(repo) {
+/**
+ * The Manifest, or null before the first Installer run. Shared with install.mjs.
+ * @param {string} repo @returns {any}
+ */
+export function readManifest(repo) {
   const file = path.join(repo, MANIFEST);
-  return fs.existsSync(file) ? readJson(file, MANIFEST) : null;
+  if (!fs.existsSync(file)) return null;
+  const m = readJson(file, MANIFEST);
+  if (m?.schema !== 1) throw new Exit(1, `${MANIFEST} has schema ${JSON.stringify(m?.schema)}; this Installer reads schema 1.`);
+  return m;
 }
 
 /** The maintainer's changes to the recommended skills, each list present. @returns {Required<SkillChoice>} */
@@ -438,28 +444,26 @@ function cliStatus(run, cli, repo) {
 }
 
 /**
- * Refuses a path that resolves, through a symlink anywhere on it, to a place
- * outside the repository. Runs before the skills CLI writes or removes anything.
- * @param {string} repo realpath of the repository @param {string} rel
+ * Refuses a destination that resolves, through a symlink anywhere on its path,
+ * to a place outside the repository. Runs before the destination is read or written.
+ * Shared with install.mjs.
+ * @param {string} repo realpath of the repository @param {string} rel posix path inside it
  */
-function assertInside(repo, rel) {
+export function assertInside(repo, rel) {
   let p = path.join(repo, rel);
-  while (!fs.existsSync(p) && !isLink(p)) p = path.dirname(p);
+  while (!fs.lstatSync(p, { throwIfNoEntry: false })) p = path.dirname(p);
   let real = null;
   try {
     real = fs.realpathSync(p);
   } catch {} // a broken symlink
   if (real !== repo && !real?.startsWith(repo + path.sep)) {
-    throw new Exit(1, `${rel} leads outside the repository through a symlink, so the skills CLI won't write there. Make it a folder inside the repository, then run this again.`);
+    throw new Exit(
+      1,
+      `${rel} resolves to ${real ?? "a broken symlink"}, outside the repository ${repo}.\n` +
+        "Metastack writes only inside the repository. Replace the symlink with a real folder or file, then run again.",
+    );
   }
 }
-const isLink = (/** @type {string} */ p) => {
-  try {
-    return fs.lstatSync(p).isSymbolicLink();
-  } catch {
-    return false;
-  }
-};
 
 /**
  * Copies these repository paths aside, so a failed run can put them back.

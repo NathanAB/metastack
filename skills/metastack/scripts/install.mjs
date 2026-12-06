@@ -41,7 +41,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { guideBlocks } from "./guide.mjs";
-import { Exit } from "./skills.mjs";
+import { Exit, assertInside, readManifest } from "./skills.mjs";
 
 const MANIFEST = ".metastack/manifest.json";
 const DEFAULT_MODULES = ["core"];
@@ -312,20 +312,6 @@ function recordRepoOwned(repo, pkg, modules, paths, desired, files) {
   }
 }
 
-/** @param {string} repo @returns {Manifest | null} */
-function readManifest(repo) {
-  const file = path.join(repo, MANIFEST);
-  if (!fs.existsSync(file)) return null;
-  let m;
-  try {
-    m = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (e) {
-    throw new Exit(1, `${MANIFEST} is not valid JSON: ${/** @type {Error} */ (e).message}`);
-  }
-  if (m?.schema !== 1) throw new Exit(1, `${MANIFEST} has schema ${JSON.stringify(m?.schema)}; this Installer reads schema 1.`);
-  return m;
-}
-
 /** Dirty paths, minus the skills CLI's own install of this package. */
 function dirtyPaths(/** @type {string} */ repo, /** @type {string} */ pkgName) {
   const r = git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], repo);
@@ -341,34 +327,6 @@ function dirtyPaths(/** @type {string} */ repo, /** @type {string} */ pkgName) {
     if (file !== "skills-lock.json" && !ownInstall.test(file)) dirty.push(file);
   }
   return dirty;
-}
-
-/**
- * Refuses a destination that resolves, through a symlink anywhere on its path,
- * to a place outside the repository. Runs before the destination is read or written.
- * @param {string} repo realpath of the repository @param {string} rel posix path inside it
- */
-function assertInside(repo, rel) {
-  let p = path.join(repo, rel);
-  for (;;) {
-    try {
-      fs.lstatSync(p);
-      break;
-    } catch {
-      p = path.dirname(p);
-    }
-  }
-  let real = null;
-  try {
-    real = fs.realpathSync(p);
-  } catch {} // a broken symlink
-  if (real !== repo && !real?.startsWith(repo + path.sep)) {
-    throw new Exit(
-      1,
-      `${rel} resolves to ${real ?? "a broken symlink"}, outside the repository ${repo}.\n` +
-        "Metastack writes only inside the repository. Replace the symlink with a real folder or file, then run again.",
-    );
-  }
 }
 
 /**
