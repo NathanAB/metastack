@@ -465,6 +465,7 @@ test("apply runs the planned commands in the repo, marks the skills and prints t
   const out = lines.join("\n");
   assert.match(out, new RegExp(`grilling: installed at ${A.slice(0, 7)}`));
   assert.match(out, /Run these setup skills now: setup-matt, setup-pstack/);
+  assert.equal(lines.at(-1), "Done: the skills step finished.", "it ends with one line saying it finished");
 });
 
 test("an Update without answers moves pins, removes dropped skills and leaves the maintainer's alone", (t) => {
@@ -735,17 +736,22 @@ test("--take or --keep for a skill with no edits is refused", (t) => {
   assert.equal(calls.length, 0);
 });
 
-test("in ignored mode, skill folders git would track are undone, with the lines to add to .gitignore", (t) => {
+test("in ignored mode, the step adds the .gitignore line for each skill folder git would track, keeping the file's own lines", (t) => {
   const sb = bootstrapped(t);
-  fs.rmSync(path.join(sb.repo, ".gitignore"));
-  const before = { tree: skillTree(sb.repo), manifest: sb.read(MANIFEST) };
+  sb.write(".gitignore", "node_modules/");
   const { run } = fakeCli(sb.repo);
-  assert.throws(
-    () => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS, "ignored"), run }),
-    (/** @type {any} */ e) => e.code === 1 && /\.gitignore/.test(e.message) && /^\/\.agents\/skills\/grilling$/m.test(e.message) && /^\/\.claude\/skills\/grilling$/m.test(e.message),
-  );
-  assert.deepEqual(skillTree(sb.repo), before.tree);
-  assert.deepEqual(sb.read(MANIFEST), before.manifest);
+  const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS, "ignored"), run });
+  const ignore = sb.read(".gitignore").toString();
+  assert.ok(ignore.startsWith("node_modules/\n"), "the file's own lines are kept, and the last one ended");
+  assert.match(ignore, /^\/\.agents\/skills\/grilling$/m);
+  assert.match(ignore, /^\/\.claude\/skills\/grilling$/m);
+  assert.equal(sb.git("check-ignore", "-q", "--", ".agents/skills/grilling"), "");
+  assert.ok(lines.some((l) => /^Added \d+ lines to \.gitignore/.test(l)), lines.join("\n"));
+  assert.equal(lines.at(-1), "Done: the skills step finished.");
+
+  // Run again: every folder is already ignored, so nothing is added.
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS, "ignored"), run });
+  assert.equal(sb.read(".gitignore").toString(), ignore);
 });
 
 // --- The script ------------------------------------------------------------

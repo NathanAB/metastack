@@ -555,6 +555,8 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers });
 
   const saved = snapshot(repo, [LOCK, ...agents.map((a) => AGENT_FOLDERS[a])]);
+  /** @type {string[]} the .gitignore lines ignored skill folders still need */
+  let ignoreLines = [];
   try {
     for (const args of p.commands) {
       const r = run("npx", ["-y", c.cli, ...args], { cwd: repo });
@@ -578,10 +580,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
     });
     if (wrong.length > 0) throw new Exit(1, `the skills CLI didn't leave these skills as the Catalog pins them:\n${wrong.map((l) => `  ${l}`).join("\n")}`);
     if (folders === "ignored") {
-      const tracked = p.marks.flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0);
-      if (tracked.length > 0) {
-        throw new Exit(1, `skillFolders is "ignored", but git doesn't ignore these skill folders. Add these lines to .gitignore, then run this again:\n${tracked.map((r) => `/${r}`).join("\n")}`);
-      }
+      ignoreLines = p.marks.flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0).map((r) => `/${r}`);
     }
   } catch (e) {
     restore(repo, saved);
@@ -589,6 +588,13 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
     throw new Exit(e.code, `${e.message}\nThe skill folders and ${LOCK} are back as they were, and the Manifest is unchanged.`);
   } finally {
     fs.rmSync(saved.dir, { recursive: true, force: true });
+  }
+
+  // Ignored skill folders get their .gitignore lines here, so nothing is left for the agent to add.
+  if (ignoreLines.length > 0) {
+    const gitignore = path.join(repo, ".gitignore");
+    const had = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, "utf8") : "";
+    fs.writeFileSync(gitignore, `${had}${had && !had.endsWith("\n") ? "\n" : ""}${ignoreLines.join("\n")}\n`);
   }
 
   const next = { ...manifest, skills: { folders, agents, choice, installed: p.marks } };
@@ -600,7 +606,9 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   for (const s of p.steps) lines.push(`  ${s.name}: ${LABELS[s.action](s)}`);
   for (const n of keep) if (!p.steps.some((s) => s.name === n)) lines.push(`  ${n}: ${LABELS.kept({ name: n, action: "kept" })}`);
   if (p.steps.length === 0 && keep.length === 0) lines.push("  none chosen");
+  if (ignoreLines.length > 0) lines.push(`Added ${ignoreLines.length} lines to .gitignore, one per ignored skill folder.`);
   if (p.setup.length > 0) lines.push(`Run these setup skills now: ${p.setup.join(", ")}`);
+  lines.push("Done: the skills step finished.");
   return lines;
 }
 

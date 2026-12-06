@@ -80,8 +80,8 @@ One JSON object, with every value the maintainer confirmed:
 
 Run this after the Installer exits 0, so the Manifest's `environment` is set.
 
-- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table last, after step 5: start from the rows `install.mjs --rules` prints, then add a row for each rule from the inventory that isn't a judgment call and doesn't stay in a file the root map points to: name the tool that enforces it, or write "Nothing yet". A file that stays as it is keeps its own rules, and the table doesn't repeat them.
-- **Coding standards, `docs/agents/CODING-STANDARDS.md`.** Start from `modules/core/repo-owned/docs/agents/CODING-STANDARDS.md`. Keep judgment calls only: a rule a tool could check goes to the root map's table if a tool enforces it, and is left out otherwise.
+- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table last, after step 5: start from the rows `install.mjs --rules` prints, then add a row for each rule from the inventory that a tool could check and that doesn't stay in a file the root map points to: name the tool that enforces it, or write "Nothing yet". A file that stays as it is keeps its own rules, and the table doesn't repeat them.
+- **Coding standards, `docs/agents/CODING-STANDARDS.md`.** Start from `modules/core/repo-owned/docs/agents/CODING-STANDARDS.md`. Keep only the rules no tool could check: the judgment calls. A rule a tool could check is a row in the root map's table, even when nothing enforces it yet, and never a line here too. Ask that one question of each rule, and put the rule where the answer sends it.
 
 Each rule lives in exactly one file. Before writing a starter line, check the inventory: when an existing file already states that rule, leave the line out of the starter.
 
