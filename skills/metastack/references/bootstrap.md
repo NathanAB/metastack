@@ -14,6 +14,8 @@ Read the repository before saying anything. Find every trait below, and note the
 | Database, per package | `prisma/`, `drizzle.config.*`, `supabase/`, a migrations folder, a database client in dependencies, a database service in a compose file |
 | CI provider | `.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.buildkite/` |
 | Git remote | `git remote get-url origin` |
+| Default branch | `git symbolic-ref --short refs/remotes/origin/HEAD` without its `origin/`; with no remote, the current branch |
+| Install command | The command that installs the locked dependencies without changing the lockfile: `bun install --frozen-lockfile`, `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`, `uv sync --locked`. In a monorepo, one command line that installs every package, each from its own folder. `null` when there is nothing to install |
 | Instruction files | `AGENTS.md` and `CLAUDE.md` at any depth, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`, `.windsurfrules`, `CONTRIBUTING.md`, any coding-standards or style doc |
 | Hook runner | `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `simple-git-hooks` in `package.json`, `git config core.hooksPath` |
 | Monorepo layout | `workspaces` in `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `nx.json`, `go.work`, a Cargo `[workspace]`. A folder with its own manifest outside the workspaces (a `services/api/pyproject.toml`) is a package too |
@@ -29,6 +31,7 @@ Send the maintainer one message holding:
 - **What you found:** each trait with its evidence, as a table. In a monorepo, one row per package for the package traits.
 - **The Engineering System it means:** the Tested Environment when every package is TypeScript on Bun, every UI is Vite with shadcn, and there is a UI; otherwise an Adapted Engineering System fitted to the stack you found.
 - **The repository's name and one-line description,** for the root map. Propose them from what you found.
+- **Optional metastack Modules:** the "Offer" section of each `modules/<m>/module.md` other than core, with the recommendation it gives. The maintainer turns each on or leaves it off.
 - **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
 - **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
@@ -41,12 +44,13 @@ One JSON object, with every value the maintainer confirmed:
 ```json
 {
   "traits": {
-    "repository": { "ci": "github-actions", "remote": "github.com/acme/app", "instructionFiles": ["AGENTS.md"], "hookRunner": "husky", "monorepo": "bun-workspaces" },
+    "repository": { "ci": "github-actions", "remote": "github.com/acme/app", "instructionFiles": ["AGENTS.md"], "hookRunner": "husky", "monorepo": "bun-workspaces", "defaultBranch": "main", "installCommand": "bun install --frozen-lockfile" },
     "packages": {
       "apps/web": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": { "framework": "react", "bundler": "vite", "components": "shadcn" }, "database": null },
       "packages/db": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": null, "database": "postgres" }
     }
   },
+  "modules": ["worktree"],
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
   "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md"]
 }
@@ -54,6 +58,7 @@ One JSON object, with every value the maintainer confirmed:
 
 - Values are lowercase names. Use `null` for none found. The Installer labels the Tested Environment from exactly these spellings: `language` `typescript`, `runtime` `bun`, `ui.bundler` `vite`, `ui.components` `shadcn`. `ui.bundler` is the build tool or framework that serves the UI (`vite`, `next`, `astro`).
 - A single-package repository has one package, `"."`.
+- `modules` lists the optional modules the maintainer turned on; core is always on. To turn one on later, run the Installer with the answers again and list every module that stays on. A module's `requires.json` names the repository traits it needs.
 - `remote` is `host/owner/name`: no scheme, user name or token.
 - `repoOwned` lists every instruction file step 4 will write or edit: the root map, the coding standards, and any existing instruction file you change. Other files you touch, such as `.gitignore`, stay out of it.
 
@@ -75,4 +80,6 @@ When the repository already has instruction files:
 - **A tool that enforces a rule only in part** (CI runs the tests on push, not before every claim) goes in the table with what it covers, in those words.
 - **A committed symlink** among them: recommend replacing it with a real file or an `@` import line, since symlinks break on Windows checkouts.
 
-The step is done when every rule in the inventory is found in exactly one file afterwards. Check them one by one and quote the result in your summary.
+For each enabled module other than core, follow the "At bootstrap" section of its `modules/<m>/module.md`, and list any instruction file it has you edit in `repoOwned`.
+
+The step is done when every rule in the inventory is found in exactly one file afterwards, and every enabled module's "At bootstrap" section is done. Check them one by one and quote the result in your summary.

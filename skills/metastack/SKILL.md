@@ -18,7 +18,7 @@ Rules for the whole run:
 ## Steps
 
 1. Check that this skill's folder is inside the repository, at `.agents/skills/metastack/` or `.claude/skills/metastack/`. If it isn't, stop and tell the maintainer to install metastack into this repository from its root with `npx skills add NathanAB/metastack` (without `-g`), then run this skill again.
-2. **Bootstrap only** (no `.metastack/manifest.json` yet), or when the maintainer asks to change their preferences: follow [references/bootstrap.md](references/bootstrap.md) steps 1 to 3. They end with the interview's answers as one JSON object.
+2. **Bootstrap only** (no `.metastack/manifest.json` yet), or when the maintainer asks to change their preferences or turn a metastack Module on: follow [references/bootstrap.md](references/bootstrap.md) steps 1 to 3. They end with the interview's answers as one JSON object.
 3. From the repository root, run the Installer with this skill's folder in place of `<skill folder>`. On a bootstrap, or with changed preferences, pass the answers on stdin:
 
    ```sh

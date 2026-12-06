@@ -118,10 +118,12 @@ function validateTraits(traits) {
   const { repository, packages } = traits;
   if (!isObject(repository)) throw new Exit(1, "traits.repository must be an object.");
   const remote = repository.remote;
-  if (Object.hasOwn(repository, "defaultBranch") && (typeof repository.defaultBranch !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(repository.defaultBranch) || repository.defaultBranch.includes(".."))) {
+  // Read by the worktree module's scripts, which pass the branch to git and run the command.
+  const { defaultBranch: branch, installCommand: install } = repository;
+  if (branch !== undefined && (typeof branch !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || branch.includes(".."))) {
     throw new Exit(1, "traits.repository.defaultBranch must be a plain branch name, such as main.");
   }
-  if (Object.hasOwn(repository, "installCommand") && repository.installCommand !== null && (typeof repository.installCommand !== "string" || !repository.installCommand.trim())) {
+  if (install !== undefined && install !== null && (typeof install !== "string" || !install.trim())) {
     throw new Exit(1, "traits.repository.installCommand must be the command that installs the locked dependencies, or null.");
   }
   if (remote !== null && (typeof remote !== "string" || !/^[^\s:@/]+(\/[^\s:@/]+)+$/.test(remote))) {
