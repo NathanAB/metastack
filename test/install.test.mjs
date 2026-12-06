@@ -261,7 +261,7 @@ test("a module name that isn't a plain folder name is refused", (t) => {
   const sb = sandbox(t);
   assert.equal(sb.bootstrap().status, 0);
   // From <pkg>/modules/, four levels up is the repository root.
-  sb.write("evil/files/EVIL.md", "not shipped by metastack\n");
+  sb.write("evil/files/EVIL.md", "not shipped by Metastack\n");
   const m = sb.manifest();
   m.modules = ["core", "../../../../evil"];
   sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");

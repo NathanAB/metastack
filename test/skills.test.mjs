@@ -414,7 +414,7 @@ test("apply refuses a repository the Installer hasn't bootstrapped", (t) => {
   assert.equal(calls.length, 0);
 });
 
-test("apply refuses a Manifest at another metastack revision", (t) => {
+test("apply refuses a Manifest at another Metastack revision", (t) => {
   const sb = bootstrapped(t);
   sb.write(MANIFEST, JSON.stringify({ ...sb.manifest(), revision: "0.0.9" }, null, 2) + "\n");
   const { run, calls } = fakeCli(sb.repo);
@@ -688,7 +688,7 @@ test("an edit to one copy of a skill at its pin is caught, not reported unchange
   assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: null, run }), (/** @type {any} */ e) => e.code === 3 && /triage: \.claude\/skills\/triage\n/.test(e.message));
 });
 
-test("--take installs metastack's version over the edits; --keep leaves the skill as the maintainer's", (t) => {
+test("--take installs Metastack's version over the edits; --keep leaves the skill as the maintainer's", (t) => {
   const sb = applied(t);
   sb.write(".agents/skills/grilling/SKILL.md", "edited\n");
   sb.write(".claude/skills/triage/SKILL.md", "edited\n");

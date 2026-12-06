@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs the metastack Bootstrap Skill with a real Claude Code agent on each
+// Runs the Metastack Bootstrap Skill with a real Claude Code agent on each
 // sample, answers its interview from the sample's script, checks each result
 // from the outside, and prints a pass rate per check. Exits 1 when a check's
 // rate, per sample or overall, is below --min, or when no run completed.

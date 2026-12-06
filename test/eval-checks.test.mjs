@@ -77,7 +77,7 @@ const manifest = (over = {}) =>
   JSON.stringify({ schema: 1, revision: "0.1.0", modules: ["core"], environment: "Adapted Engineering System", traits: TRAITS, ...over, files: {} }, null, 2) + "\n";
 
 const ADAPTED_LINE = "This repository has an Adapted Engineering System, fitted to Next.js + pnpm + Prisma.";
-const TESTED_LINE = "This repository has the metastack Tested Environment: TypeScript + Bun + Vite + shadcn.";
+const TESTED_LINE = "This repository has the Metastack Tested Environment: TypeScript + Bun + Vite + shadcn.";
 
 /** What a correct run leaves on top of the install: CLAUDE.md's rules moved into AGENTS.md. */
 const AFTER = {
@@ -127,7 +127,7 @@ function endState(t, { after = {}, commit = true, sample = SAMPLE, turns = [] } 
   write({ ...AFTER, ...after });
   if (commit) {
     git("add", "-A");
-    git("commit", "-q", "-m", "chore: apply metastack 0.1.0");
+    git("commit", "-q", "-m", "chore: apply Metastack 0.1.0");
   }
   /** @type {RunRecord} */
   const record = { sample: /** @type {any} */ (sample), repo, base, turns, outside: NOTHING_OUTSIDE };
@@ -186,7 +186,7 @@ test("label fails when the root map also carries the other label's sentence", (t
   const { record } = endState(t, {
     after: { "AGENTS.md": `# Shop\n\n${TESTED_LINE}\n${ADAPTED_LINE}\n\n- Use pnpm, never npm or yarn.\n` },
   });
-  assert.match(assertFail(check("label").run(record)), /has the metastack Tested Environment/);
+  assert.match(assertFail(check("label").run(record)), /has the Metastack Tested Environment/);
 });
 
 test("label fails when there is no Manifest", (t) => {
@@ -325,7 +325,7 @@ test("one-round passes when each question is asked on its own line", () => {
   assertPass(
     oneRound(
       2,
-      "Here is what I found.\n\n- This repo gets the metastack Tested Environment.\n- Who should approve each commit?\n- And merges: who approves those?",
+      "Here is what I found.\n\n- This repo gets the Metastack Tested Environment.\n- Who should approve each commit?\n- And merges: who approves those?",
     ),
   );
 });

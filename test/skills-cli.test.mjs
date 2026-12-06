@@ -1,4 +1,4 @@
-// The real install path: `npx skills add` puts metastack into a repo, then the
+// The real install path: `npx skills add` puts Metastack into a repo, then the
 // Installer runs from that copy. Needs the network, so it runs only with
 // METASTACK_SKILLS_CLI=1.
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { CHECKOUT, WORKFLOW, answers, sandbox, sandboxRoot } from "./helpers.mjs
 const SKILLS = "skills@1.10.1";
 const NETWORK = process.env.METASTACK_SKILLS_CLI !== "1" && "set METASTACK_SKILLS_CLI=1 to run";
 
-test("npx skills add installs metastack and its Installer bootstraps the repo", {
+test("npx skills add installs Metastack and its Installer bootstraps the repo", {
   skip: NETWORK,
   timeout: 300_000,
 }, (t) => {

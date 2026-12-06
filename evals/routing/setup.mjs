@@ -1,5 +1,5 @@
 // The bootstrapped fixture repository the routing tasks run in: built once per
-// eval run as a template (the fixture committed, metastack installed as
+// eval run as a template (the fixture committed, Metastack installed as
 // `npx skills add` leaves it, the Installer and the Upstream Skills applied,
 // all committed), then copied into a fresh run root per run.
 
@@ -34,7 +34,7 @@ export const ANSWERS = Object.freeze({
 const gitIn = (repo) => (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: repo, env: GIT_ENV, encoding: "utf8" });
 
 /**
- * Builds the template under `tmp`: the fixture committed, metastack from
+ * Builds the template under `tmp`: the fixture committed, Metastack from
  * `skillDir` installed and bootstrapped with ANSWERS, and the result committed.
  * skills.mjs installs the pinned Upstream Skills with `npx skills`, so this
  * needs the network. Its HOME is a throwaway folder; npm's cache is the real one.

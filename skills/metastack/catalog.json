@@ -242,7 +242,7 @@
           "name": "setup-pre-commit",
           "path": "skills/misc/setup-pre-commit",
           "computedHash": "98523a8db5977c41a095834df8697123bb845ff6ddbb9500733b161f11441a37",
-          "why": "Installs husky and commits on its own; metastack's Guardrails own git hooks."
+          "why": "Installs husky and commits on its own; Metastack's Guardrails own git hooks."
         },
         {
           "name": "chief-of-staff",
@@ -1197,7 +1197,7 @@
     },
     {
       "source": "coreyhaines31/marketingskills",
-      "why": "metastack is an engineering system, and marketing skills are outside it."
+      "why": "Metastack is an engineering system, and marketing skills are outside it."
     }
   ]
 }

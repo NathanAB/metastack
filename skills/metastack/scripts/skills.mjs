@@ -276,7 +276,7 @@ export function offerText(c, traits, { full }) {
  * Decides every skills CLI command before any runs. On an Update, `selection`
  * comes from the recorded choice against the new Catalog, or is null to keep
  * every marked skill the Catalog still knows. A name in `force` is installed
- * again even at its pin: the maintainer chose to take metastack's version.
+ * again even at its pin: the maintainer chose to take Metastack's version.
  * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[] | null, folders: string, agents?: string[], force?: string[], update?: boolean }} input
  * @returns {Plan}
  */
@@ -398,8 +398,8 @@ const LABELS = {
     s.from === s.revision ? `installed again at ${short(s.revision ?? "")}, replacing your edits` : `moved from ${short(s.from ?? "")} to ${short(s.revision ?? "")}`,
   unchanged: (s) => `unchanged at ${short(s.revision ?? "")}`,
   remove: () => "removed: no longer chosen",
-  kept: () => "kept as yours, so metastack leaves it alone",
-  unmark: () => "unmarked: you removed it, so metastack no longer tracks it",
+  kept: () => "kept as yours, so Metastack leaves it alone",
+  unmark: () => "unmarked: you removed it, so Metastack no longer tracks it",
 };
 
 /**
@@ -410,7 +410,7 @@ const LABELS = {
 function recordedSkills(raw) {
   const r = isObject(raw) ? raw : {};
   const installed = r.installed ?? [];
-  if (!Array.isArray(installed)) throw new Exit(1, `${MANIFEST}: skills.installed must list the skills metastack installed.`);
+  if (!Array.isArray(installed)) throw new Exit(1, `${MANIFEST}: skills.installed must list the skills Metastack installed.`);
   for (const name of installed) {
     if (!isName(name)) throw new Exit(1, `${MANIFEST}: skills.installed lists ${JSON.stringify(name)}, which isn't a skill name. Fix or remove it, then run this again.`);
   }
@@ -488,7 +488,7 @@ function restore(repo, snap) {
 /**
  * Installs and removes Upstream Skills in `repo` and records the marks in the
  * Manifest. `answers` is null on an Update. `take` and `keep` resolve skills
- * edited since metastack installed them. Returns the lines to print.
+ * edited since Metastack installed them. Returns the lines to print.
  * @param {{ repo: string, pkg: string, catalog: unknown, answers: Record<string, any> | null, run: Run, take?: string[], keep?: string[] }} input
  */
 export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep = [] }) {
@@ -496,7 +496,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   const revision = currentRevision(pkg);
   if (!manifest) throw new Exit(1, `${MANIFEST} is missing: run the Installer first, then this script.`);
   if (manifest.revision !== revision) {
-    throw new Exit(1, `${MANIFEST} records metastack ${manifest.revision}, but this copy is ${revision}: run the Installer first, then this script.`);
+    throw new Exit(1, `${MANIFEST} records Metastack ${manifest.revision}, but this copy is ${revision}: run the Installer first, then this script.`);
   }
   const c = validateCatalog(raw);
   const recorded = recordedSkills(manifest.skills);
@@ -530,11 +530,11 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
     throw new Exit(
       3,
       [
-        "Nothing was changed. These skills were edited since metastack installed them:",
+        "Nothing was changed. These skills were edited since Metastack installed them:",
         ...conflicts.map((e) => `  ${e.name}: ${e.where.join(", ")}`),
         "For each skill, run this script again with one of:",
         ...conflicts.flatMap((e) => [
-          `  --take ${e.name}   take metastack's version at its pin; your edits are lost`,
+          `  --take ${e.name}   take Metastack's version at its pin; your edits are lost`,
           `  --keep ${e.name}   keep yours; it becomes your skill and later Updates leave it alone`,
         ]),
       ].join("\n"),

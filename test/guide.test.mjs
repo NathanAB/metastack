@@ -113,7 +113,7 @@ test("two repositories with the same Manifest choices get byte-identical guides 
   assert.ok(one.text.includes(choices["merge-approval"].values.maintainer));
 });
 
-test("metastack ships no Harness hook: no Managed File lives in a Harness's own folder", () => {
+test("Metastack ships no Harness hook: no Managed File lives in a Harness's own folder", () => {
   const harness = /^\.(claude|codex|cursor|agents|github\/copilot|gemini|opencode)\//;
   for (const m of fs.readdirSync(path.join(PACKAGE, "modules"))) {
     const root = path.join(PACKAGE, "modules", m, "files");

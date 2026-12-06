@@ -118,7 +118,7 @@ export function sandbox(t, { install = true } = {}) {
      */
     bootstrap: (a = answers(), args = []) => sb.install(args, { answers: a }),
     /**
-     * Turns the package copy into a newer metastack revision: a new CHANGELOG
+     * Turns the package copy into a newer Metastack revision: a new CHANGELOG
      * section on top and a changed workflow guide source. Returns the new source.
      * @param {string} revision
      */

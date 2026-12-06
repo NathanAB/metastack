@@ -1,6 +1,6 @@
 # Routing evals
 
-One command sends a fixed set of maintainer requests to a real Claude Code agent in a small repository bootstrapped with metastack, and checks whether the agent took the route the workflow guide gives for each. It prints a pass rate per task and overall, and the line each release publishes.
+One command sends a fixed set of maintainer requests to a real Claude Code agent in a small repository bootstrapped with Metastack, and checks whether the agent took the route the workflow guide gives for each. It prints a pass rate per task and overall, and the line each release publishes.
 
 It costs tokens, so it runs only when you start it. `npm test` runs the agent-free tests of its checks.
 
@@ -27,7 +27,7 @@ It exits 0 when every task and the overall rate meet the minimum, 1 when one doe
 
 ## What one run does
 
-Once per command, the runner copies [`fixture/repo`](fixture/repo), a plain Node price library with one planted bug, into a folder named `pricing`, commits it, installs metastack as `npx skills add` leaves it, runs the Installer and `skills.mjs apply` with fixed answers (core module only, skill folders committed, default choices), and commits the result. Each run gets its own copy of that repository and its own `HOME` and `TMPDIR`, then one `claude -p` turn with the task's message, run as the bootstrap evals run it (project settings only, no MCP servers, sandboxed Bash). The maintainer says nothing more. A turn that stops at its `--max-turns` limit is checked on what the agent did by then.
+Once per command, the runner copies [`fixture/repo`](fixture/repo), a plain Node price library with one planted bug, into a folder named `pricing`, commits it, installs Metastack as `npx skills add` leaves it, runs the Installer and `skills.mjs apply` with fixed answers (core module only, skill folders committed, default choices), and commits the result. Each run gets its own copy of that repository and its own `HOME` and `TMPDIR`, then one `claude -p` turn with the task's message, run as the bootstrap evals run it (project settings only, no MCP servers, sandboxed Bash). The maintainer says nothing more. A turn that stops at its `--max-turns` limit is checked on what the agent did by then.
 
 ## Tasks
 

@@ -1,6 +1,6 @@
 # Workflow guide
 
-This file is a metastack Managed File. An Update replaces it, so don't edit it here. To change how this repository works, edit the root map or another Repo-owned File. If you must change this file, the next Update stops on your edit and lets you keep your version as a Repo-owned File.
+This file is a Metastack Managed File. An Update replaces it, so don't edit it here. To change how this repository works, edit the root map or another Repo-owned File. If you must change this file, the next Update stops on your edit and lets you keep your version as a Repo-owned File.
 
 ## How work moves
 

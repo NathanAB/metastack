@@ -130,7 +130,7 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     ok("bun", ["run", "format"]);
     ok("bun", ["run", "check"]);
     ok("git", ["add", "-A"]);
-    ok("git", ["commit", "-q", "-m", "chore: apply metastack"]);
+    ok("git", ["commit", "-q", "-m", "chore: apply Metastack"]);
   });
 
   after(() => root && fs.rmSync(root, { recursive: true, force: true }));

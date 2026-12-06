@@ -1,8 +1,8 @@
 # Root `AGENTS.md` map plus a separate workflow guide, no rules directory
 
-Each bootstrapped repository has a short root `AGENTS.md` that the maintainer owns (a **Repo-owned File**). It points to the workflow guide in `docs/agents/WORKFLOW.md` (a **metastack Managed File**), the coding standards, the glossary and the ADRs, and holds a "Rules and what enforces them" table. Keeping the workflow guide apart from `AGENTS.md` is what lets an **Update** replace the guide without touching anything the maintainer wrote.
+Each bootstrapped repository has a short root `AGENTS.md` that the maintainer owns (a **Repo-owned File**). It points to the workflow guide in `docs/agents/WORKFLOW.md` (a **Metastack Managed File**), the coding standards, the glossary and the ADRs, and holds a "Rules and what enforces them" table. Keeping the workflow guide apart from `AGENTS.md` is what lets an **Update** replace the guide without touching anything the maintainer wrote.
 
-`metastack` adds no bridge file for Claude Code by default. Where a repository already has a `CLAUDE.md`, bootstrap offers to move its content into `AGENTS.md` and leave a one-line import behind.
+Metastack adds no bridge file for Claude Code by default. Where a repository already has a `CLAUDE.md`, bootstrap offers to move its content into `AGENTS.md` and leave a one-line import behind.
 
 ## Considered Options
 
