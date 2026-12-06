@@ -116,3 +116,11 @@ test("there is no release line when a check missed the minimum or no run complet
   assert.equal(releaseLine({ results: RESULTS, min: 0.8, model: "sonnet" }), null);
   assert.equal(releaseLine({ results: ERRORS, min: 0.8, model: "sonnet" }), null);
 });
+
+test("skill-unchanged must pass on every run: one failure is below the minimum whatever the rate", () => {
+  const ok = { pass: true, detail: "" };
+  const runs = [1, 2, 3, 4, 5].map((run) => ({ sample: "a", run, costUsd: 0, status: "checked", checks: { label: ok, "skill-unchanged": run === 1 ? { pass: false, detail: "edited" } : ok } }));
+  const below = belowMinimum(summarize(/** @type {any} */ (runs)), 0.8);
+  assert.deepEqual(below.map((b) => `${b.scope} ${b.id}`), ["a skill-unchanged", "overall skill-unchanged"]);
+  assert.equal(releaseLine({ results: /** @type {any} */ (runs), min: 0.8, model: "sonnet" }), null);
+});

@@ -103,7 +103,7 @@ const log = (line) => process.stderr.write(line + "\n");
  */
 function runTurn({ repo, home, tmp, reply, sessionId, model, transcript }) {
   return new Promise((resolve) => {
-    const child = spawn("claude", claudeArgs({ reply, sessionId, model }), {
+    const child = spawn("claude", claudeArgs({ reply, sessionId, model, repo }), {
       cwd: repo,
       env: agentEnv({ home, tmp }),
       stdio: ["ignore", "pipe", "pipe"],
@@ -179,6 +179,7 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
       base,
       turns,
       outside: { home, tmp, sharedTmp, changed: outsideChanges(before, after) },
+      skill: opts.skill,
     };
     const costUsd = turns.reduce((s, t) => s + t.costUsd, 0);
     const kept = opts.keep ? { kept: repo } : {};
@@ -255,7 +256,7 @@ export async function main(argv, deps = REAL) {
   if (opts.dryRun) {
     for (const sample of samples) {
       const { repo } = prepare({ sample, skillDir: opts.skill, tmp: deps.tmp });
-      const argv = claudeArgs({ reply: FIRST_PROMPT, sessionId: null, model: opts.model });
+      const argv = claudeArgs({ reply: FIRST_PROMPT, sessionId: null, model: opts.model, repo });
       deps.out(`${sample.name}: ${repo}\n  cd ${repo} && claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}\n`);
     }
     deps.out("\nThe copies are kept. Nothing was sent to an agent.\n");

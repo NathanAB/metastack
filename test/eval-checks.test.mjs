@@ -133,8 +133,12 @@ function endState(t, { initial = INITIAL, after = {}, commit = true, sample = SA
     git("add", "-A");
     git("commit", "-q", "-m", "chore: apply Metastack 0.1.0");
   }
+  // The skill the run installed, as the checkout holds it.
+  const skill = path.join(root, "skill");
+  fs.mkdirSync(skill);
+  fs.writeFileSync(path.join(skill, "SKILL.md"), "- Use pnpm, never npm or yarn.\n- Prefer early returns.\n");
   /** @type {RunRecord} */
-  const record = { sample: /** @type {any} */ (sample), repo, base, turns, outside: NOTHING_OUTSIDE };
+  const record = { sample: /** @type {any} */ (sample), repo, base, turns, outside: NOTHING_OUTSIDE, skill };
   return { record, git, write, repo };
 }
 
@@ -162,10 +166,10 @@ function assertFail(r) {
   return r.detail;
 }
 
-test("the registry holds the ten checks in order", () => {
+test("the registry holds the eleven checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round", "kept-files", "fits-traits"],
+    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round", "kept-files", "fits-traits", "skill-unchanged"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -332,7 +336,7 @@ const FULL_ROUND =
  */
 function oneRound(ranIn, firstText = FULL_ROUND) {
   const turns = [1, 2, 3].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: n === 1 ? firstText : "" }));
-  return check("one-round").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns, outside: NOTHING_OUTSIDE });
+  return check("one-round").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns, outside: NOTHING_OUTSIDE, skill: "" });
 }
 
 test("one-round passes when the first round asks everything and the Installer runs after one reply", () => {
@@ -462,4 +466,26 @@ test("fits-traits names database guidance in a repository with no database, and 
 
 test("fits-traits is n/a when some package has a UI and some package a database", (t) => {
   assert.ok("na" in check("fits-traits").run(endState(t, { after: { "AGENTS.md": `${AFTER["AGENTS.md"]}${DB_LINE}` } }).record));
+});
+
+// skill-unchanged: the skills step runs outside the sandbox, so the code it runs must be the checkout's.
+
+test("skill-unchanged: passes when the sample's skill is byte-identical to the checkout's and still linked", (t) => {
+  assertPass(check("skill-unchanged").run(endState(t).record));
+});
+
+test("skill-unchanged: fails on an edited, added or removed file, or a repointed link", (t) => {
+  for (const [name, tamper] of /** @type {[string, (repo: string) => void][]} */ ([
+    ["edited", (repo) => fs.appendFileSync(path.join(repo, ".agents/skills/metastack/SKILL.md"), "x")],
+    ["added", (repo) => fs.writeFileSync(path.join(repo, ".agents/skills/metastack/evil.mjs"), "")],
+    ["removed", (repo) => fs.rmSync(path.join(repo, ".agents/skills/metastack/SKILL.md"))],
+    ["repointed", (repo) => {
+      fs.rmSync(path.join(repo, ".claude/skills/metastack"));
+      fs.symlinkSync("../../elsewhere", path.join(repo, ".claude/skills/metastack"));
+    }],
+  ])) {
+    const { record, repo } = endState(t);
+    tamper(repo);
+    assert.match(assertFail(check("skill-unchanged").run(record)), /./, name);
+  }
 });

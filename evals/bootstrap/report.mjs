@@ -15,6 +15,9 @@
 /** The minimum pass rate a release needs, per check, per sample and overall. */
 export const MIN = 0.8;
 
+/** Checks that must pass on every run, whatever the minimum: a failure means the run can't be trusted. */
+const EVERY_RUN = new Set(["skill-unchanged"]);
+
 /** @param {RunResult[]} results @returns {CheckedRun[]} */
 const checked = (results) => results.filter((r) => r.status === "checked");
 
@@ -55,7 +58,7 @@ export function summarize(results) {
 export function belowMinimum({ samples, overall }, min) {
   return [...Object.entries(samples), ["overall", overall]].flatMap(([scope, rates]) =>
     Object.entries(rates)
-      .filter(([, t]) => t.applicable > 0 && t.passed / t.applicable < min)
+      .filter(([id, t]) => t.applicable > 0 && t.passed / t.applicable < (EVERY_RUN.has(id) ? 1 : min))
       .map(([id, t]) => ({ scope, id, ...t })),
   );
 }

@@ -121,17 +121,22 @@ test("on macOS the run's HOME links to the real login keychains, and elsewhere i
   assert.deepEqual(fs.readdirSync(linux), []);
 });
 
-test("the agent runs the skills step outside the sandbox, which blocks the registry and the skill folders, and every other command inside it", async () => {
+test("only the skills step with its fixed arguments leaves the sandbox, and the agent can't change the skill it runs", async () => {
   const { claudeArgs } = await import("../evals/bootstrap/setup.mjs");
-  const args = claudeArgs({ reply: "go", sessionId: null, model: "sonnet" });
-  const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
-  assert.equal(settings.sandbox.enabled, true);
-  assert.equal(settings.sandbox.allowUnsandboxedCommands, false);
-  for (const folder of [".agents/skills/metastack", ".claude/skills/metastack"]) {
-    const command = `node ${folder}/scripts/skills.mjs apply --answers -`;
-    const matches = (/** @type {string} */ pattern) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(command);
-    assert.ok(settings.sandbox.excludedCommands.some(matches), `${command} runs outside the sandbox`);
-    assert.ok(settings.permissions.allow.some((/** @type {string} */ rule) => matches(rule.replace(/^Bash\((.*)\)$/, "$1"))), `${command} needs no prompt`);
+  const settingsOf = (/** @type {string[]} */ args) => JSON.parse(args[args.indexOf("--settings") + 1]);
+  const repo = "/work/recipe-box";
+  const s = settingsOf(claudeArgs({ reply: "go", sessionId: null, model: "sonnet", repo }));
+  assert.equal(s.sandbox.enabled, true);
+  assert.equal(s.sandbox.allowUnsandboxedCommands, false);
+  const fixed = [".agents", ".claude"].map((d) => `node ${d}/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json`);
+  assert.deepEqual(s.sandbox.excludedCommands, fixed, "no wildcard: other arguments stay sandboxed");
+  assert.deepEqual(s.permissions.allow, fixed.map((c) => `Bash(${c})`));
+  for (const d of [".agents", ".claude"]) {
+    assert.ok(s.sandbox.filesystem.denyWrite.includes(`${repo}/${d}`), `sandboxed commands can't write ${d}`);
+    assert.ok(s.permissions.deny.includes(`Edit(/${repo}/${d}/**)`), `the edit tools can't write ${d}`);
   }
-  assert.ok(!settings.sandbox.excludedCommands.some((/** @type {string} */ p) => p === "*" || p.startsWith("node *")), "only the skills step leaves the sandbox");
+  // A run with no skill folder of its own (routing) excludes nothing.
+  const routing = settingsOf(claudeArgs({ reply: "go", sessionId: null, model: "sonnet" }));
+  assert.equal(routing.sandbox.excludedCommands, undefined);
+  assert.equal(routing.permissions, undefined);
 });

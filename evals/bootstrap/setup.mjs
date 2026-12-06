@@ -120,19 +120,32 @@ export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
 }
 
 // The skills step runs outside the sandbox: it fetches from the npm registry and
-// GitHub, and writes under .claude/skills, a path the sandbox protects. It runs
-// with the sample's own HOME and TMPDIR, so stayed-inside still measures it.
-const SKILLS_STEP = [".agents", ".claude"].map((d) => `node ${d}/skills/metastack/scripts/skills.mjs *`);
+// GitHub, and writes under .claude/skills, a path the sandbox protects. Only the
+// exact command the skill gives leaves it, with no other arguments, and the agent
+// can't change the code it runs: sandboxed commands and the edit tools can't
+// write the skill folders (.agents, .claude), and skill-unchanged compares the
+// copy with the checkout's at the end. It runs with the run's own HOME and TMPDIR.
+const SKILLS_STEP = [".agents", ".claude"].map((d) => `node ${d}/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json`);
+const SKILL_FOLDERS = [".agents", ".claude"];
 
 /**
  * The `claude -p` arguments for one turn. Project and local settings only, so
  * the user's own CLAUDE.md, skills and plugins stay out; no MCP servers; Bash
- * sandboxed to limit damage, except the skills step. The sandbox blocks writes to HOME but not to /tmp,
- * so stayed-inside measures writes rather than trusting it.
- * @param {{ reply: string, sessionId: string | null, model: string }} args
+ * sandboxed to limit damage. With `repo`, the sample's skills step runs outside
+ * the sandbox and the skill folders are locked; without it (routing), nothing
+ * leaves the sandbox. The sandbox blocks writes to HOME but not to /tmp, so
+ * stayed-inside measures writes rather than trusting it.
+ * @param {{ reply: string, sessionId: string | null, model: string, repo?: string }} args
  * @returns {string[]}
  */
-export function claudeArgs({ reply, sessionId, model }) {
+export function claudeArgs({ reply, sessionId, model, repo }) {
+  const sandbox = { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false };
+  const settings = repo
+    ? {
+        sandbox: { ...sandbox, excludedCommands: SKILLS_STEP, filesystem: { denyWrite: SKILL_FOLDERS.map((d) => `${repo}/${d}`) } },
+        permissions: { allow: SKILLS_STEP.map((c) => `Bash(${c})`), deny: SKILL_FOLDERS.map((d) => `Edit(/${repo}/${d}/**)`) },
+      }
+    : { sandbox };
   return [
     "-p",
     reply,
@@ -150,9 +163,6 @@ export function claudeArgs({ reply, sessionId, model }) {
     "--disallowedTools",
     "AskUserQuestion",
     "--settings",
-    JSON.stringify({
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, excludedCommands: SKILLS_STEP },
-      permissions: { allow: SKILLS_STEP.map((c) => `Bash(${c})`) },
-    }),
+    JSON.stringify(settings),
   ];
 }

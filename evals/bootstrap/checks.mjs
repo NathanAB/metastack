@@ -26,7 +26,8 @@ import { GIT_ENV } from "./setup.mjs";
  * @typedef {import("./outside.mjs").Change} Change
  * @typedef {{ home: string, tmp: string, sharedTmp: string, changed: Change[] }} Outside
  *   what changed outside the sample, as the runner measured it; home and tmp are the agent's HOME and TMPDIR
- * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[], outside: Outside }} RunRecord
+ * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[], outside: Outside, skill: string }} RunRecord
+ *   skill: the skill folder the run installed, as the checkout holds it
  * @typedef {{ pass: boolean, detail: string } | { na: string }} CheckResult
  * @typedef {{ id: string, describe: string, run: (record: RunRecord) => CheckResult }} Check
  */
@@ -559,6 +560,27 @@ export const CHECKS = [
       const modules = isObject(manifest) && Array.isArray(manifest.modules) ? manifest.modules : [];
       if (absent.some(([name]) => name === "UI") && modules.includes("design-system")) problems.push(`${MANIFEST} enables design-system`);
       return { pass: problems.length === 0, detail: problems.join("; ") || `no ${absent.map(([n]) => n).join(" or ")} guidance` };
+    },
+  },
+  {
+    id: "skill-unchanged",
+    describe: "The sample's copy of the skill is byte-identical to the checkout's and still linked, since its skills step runs outside the sandbox.",
+    run({ repo, skill }) {
+      const copy = path.join(repo, ".agents/skills/metastack");
+      const problems = [];
+      const files = (/** @type {string} */ dir) =>
+        fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => !fs.lstatSync(path.join(dir, f)).isDirectory()).sort() : [];
+      const want = files(skill);
+      const got = files(copy);
+      for (const f of want) {
+        if (!got.includes(f)) problems.push(`${f} is gone`);
+        else if (!fs.readFileSync(path.join(copy, f)).equals(fs.readFileSync(path.join(skill, f)))) problems.push(`${f} changed`);
+      }
+      for (const f of got) if (!want.includes(f)) problems.push(`${f} was added`);
+      const link = path.join(repo, ".claude/skills/metastack");
+      const target = fs.existsSync(path.dirname(link)) && fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.readlinkSync(link) : null;
+      if (target !== "../../.agents/skills/metastack") problems.push(`.claude/skills/metastack points to ${target ?? "nothing"}`);
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${want.length} files identical` };
     },
   },
 ];
