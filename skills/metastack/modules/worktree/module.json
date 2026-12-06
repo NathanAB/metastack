@@ -1,0 +1,7 @@
+{
+  "name": "Worktree lifecycle",
+  "question": "Turn on worktrees? One command makes a ready-to-use worktree for each change, from the up-to-date default branch with dependencies installed, and one teardown command removes the finished ones without losing work.",
+  "default": "on",
+  "requires": ["defaultBranch"],
+  "leftover": ".worktrees/: existing worktrees stay, with their work and branches. Once .worktrees/.gitignore is gone git no longer ignores them, so add .worktrees/ to .gitignore, or remove each finished one with git worktree remove, before committing."
+}

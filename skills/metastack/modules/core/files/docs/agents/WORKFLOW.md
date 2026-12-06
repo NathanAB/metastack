@@ -9,6 +9,8 @@ This file is a metastack Managed File. An Update replaces it, so don't edit it h
 3. **Review** the whole change before asking a person to.
 4. **Merge** once the change has the approval named below.
 
+{{metastack:sections}}
+
 ## Who approves what
 
 - **Commits.** {{metastack:commit-approval}}
