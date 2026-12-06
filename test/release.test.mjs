@@ -35,16 +35,17 @@ const listAfter = (/** @type {string} */ text, /** @type {RegExp} */ line, /** @
 };
 
 /**
- * Why the newest revision can't ship, or null.
+ * Why the newest revision can't ship. With lines off, only its version and groups are checked.
  * @param {string} changelog @param {{ samples: string[], updateChecks: string[] }} expected
  */
-export function releaseProblems(changelog, expected) {
+export function releaseProblems(changelog, expected, { lines = true } = {}) {
   const [newest, previous] = revisions(changelog);
   if (!newest) return ["the CHANGELOG has no revision"];
   const problems = [];
   if (!SEMVER.test(newest.revision)) problems.push(`the newest revision "${newest.revision}" isn't a version like 1.2.3`);
   else if (previous && !above(newest.revision, previous.revision)) problems.push(`the newest revision ${newest.revision} isn't above ${previous.revision}`);
   for (const g of GROUPS) if (!newest.text.split("\n").includes(g)) problems.push(`the newest revision has no "${g}" group`);
+  if (!lines) return problems;
   const samples = listAfter(newest.text, /^- Bootstrap evals: .+$/m, "samples");
   if (samples === null) problems.push("the newest revision has no Bootstrap evals line: run `npm run eval` and paste its last line");
   else if (samples.join() !== [...expected.samples].sort().join()) {
@@ -62,9 +63,16 @@ const sampleNames = () =>
   fs.readdirSync(path.join(CHECKOUT, "evals/bootstrap/samples"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 const updateChecks = async () => (await import("../evals/update/checks.mjs")).CHECKS.map((/** @type {{ id: string }} */ c) => c.id);
 
-test("the newest revision is a higher version, grouped, with a passing line from every release check", async () => {
+// The default branch is what `npx skills add` installs, so a change ships when
+// it reaches main. Work on other branches needs a valid version and groups; the
+// passing lines are required on a pull request into main, a push to main, or
+// with METASTACK_RELEASE=1.
+const RELEASING =
+  process.env.GITHUB_BASE_REF === "main" || process.env.GITHUB_REF === "refs/heads/main" || process.env.METASTACK_RELEASE === "1";
+
+test(`the newest revision is a higher version, grouped${RELEASING ? ", with a passing line from every release check" : ""}`, async () => {
   const changelog = fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8");
-  assert.deepEqual(releaseProblems(changelog, { samples: sampleNames(), updateChecks: await updateChecks() }), []);
+  assert.deepEqual(releaseProblems(changelog, { samples: sampleNames(), updateChecks: await updateChecks() }, { lines: RELEASING }), []);
 });
 
 test("a newest revision is refused when it isn't a higher version, lacks a group, or a release check didn't run whole", () => {
@@ -81,6 +89,8 @@ test("a newest revision is refused when it isn't a higher version, lacks a group
   assert.match(releaseProblems(body("0.2.0").replace(/^- Bootstrap evals.*\n/m, ""), expected).join(), /no Bootstrap evals line/);
   assert.match(releaseProblems(body("0.2.0").replace("checks: x, y.", "checks: x."), expected).join(), /run it again/);
   assert.match(releaseProblems(body("0.2.0").replace(/^- Update check.*\n/m, ""), expected).join(), /no Update check line/);
+  assert.deepEqual(releaseProblems(body("0.2.0").replace(/^- (Update check|Bootstrap evals).*\n/gm, ""), expected, { lines: false }), []);
+  assert.match(releaseProblems(body("0.2.0").replace("### Catalog", "### Skills"), expected, { lines: false }).join(), /no "### Catalog" group/);
 });
 
 /**
@@ -156,7 +166,7 @@ test("the front page names every module, pack, the Tested Environment and the su
   const shipped = {
     modules,
     packs: Object.values(catalog.packs).map((/** @type {{ title: string }} */ p) => p.title.split(" ")[0]),
-    sources: [...new Set(catalog.sources.map((/** @type {{ source: string }} */ s) => s.source))],
+    sources: [...new Set(catalog.sources.filter((/** @type {{ when: string }} */ s) => s.when === "always").map((/** @type {{ source: string }} */ s) => s.source))],
   };
   assert.deepEqual(frontPageGaps(readRepo("README.md") ?? "", shipped), []);
   assert.match(frontPageGaps("# M\n\nnpx skills add NathanAB/metastack\n\nCommit gate", shipped).join(), /doesn't name "Commit gate"/);

@@ -1,74 +1,54 @@
 # Metastack
 
-Metastack sets up one repository so coding agents can work on it safely. It installs a set of reviewed agent skills, a workflow guide that tells an agent how work moves from plan to merged pull request, and optional checks that block bad commits. It works with any coding agent that reads `AGENTS.md` and skills, such as Claude Code, Codex or Cursor.
+Metastack sets up a repository for working with coding agents: a workflow for planning and building, skills pinned to reviewed commits, and optional guardrails that are each proven to block. It is built for one person running two or three agents and staying close to the work.
 
-Metastack calls this setup the repository's engineering system. The one stack its release checks run end to end is the tested environment. [GLOSSARY.md](GLOSSARY.md) defines each term this page uses.
+Status: 0.1.0. One maintainer, and one stack tested end to end. Every eval and setup run so far used Claude Code. The skills install into `.agents/skills/`, which other agents that read `AGENTS.md` and skills should pick up, but I haven't run them.
 
 ## Is it for you?
 
 - **A new project.** The best fit.
-- **An existing project with little or no agent setup.** It works. Metastack keeps your instruction files, your hook runner and your existing lint violations as they are.
+- **An existing project with little or no agent setup.** It works. Metastack keeps your instruction files, hook runner and existing lint violations as they are.
 - **An existing project with a lot of its own agent rules and skills.** Probably not. You would be running two systems.
 
-Metastack is opinionated, and the workflow is mine. It fits you if you agree with the approach. Every [guardrail](GLOSSARY.md) is optional, and the setup asks about your stack and tools before it writes anything.
+Metastack is not a software factory. It is for one person running two or three agents at a time and staying close to the work. You answer the planning questions and approve the spec and tickets, and by default each commit and merge. If you want to hand a task off and come back when it's done, look elsewhere.
 
-I mostly build for the web on Node and Bun, and Metastack leans that way. TypeScript, Bun, Vite and shadcn is the one stack I test end to end. On any other stack, Metastack fits its checks to the tools the repository already uses and labels the result adapted, so you know it is less tested.
+Metastack is opinionated, and the workflow is mine. I test one stack end to end, the tested environment: TypeScript, Bun, Vite and shadcn. On any other stack, Metastack fits its checks to the tools the repository already uses and labels the result adapted.
 
-[NEED: one sentence on how the Rust fixture run went]
+On a small Rust command-line tool, the setup read the stack correctly, kept all five of its rules and labelled it adapted, but my test sandbox blocked the skills install, so that part hasn't run on Rust yet.
 
-## What Metastack believes
+## How it works
 
-- **Everything lives in the repository.** Metastack never reads or writes your global agent folders. A teammate who clones the repository gets the same setup.
-- **Compose good packs instead of writing new ones.** Metastack picks skills from existing packs, pins each one to a commit it reviewed, and adds only the rules that join them.
-- **A check is listed only once it is proven.** Before Metastack lists one as enforced, it plants a real violation, runs the check, and records that the check refused it.
-- **Your files stay yours.** An update replaces only the files Metastack owns. It never changes a file you own, never overwrites a file you edited, and never removes a skill you added.
-- **One reviewable change.** A bootstrap or an update lands as one commit that you can read and revert.
+- **Instructions explain, guardrails enforce.** A rule an agent must never break is a check that refuses the action and names the fix. Everything else is a short instruction file. One table in the root map, `AGENTS.md`, lists each rule beside what enforces it.
+- **Every guardrail is optional and proven.** You choose each one at setup. The installer then plants a violation, runs the check and confirms it refuses. Every update runs that proof again. A guardrail without a proof isn't listed as enforced. The guardrails are a commit gate, a quality gate, secret safety, supply-chain defaults and, when a package has a UI, a closed design system. Worktree scripts, one checkout per agent, are an optional module too.
+- **Skills come from the people who maintain them.** Metastack installs them with the skills CLI, each pinned to a reviewed commit. Planning comes from [`mattpocock/skills`](https://github.com/mattpocock/skills) and building from [`michael-denyer/pstack-claude`](https://github.com/michael-denyer/pstack-claude), pstack's poteto mode. UI, security, infrastructure and research packs are added when the repository calls for them. A workflow guide, `docs/agents/WORKFLOW.md`, says which skill to use when, and which one wins where two overlap.
+- **Your files stay yours.** Metastack records what it wrote. An update replaces only those files, stops when you have edited one, and never removes a skill you added.
+- **Everything lives in the repository.** Metastack never reads or writes your global agent folders. A bootstrap or an update lands as one commit you can review and revert.
 
-## The packs the workflow is built on
+Work moves the way the workflow guide says:
 
-| Pack | Source | When it is installed |
-| --- | --- | --- |
-| Planning: grill a plan, write the spec and tickets, triage issues | [`mattpocock/skills`](https://github.com/mattpocock/skills) | Always |
-| Building: pstack's poteto mode, with playbooks for features, bugs, reviews and pull requests | [`michael-denyer/pstack-claude`](https://github.com/michael-denyer/pstack-claude), a port of [`cursor/plugins`](https://github.com/cursor/plugins) | Always |
-| UI: visual design, interface copy, motion and shadcn's rules | `anthropics/skills`, `Leonxlnx/copy-taste`, `lottiefiles/motion-design-skill`, `shadcn-ui/ui` | When a package has a UI |
-| Security: security audits and dependency risk | `cloudflare/security-audit-skill`, `trailofbits/skills` | When the repository runs a service |
-| Infrastructure: Terraform and Docker | `hashicorp/agent-skills`, `docker/skills` | When the repository uses them |
-| Research corpus: cited evidence kept in the repository | `nathanab/corpus-skill` | On request |
+1. **Plan.** You start a grill. The agent writes the spec and tickets, then stops once for you to approve both.
+2. **Build.** The agent builds each ticket in poteto mode, through opening the pull request.
+3. **Review.** The agent reviews the whole change before asking you to.
+4. **Merge.** The change merges once it has the approval you chose at setup: yours by default.
 
-You see the list before anything is installed and can add or drop any skill. [`catalog.json`](skills/metastack/catalog.json) holds each pin and the reason for each skill.
+A bootstrap leaves `AGENTS.md`, `docs/agents/WORKFLOW.md`, `docs/agents/CODING-STANDARDS.md`, `.metastack/manifest.json` and `skills-lock.json` in the repository, plus the files of each module you turn on.
 
-## What Metastack installs
+Here is the commit gate refusing a badly formatted file on the tested environment, from a real run:
 
-The core is always on:
-
-- `AGENTS.md`, the root map. It points agents to the rest and lists each rule with what enforces it.
-- `docs/agents/CODING-STANDARDS.md`, the judgment calls a reviewer checks.
-- `docs/agents/WORKFLOW.md`, the workflow guide. It joins the packs into one flow, states who approves a commit and a merge, and sizes the process to the risk of the change.
-
-You own `AGENTS.md` and the coding standards after bootstrap. Metastack owns the workflow guide and replaces it on each update.
-
-Each module is optional, and the bootstrap interview asks about each one that fits the repository:
-
-| Module | What it does | Guardrail |
-| --- | --- | --- |
-| Commit gate | Refuses a commit when a staged file fails format or lint. | Yes |
-| Quality gate | Runs types, lint and format, tests, and dead-code checks as one command, the same locally and in CI. | Yes |
-| Closed design system | Makes the UI take every color, spacing step and radius from one token source, and every control from the shared components. The quality gate refuses a hardcoded value and names the token to use. Offered only when a package has a UI. | Yes |
-| Secret safety | Declares the environment in a schema, lets agents inspect it with secret values hidden, and refuses a commit that holds a credential or one of the repository's own secret values. | Yes |
-| Supply-chain defaults | Refuses package releases from the last 3 days, blocks install scripts you haven't approved, delays dependency update pull requests by 7 days, and pins every CI action to a full commit. | Yes |
-| Worktrees | One command makes a ready worktree for each change. One teardown command removes the finished ones and keeps any that hold work or are in use. | No |
-
-## Every guardrail is optional and proven
-
-You choose each guardrail in the interview. When you turn one on, the installer plants a violation of each kind the guardrail covers, runs it, and requires a refusal that names the file and the fix. It records that result as the guardrail's proof in `.metastack/manifest.json`. Every update runs each proof again and drops a guardrail that no longer blocks. The root map lists only proven guardrails.
-
-## Requirements
-
-- macOS, Linux, or Windows through WSL. A native Windows shell isn't supported.
-- Git and Node.js 22.20 or later.
-- A coding agent that can run skills.
+```text
+$ lint-staged --no-stash --quiet --continue-on-error
+✖ prettier --check --ignore-unknown
+Checking formatting...
+[warn] src/planted-format.ts
+[warn] Code style issues found in the above file. Run Prettier with --write to fix.
+error: script "check:staged" exited with code 1
+Commit gate: the staged files named above fail. `bun run format` fixes formatting; fix each lint error where it points, then stage the fixes and commit again. If a tool is missing, run `bun install`.
+metastack: commit refused by the commit-gate check. Fix what it names above, stage the fix, and commit again.
+```
 
 ## Install
+
+You need macOS, Linux, or Windows through WSL, with Git and Node.js 22.20 or later. A native Windows shell isn't supported.
 
 From the root of your repository, run:
 
@@ -76,9 +56,7 @@ From the root of your repository, run:
 npx skills add NathanAB/metastack
 ```
 
-Don't add `-g`: Metastack installs into the repository only. Then ask your agent to set up Metastack. It inspects the repository, asks you one round of questions, writes the files, and shows you one commit to approve.
-
-To install a fixed release, add its tag: `npx skills add NathanAB/metastack#v0.1.0`.
+Don't add `-g`: Metastack installs into the repository only. Then ask your agent to set up Metastack. It inspects the repository, asks you one round of questions, writes the files, and shows you one commit to approve. To install a fixed release, add its tag: `npx skills add NathanAB/metastack#v0.1.0`.
 
 ## Update
 
@@ -88,25 +66,40 @@ Update the skill, then ask your agent to update Metastack:
 npx skills update metastack
 ```
 
-The agent shows what changed since the revision your repository records, from [the changelog](skills/metastack/CHANGELOG.md). It stops on any file Metastack owns that you edited and asks whether to keep yours.
+The agent shows what changed since the revision your repository records, from [the changelog](skills/metastack/CHANGELOG.md).
+
+## What it's made of
+
+| Part | What it uses | Why |
+|---|---|---|
+| Planning | [`mattpocock/skills`](https://github.com/mattpocock/skills): grill, spec, tickets, triage | Settles what to build before an agent writes code |
+| Building | [`michael-denyer/pstack-claude`](https://github.com/michael-denyer/pstack-claude), a port of [`cursor/plugins`](https://github.com/cursor/plugins): pstack's poteto mode and its playbooks | One way to build, prove and open a pull request |
+| Commit gate | A git pre-commit hook that checks format and lint on the staged files | Failing code stops at the commit |
+| Quality gate | One command for types, lint and format, tests, and dead code, the same locally and in CI | One answer to "is it done?" |
+| Secret safety | An environment schema read through varlock, and secretlint and varlock on the staged files | Agents get the variable names, not the values, and a commit holding a secret is refused. Nothing stops an agent that opens an env file anyway |
+| Supply-chain defaults | The package manager's own settings, a cooldown on dependency update pull requests, and CI actions pinned to full commits | A package published in the last 3 days, or an install script you haven't approved, doesn't run unnoticed |
+| Closed design system | ESLint rules over Tailwind classes, color literals and inline styles, run by the quality gate | The UI is built only from the theme's tokens and shared components |
+| Worktrees | Two scripts that create and tear down a worktree | Each agent works in its own checkout, and teardown never deletes work that isn't merged |
+| Optional packs | UI, security, infrastructure and research skills, listed in [`catalog.json`](skills/metastack/catalog.json) with each pin and the reason for each skill | Offered only when the repository calls for them; research only on request |
+| Evals | Real agent runs before each release | Measure whether the bootstrap works on sample repositories and whether an agent follows the guide |
+
+## Turning it off
+
+To turn off one module or guardrail, ask your agent to change your Metastack preferences. The installer removes that module's files you haven't edited and its entries in the manifest, and lists every leftover, such as an edited file or a hook runner line, for the agent to clear. Existing worktrees stay when you turn worktrees off.
+
+Metastack has no command that removes it from a repository yet.
 
 ## Why this exists
 
-I've spent about a year building and rebuilding my own setup for working with coding agents. It was trial and error, and I redid much of it each time the models changed. Metastack is where that work ended up.
+I spent about a year building and rebuilding my setup for coding agents, across several projects at once. Metastack is where that work ended up, in one repository instead of scattered across many.
 
-Most of it is other people's work. I'm not trying to reinvent the wheel. The planning skills come from [`mattpocock/skills`](https://github.com/mattpocock/skills), the building skills from [`michael-denyer/pstack-claude`](https://github.com/michael-denyer/pstack-claude), and the checks run on standard tools. My part is choosing the pieces and making them work together. I also added checks for the problems I kept hitting, such as a commit that fails lint or carries a secret.
+Most of it is other people's work. My part is choosing the pieces, making them work together, and adding checks for the problems I kept hitting. If you haven't put that time in, you can start from where I ended up.
 
-I don't claim to know best. I have hit a lot of these problems already, and if you haven't put that time in, you can start from where I ended up.
-
-I also built it for myself. I work on several projects at once, and my agent setup was scattered across repositories and my global config. Every change left something to clean up somewhere else. Now it lives in one repository, and I update each project from there.
-
-## Where it's going
-
-I built Metastack to run my own projects on, so it changes when my process does. Models and tools keep changing, and I'll keep changing Metastack with them for as long as I work in software. I decide what goes in by what works in my own projects. If you install it, you get those changes through an update.
+I built Metastack to run my own projects on, so it changes when my process does. Models and tools keep changing, and Metastack will change with them. You get those changes through an update.
 
 ## Contributing and releases
 
-[RELEASING.md](RELEASING.md) lists the checks a release must pass. [docs/adr/](docs/adr) records the design decisions.
+Issues and pull requests are welcome. I decide what goes in by what works in my own projects, so open an issue before a large change. [RELEASING.md](RELEASING.md) lists the checks a release must pass. [docs/adr/](docs/adr) records the design decisions. [GLOSSARY.md](GLOSSARY.md) defines the terms.
 
 ## License
 
