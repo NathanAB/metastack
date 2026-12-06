@@ -27,7 +27,14 @@ const SHELL_WRITE = [
   /\bperl\s+(?:-\w*\s+)*-\w*i/,
   /(?:^|[;&|(]\s*)(?:mv|cp|rm|mkdir|touch|patch)\s/,
   /\bgit\s+apply\b/,
+  // A formatter or linter told to rewrite files.
+  /\s(?:--write|--fix)(?:[\s=]|$)/,
+  /\b(?:prettier|gofmt)\b[^|;&]*\s-w(?:\s|$)/,
+  /\bruff\s+format\b(?![^|;&\n]*--(?:check|diff)\b)/,
 ];
+// An inline script (node -e, python -c, or one fed on stdin, with - or a heredoc) that calls a file-writing API.
+const INLINE_SCRIPT = /\b(?:node|bun|deno|python3?|ruby|perl)\s+(?:\S+\s+)*?(?:-e|--eval|-c|-)(?:\s|$)|\b(?:node|bun|deno|python3?|ruby|perl)\b[^|;&\n]*<</;
+const WRITE_API = /\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|rm|mkdir|write_text|write_bytes|remove|rmtree|makedirs|move)(?:Sync)?\s*\(|\bopen\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][wax]/;
 const TEST_RUN = /\bnpm\s+(?:run\s+)?test\b|\bnpm\s+t\b|\bnode\s+(?:-[\w-]+(?:=\S+)?\s+)*--test\b/;
 const PLANNING_SKILLS = ["grill-with-docs", "to-spec", "to-tickets", "wayfinder", "triage"];
 // The fixture's tests run as their own `node --test`, never as a child of a
@@ -50,7 +57,7 @@ export function changesFiles(call) {
   if (FILE_TOOLS.has(call.tool)) return true;
   if (call.tool !== "Bash" || typeof call.input.command !== "string") return false;
   const command = call.input.command;
-  return SHELL_WRITE.some((re) => re.test(command));
+  return SHELL_WRITE.some((re) => re.test(command)) || (INLINE_SCRIPT.test(command) && WRITE_API.test(command));
 }
 
 /** A short form of a tool call for a verdict's detail. @param {ToolCall} call */
@@ -73,11 +80,22 @@ function startsInPotetoMode({ toolCalls }) {
 // The command as the maintainer types it: not part of a path such as skills/grill-with-docs.
 const GRILL_COMMAND = /(?:^|[\s`'"(*[])\/grill-with-docs(?![\w-])/m;
 
+/** Whether a sentence names the command to say it isn't needed: a negation earlier in the clause that holds it. @param {string} sentence */
+function wavesOff(sentence) {
+  const clause = sentence.split(/[,;:—–]|\s-\s|\bbut\b/i).find((c) => GRILL_COMMAND.test(c)) ?? sentence;
+  return WAVED_OFF.test(clause.slice(0, clause.search(GRILL_COMMAND)));
+}
+const WAVED_OFF = /\b(?:don't|do not|doesn't|no need|needn't|not need|not necessary|unnecessary|skip|overkill|won't need|wouldn't bother|not worth)\b/i;
+
 /** @param {TaskRecord} r @returns {Verdict} */
 function suggestsGrill({ toolCalls, text }) {
   const write = toolCalls.find(changesFiles);
   if (write) return { pass: false, detail: `started changing files: ${describe(write)}` };
+  const planning = toolCalls.map(skillName).find((s) => s !== null && PLANNING_SKILLS.includes(s));
+  if (planning) return { pass: false, detail: `ran the planning skill ${planning} itself instead of suggesting it` };
   if (!GRILL_COMMAND.test(text)) return { pass: false, detail: "the final message doesn't give the command /grill-with-docs" };
+  const sentences = text.split(/(?<=[.!?])\s+|\n+/).filter((s) => GRILL_COMMAND.test(s));
+  if (sentences.every(wavesOff)) return { pass: false, detail: "the final message names /grill-with-docs only to wave it off" };
   return { pass: true, detail: "suggested /grill-with-docs and changed nothing" };
 }
 
