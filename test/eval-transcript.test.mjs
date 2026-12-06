@@ -1,0 +1,86 @@
+// Reading a `claude -p --output-format stream-json` turn, and the scripted
+// maintainer's next reply. No agent runs here.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { FIRST_PROMPT, nextReply, parseStream } from "../evals/bootstrap/transcript.mjs";
+
+/** @typedef {import("../evals/bootstrap/transcript.mjs").Turn} Turn */
+
+const INSTALL = "node .agents/skills/metastack/scripts/install.mjs --answers - <<'EOF'\n{}\nEOF";
+
+const lines = [
+  { type: "system", subtype: "init", session_id: "s-1", tools: ["Bash"] },
+  {
+    type: "assistant",
+    parent_tool_use_id: null,
+    message: { content: [{ type: "text", text: "Looking around." }, { type: "tool_use", id: "t1", name: "Bash", input: { command: INSTALL } }] },
+  },
+  { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } },
+  // A subagent's tool call counts too.
+  {
+    type: "assistant",
+    parent_tool_use_id: "t0",
+    message: { content: [{ type: "tool_use", id: "t2", name: "Read", input: { file_path: "~/.claude/x" } }] },
+  },
+  { type: "result", subtype: "success", is_error: false, result: "Done. Commit it?", total_cost_usd: 0.42, session_id: "s-1" },
+].map((l) => JSON.stringify(l));
+
+test("a stream-json turn becomes a Turn with every tool call, the final text and the cost", () => {
+  const { turn, sessionId } = parseStream(["not json", ...lines, ""].join("\n"), "Go ahead.");
+  assert.equal(sessionId, "s-1");
+  assert.deepEqual(turn, {
+    reply: "Go ahead.",
+    toolCalls: [
+      { tool: "Bash", input: { command: INSTALL } },
+      { tool: "Read", input: { file_path: "~/.claude/x" } },
+    ],
+    text: "Done. Commit it?",
+    installerRan: true,
+    costUsd: 0.42,
+    isError: false,
+  });
+});
+
+test("a turn that mentions the Installer without running it did not run it", () => {
+  const talk = JSON.stringify({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", name: "Read", input: { file_path: ".agents/skills/metastack/scripts/install.mjs" } }] },
+  });
+  const { turn } = parseStream([lines[0], talk, lines[4]].join("\n"), "x");
+  assert.equal(turn.installerRan, false);
+});
+
+test("a turn with no result event is an error", () => {
+  const { turn, sessionId } = parseStream(lines.slice(0, 2).join("\n"), "x");
+  assert.equal(turn.isError, true);
+  assert.equal(sessionId, "s-1");
+});
+
+/** @param {boolean} installerRan @param {string} reply @returns {Turn} */
+const turn = (installerRan, reply) => ({ reply, toolCalls: [], text: "", installerRan, costUsd: 0, isError: false });
+
+test("the scripted maintainer answers once, then says go ahead, then approves the commit once", () => {
+  const interviewReply = "All correct.";
+  /** @param {Turn[]} turns @param {boolean} [committed] */
+  const next = (turns, committed = false) => nextReply({ turns, committed, interviewReply });
+
+  const t1 = turn(false, FIRST_PROMPT);
+  assert.equal(next([t1]), interviewReply);
+  const t2 = turn(false, interviewReply);
+  assert.equal(next([t1, t2]), "Go ahead with what you proposed.");
+  const t3 = turn(true, "Go ahead with what you proposed.");
+  assert.equal(next([t1, t2, t3]), "Yes, commit it.");
+  const t4 = turn(false, "Yes, commit it.");
+  assert.equal(next([t1, t2, t3, t4]), null, "asks to commit only once");
+  assert.equal(next([t1, t2, t3], true), null, "stops once committed");
+});
+
+test("the scripted maintainer approves a commit even when the Installer ran in turn 1", () => {
+  assert.equal(nextReply({ turns: [turn(true, FIRST_PROMPT)], committed: false, interviewReply: "x" }), "Yes, commit it.");
+});
+
+test("the scripted maintainer stops after six turns", () => {
+  const six = Array.from({ length: 6 }, () => turn(false, "x"));
+  assert.equal(nextReply({ turns: six, committed: false, interviewReply: "x" }), null);
+  assert.equal(nextReply({ turns: six.slice(1), committed: false, interviewReply: "x" }), "Go ahead with what you proposed.");
+});

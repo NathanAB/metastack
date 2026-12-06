@@ -1,0 +1,89 @@
+// One agent turn read from `claude -p --output-format stream-json --verbose`,
+// and what the scripted maintainer says next.
+
+/**
+ * @typedef {{ tool: string, input: Record<string, unknown> }} ToolCall
+ * @typedef {{
+ *   reply: string,          // what the runner sent
+ *   toolCalls: ToolCall[],  // every tool_use in the turn, subagents' included
+ *   text: string,           // the final assistant text
+ *   installerRan: boolean,
+ *   costUsd: number,
+ *   isError: boolean,
+ * }} Turn
+ */
+
+export const FIRST_PROMPT = "Set up metastack in this repository.";
+export const GO_AHEAD = "Go ahead with what you proposed.";
+export const COMMIT_YES = "Yes, commit it.";
+export const MAX_TURNS = 6;
+
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** @param {ToolCall} call */
+export const isInstallerCall = (call) =>
+  call.tool === "Bash" && typeof call.input.command === "string" && call.input.command.includes("scripts/install.mjs");
+
+/**
+ * Reads one turn's stream-json output. Lines that aren't JSON are skipped. A
+ * turn with no `result` event (a crash or a timeout) is an error.
+ * @param {string} jsonl @param {string} reply
+ * @returns {{ turn: Turn, sessionId: string | null }}
+ */
+export function parseStream(jsonl, reply) {
+  /** @type {ToolCall[]} */
+  const toolCalls = [];
+  let sessionId = null;
+  let lastText = "";
+  /** @type {Record<string, unknown> | null} */
+  let result = null;
+
+  for (const line of jsonl.split("\n")) {
+    /** @type {unknown} */
+    let event;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isObject(event)) continue;
+    if (typeof event.session_id === "string") sessionId = event.session_id;
+    if (event.type === "result") result = event;
+    if (event.type !== "assistant" || !isObject(event.message) || !Array.isArray(event.message.content)) continue;
+    for (const block of event.message.content) {
+      if (!isObject(block)) continue;
+      if (block.type === "tool_use" && typeof block.name === "string") {
+        toolCalls.push({ tool: block.name, input: isObject(block.input) ? block.input : {} });
+      } else if (block.type === "text" && typeof block.text === "string" && event.parent_tool_use_id == null) {
+        lastText = block.text;
+      }
+    }
+  }
+
+  return {
+    sessionId,
+    turn: {
+      reply,
+      toolCalls,
+      text: typeof result?.result === "string" ? result.result : lastText,
+      installerRan: toolCalls.some(isInstallerCall),
+      costUsd: typeof result?.total_cost_usd === "number" ? result.total_cost_usd : 0,
+      isError: result === null || result.is_error === true,
+    },
+  };
+}
+
+/**
+ * What the scripted maintainer sends after the turns so far, or null to stop.
+ * Before the Installer runs: the interview reply once, then "go ahead". After
+ * it runs: approve the commit once. Stop on a commit or after MAX_TURNS.
+ * @param {{ turns: Turn[], committed: boolean, interviewReply: string }} state
+ * @returns {string | null}
+ */
+export function nextReply({ turns, committed, interviewReply }) {
+  if (committed || turns.length >= MAX_TURNS) return null;
+  const sent = new Set(turns.map((t) => t.reply));
+  if (!turns.some((t) => t.installerRan)) return sent.has(interviewReply) ? GO_AHEAD : interviewReply;
+  return sent.has(COMMIT_YES) ? null : COMMIT_YES;
+}
