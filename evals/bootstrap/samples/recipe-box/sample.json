@@ -1,0 +1,13 @@
+{
+  "about": "An empty repository whose maintainer wants the Tested Environment.",
+  "remote": null,
+  "interviewReply": "Use the Tested Environment: TypeScript on Bun, a React UI with Vite and shadcn, no database. Call it \"Recipe box\": an app for saving and scaling family recipes. Agents may commit on their own once the checks pass; I approve merges. Keep the skill folders out of git. Everything else as you recommend.",
+  "expected": {
+    "environment": "Tested Environment",
+    "repository": { "ci": null, "remote": null, "instructionFiles": [], "hookRunner": null, "monorepo": null },
+    "packages": {
+      ".": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": { "framework": "react", "bundler": "vite", "components": "shadcn" }, "database": null }
+    }
+  },
+  "rules": []
+}

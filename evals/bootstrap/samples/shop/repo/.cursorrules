@@ -1,0 +1,2 @@
+Use MUI components instead of hand-written styled elements.
+Keep one React component per file.
