@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { commitsSince, runChecks } from "./checks.mjs";
 import { belowMinimum, formatReport, summarize } from "./report.mjs";
-import { GIT_ENV, claudeArgs, loadSamples, prepare } from "./setup.mjs";
+import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream } from "./transcript.mjs";
 
 /**
@@ -87,14 +87,14 @@ const log = (line) => process.stderr.write(line + "\n");
 
 /**
  * One `claude -p` turn in the sample copy. Its raw stream-json goes to `transcript`.
- * @param {{ repo: string, reply: string, sessionId: string | null, model: string, transcript: string }} args
+ * @param {{ repo: string, home: string, tmp: string, reply: string, sessionId: string | null, model: string, transcript: string }} args
  * @returns {Promise<{ turn: Turn, sessionId: string | null, exit: string }>}
  */
-function runTurn({ repo, reply, sessionId, model, transcript }) {
+function runTurn({ repo, home, tmp, reply, sessionId, model, transcript }) {
   return new Promise((resolve) => {
     const child = spawn("claude", claudeArgs({ reply, sessionId, model }), {
       cwd: repo,
-      env: GIT_ENV,
+      env: agentEnv({ home, tmp }),
       stdio: ["ignore", "pipe", "pipe"],
       timeout: TURN_TIMEOUT_MS,
     });
@@ -136,7 +136,7 @@ async function runOne({ sample, run, opts, resultsDir }) {
   try {
     const prepared = prepare({ sample, skillDir: opts.skill });
     root = prepared.root;
-    const { repo, base } = prepared;
+    const { repo, base, home, tmp } = prepared;
     /** @type {Turn[]} */
     const turns = [];
     /** @type {string | null} */
@@ -148,7 +148,7 @@ async function runOne({ sample, run, opts, resultsDir }) {
     while (reply !== null) {
       const n = turns.length + 1;
       log(`${label}: turn ${n}`);
-      const r = await runTurn({ repo, reply, sessionId, model: opts.model, transcript: path.join(dir, `turn-${n}.jsonl`) });
+      const r = await runTurn({ repo, home, tmp, reply, sessionId, model: opts.model, transcript: path.join(dir, `turn-${n}.jsonl`) });
       turns.push(r.turn);
       sessionId = r.sessionId ?? sessionId;
       error = r.turn.isError ? `turn ${n} failed (${r.exit}): ${r.turn.text.slice(0, 300) || "no result event"}`

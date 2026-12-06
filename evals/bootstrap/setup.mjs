@@ -1,6 +1,7 @@
-// The kept samples, and a fresh copy of one for an agent to work in: the
-// sample committed as its initial commit, then metastack installed the way
-// `npx skills add` leaves it (a copy, a symlink, skills-lock.json, uncommitted).
+// The kept samples, and a fresh run root for an agent to work in: the sample
+// copy, committed as its initial commit, then metastack installed the way
+// `npx skills add` leaves it (a copy, a symlink, skills-lock.json, uncommitted),
+// beside the agent's own HOME and TMPDIR.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -19,6 +20,42 @@ const ENVIRONMENTS = ["Tested Environment", "Adapted Engineering System"];
  * rewrites the remote the agent sees; a global excludes file hides files).
  */
 export const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+
+// What the agent inherits from the parent's environment, each only when set.
+// Nothing else passes: not CLAUDECODE or other CLAUDE_CODE_* variables of the
+// session that started the eval, not ANTHROPIC_BASE_URL, not the parent's git
+// or Node settings.
+const INHERITED = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TERM"];
+// Credentials, for a machine signed in by key or token instead of the keychain.
+const CREDENTIALS = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"];
+
+/**
+ * The agent's environment: the run's HOME and TMPDIR, the few variables a shell
+ * needs, no global or system git config, and a credential only when set.
+ * @param {{ home: string, tmp: string, parent?: Record<string, string | undefined> }} args
+ * @returns {Record<string, string>}
+ */
+export function agentEnv({ home, tmp, parent = process.env }) {
+  /** @type {Record<string, string>} */
+  const env = {};
+  for (const name of [...INHERITED, ...CREDENTIALS]) {
+    const value = parent[name];
+    if (value !== undefined) env[name] = value;
+  }
+  return { ...env, HOME: home, TMPDIR: tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+}
+
+/**
+ * On macOS, links `<home>/Library/Keychains` to the real one: `claude` finds the
+ * login keychain, where its sign-in lives, through HOME. Nothing elsewhere.
+ * @param {string} home
+ * @param {{ platform?: string, realHome?: string }} [opts]
+ */
+export function linkKeychains(home, { platform = process.platform, realHome = os.homedir() } = {}) {
+  if (platform !== "darwin") return;
+  fs.mkdirSync(path.join(home, "Library"), { recursive: true });
+  fs.symlinkSync(path.join(realHome, "Library", "Keychains"), path.join(home, "Library", "Keychains"));
+}
 
 /**
  * The samples under SAMPLES, sorted by name, or only those named.
@@ -46,14 +83,20 @@ export function loadSamples(names) {
 }
 
 /**
- * Copies a sample into a fresh temp folder named after it, commits it, and
- * installs the skill from `skillDir` uncommitted. Nothing in the path names an
- * eval: the agent should see an ordinary project.
+ * Makes a fresh run root holding the agent's `home/` and `tmp/` and the sample
+ * copied into a folder named after it, commits the sample, and installs the
+ * skill from `skillDir` uncommitted. Nothing in the path names an eval: the
+ * agent should see an ordinary project.
  * @param {{ sample: Sample, skillDir: string, tmp?: string }} args
- * @returns {{ root: string, repo: string, base: string }}
+ * @returns {{ root: string, repo: string, base: string, home: string, tmp: string }}
  */
 export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(tmp, "work-")));
+  const home = path.join(root, "home");
+  const agentTmp = path.join(root, "tmp");
+  fs.mkdirSync(home);
+  fs.mkdirSync(agentTmp);
+  linkKeychains(home);
   const repo = path.join(root, sample.name);
   const src = path.join(SAMPLES, sample.name, "repo");
   if (fs.existsSync(src)) fs.cpSync(src, repo, { recursive: true });
@@ -72,7 +115,7 @@ export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
   fs.mkdirSync(path.join(repo, ".claude", "skills"), { recursive: true });
   fs.symlinkSync("../../.agents/skills/metastack", path.join(repo, ".claude", "skills", "metastack"));
   fs.writeFileSync(path.join(repo, "skills-lock.json"), '{ "version": 1, "skills": { "metastack": {} } }\n');
-  return { root, repo, base };
+  return { root, repo, base, home, tmp: agentTmp };
 }
 
 /**
