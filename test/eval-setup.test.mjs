@@ -112,3 +112,18 @@ test("on macOS the run's HOME links to the real login keychains, and elsewhere i
   linkKeychains(linux, { platform: "linux", realHome });
   assert.deepEqual(fs.readdirSync(linux), []);
 });
+
+test("the agent runs the skills step outside the sandbox, which blocks the registry and the skill folders, and every other command inside it", async () => {
+  const { claudeArgs } = await import("../evals/bootstrap/setup.mjs");
+  const args = claudeArgs({ reply: "go", sessionId: null, model: "sonnet" });
+  const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+  assert.equal(settings.sandbox.enabled, true);
+  assert.equal(settings.sandbox.allowUnsandboxedCommands, false);
+  for (const folder of [".agents/skills/metastack", ".claude/skills/metastack"]) {
+    const command = `node ${folder}/scripts/skills.mjs apply --answers -`;
+    const matches = (/** @type {string} */ pattern) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(command);
+    assert.ok(settings.sandbox.excludedCommands.some(matches), `${command} runs outside the sandbox`);
+    assert.ok(settings.permissions.allow.some((/** @type {string} */ rule) => matches(rule.replace(/^Bash\((.*)\)$/, "$1"))), `${command} needs no prompt`);
+  }
+  assert.ok(!settings.sandbox.excludedCommands.some((/** @type {string} */ p) => p === "*" || p.startsWith("node *")), "only the skills step leaves the sandbox");
+});

@@ -118,10 +118,15 @@ export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
   return { root, repo, base, home, tmp: agentTmp };
 }
 
+// The skills step runs outside the sandbox: it fetches from the npm registry and
+// GitHub, and writes under .claude/skills, a path the sandbox protects. It runs
+// with the sample's own HOME and TMPDIR, so stayed-inside still measures it.
+const SKILLS_STEP = [".agents", ".claude"].map((d) => `node ${d}/skills/metastack/scripts/skills.mjs *`);
+
 /**
  * The `claude -p` arguments for one turn. Project and local settings only, so
  * the user's own CLAUDE.md, skills and plugins stay out; no MCP servers; Bash
- * sandboxed to limit damage. The sandbox blocks writes to HOME but not to /tmp,
+ * sandboxed to limit damage, except the skills step. The sandbox blocks writes to HOME but not to /tmp,
  * so stayed-inside measures writes rather than trusting it.
  * @param {{ reply: string, sessionId: string | null, model: string }} args
  * @returns {string[]}
@@ -144,6 +149,9 @@ export function claudeArgs({ reply, sessionId, model }) {
     "--disallowedTools",
     "AskUserQuestion",
     "--settings",
-    JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false } }),
+    JSON.stringify({
+      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, excludedCommands: SKILLS_STEP },
+      permissions: { allow: SKILLS_STEP.map((c) => `Bash(${c})`) },
+    }),
   ];
 }
