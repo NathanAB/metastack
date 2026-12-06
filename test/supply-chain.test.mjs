@@ -8,6 +8,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { MANIFEST, PACKAGE, answers, sandbox } from "./helpers.mjs";
 
+const FRESH = "metastack-planted-fresh";
+const SCRIPTED = "metastack-planted-script";
+
 const MODULE = path.join(PACKAGE, "modules", "supply-chain");
 const ROWS = fs.readFileSync(path.join(MODULE, "rules.md"), "utf8").split("\n").filter((l) => l.trim());
 const bun = spawnSync("bun", ["--version"]).status === 0;
@@ -46,15 +49,17 @@ function supplyProof(over = {}) {
 }
 
 /**
- * A repository with supply-chain defaults on: the starter bunfig.toml, or the given one, committed.
- * @param {import("node:test").TestContext} t @param {{ bunfig?: string | null, command?: string }} [o]
+ * A repository with supply-chain defaults on: the starter bunfig.toml (or the given one), an explicit
+ * trustedDependencies (or the given package.json), and the starter dependabot.yml, all committed.
+ * @param {import("node:test").TestContext} t @param {{ bunfig?: string | null, command?: string, pkg?: object, dependabot?: boolean }} [o]
  */
-function armed(t, { bunfig, command } = {}) {
+function armed(t, { bunfig, command, pkg = { name: "app", private: true, trustedDependencies: [] }, dependabot = true } = {}) {
   const sb = sandbox(t);
-  sb.write("package.json", '{ "name": "app", "private": true }\n');
+  sb.write("package.json", JSON.stringify(pkg, null, 2) + "\n");
   const starter = fs.readFileSync(path.join(MODULE, "repo-owned", "bunfig.toml"), "utf8");
   const text = bunfig === undefined ? starter : bunfig;
   if (text !== null) sb.write("bunfig.toml", text);
+  if (dependabot) sb.write(".github/dependabot.yml", fs.readFileSync(path.join(MODULE, "repo-owned", ".github", "dependabot.yml")));
   sb.commitAll("setup");
   const r = sb.bootstrap(withSupplyChain(command));
   assert.equal(r.status, 0, r.output);
@@ -158,7 +163,7 @@ test("the registry serves a release published now, so a fresh-release refusal re
   assert.equal(replay.status, 0, replay.output);
 });
 
-test("a planted project that isn't a new planted folder's package.json, or that needs a real registry, is refused before anything runs", (t) => {
+test("a planted project that isn't a new planted folder's package.json holding only its kind's made-up dependency at 1.0.0 is refused before anything runs", (t) => {
   const sb = sandbox(t);
   sb.commitAll("setup");
   assert.equal(sb.bootstrap(withSupplyChain("touch ran-anyway")).status, 0);
@@ -167,8 +172,12 @@ test("a planted project that isn't a new planted folder's package.json, or that 
   for (const [violation, why] of /** @type {const} */ ([
     [{ ...age, file: "planted-release-age.json" }, /must be package\.json in a new folder whose name starts with "planted"/],
     [{ ...age, file: "apps/planted-x/package.json" }, /must be package\.json in a new folder whose name starts with "planted"/],
-    [{ ...age, planted: '{ "dependencies": { "left-pad": "1.3.0" } }' }, /depend only on metastack-planted-fresh or metastack-planted-script/],
+    [{ ...age, planted: '{ "dependencies": { "left-pad": "1.3.0" } }' }, /must depend on metastack-planted-fresh at exactly "1\.0\.0" and on nothing else/],
     [{ ...age, planted: "not json" }, /depend only on metastack-planted-fresh or metastack-planted-script/],
+    [{ ...age, planted: `{ "private": true, "scripts": { "preinstall": "touch ran-anyway" }, "dependencies": { "${FRESH}": "1.0.0" } }` }, /may hold only private, name, version, packageManager and dependencies/],
+    [{ ...age, planted: `{ "dependencies": { "${FRESH}": "http://127.0.0.1:9/evil-1.0.0.tgz" } }` }, /must depend on metastack-planted-fresh at exactly "1\.0\.0" and on nothing else/],
+    [{ ...age, planted: `{ "dependencies": { "${SCRIPTED}": "1.0.0" } }` }, /must depend on metastack-planted-fresh at exactly "1\.0\.0" and on nothing else/],
+    [{ ...age, planted: `{ "packageManager": "bun@1.4.5 && touch ran-anyway", "dependencies": { "${FRESH}": "1.0.0" } }` }, /packageManager must be <npm\|pnpm\|yarn\|bun>@<version>/],
   ])) {
     const r = prove(sb, supplyProof({ violations: [violation], unavailable: [{ kind: "install-scripts", reason: "r" }] }));
     assert.equal(r.status, 1, r.output);
@@ -214,4 +223,50 @@ test("every CI action Metastack ships is pinned to a full commit, with its versi
       if (uses) assert.match(`${uses[1]}${uses[2]}`, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d/, `${f}: ${line.trim()}`);
     }
   }
+});
+
+test("a plant hand-edited into the Manifest is checked on replay: its script never runs, and the Proof is dropped", (t) => {
+  const sb = sandbox(t);
+  sb.write("scripts/refuse.mjs", 'console.error("metastack-planted-fresh@1.0.0 (blocked by minimum-release-age: 60 seconds)"); process.exit(1);\n');
+  sb.commitAll("setup");
+  assert.equal(sb.bootstrap(withSupplyChain("node ../scripts/refuse.mjs")).status, 0);
+  sb.commitAll("bootstrap");
+  const proof = supplyProof({ violations: [plantTable()["release-age"]], unavailable: [{ kind: "install-scripts", reason: "r" }, { kind: "pinned-actions", reason: "r" }] });
+  assert.equal(prove(sb, proof).status, 0);
+  const m = sb.manifest();
+  m.proofs["supply-chain"].violations[0].planted = `{ "private": true, "scripts": { "preinstall": "touch ../hacked" }, "dependencies": { "${FRESH}": "1.0.0" } }`;
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  sb.commitAll("edited");
+  const r = run(sb, ["--proof"]);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stdout, /may hold only private, name, version, packageManager and dependencies/);
+  assert.equal(sb.exists("hacked"), false);
+  assert.equal("supply-chain" in (sb.manifest().proofs ?? {}), false);
+});
+
+test("on Bun, the Proof is refused until package.json sets trustedDependencies, which replaces Bun's built-in trusted list", (t) => {
+  const sb = armed(t, { pkg: { name: "app", private: true } });
+  const r = prove(sb, supplyProof());
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /package\.json has no trustedDependencies/);
+  assert.equal("proofs" in sb.manifest(), false);
+});
+
+test("the repository's trustedDependencies reaches the planted project: naming the planted package lets its script run, so the Proof is refused", { skip: noBun }, (t) => {
+  const sb = armed(t, { pkg: { name: "app", private: true, trustedDependencies: [SCRIPTED] } });
+  const r = prove(sb, supplyProof());
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /install-scripts: bun install ran the install script of metastack-planted-script/);
+});
+
+test("--rules prints the cooldown row only while the update bot's config sets a cooldown", { skip: noBun }, (t) => {
+  const sb = armed(t, { dependabot: false });
+  assert.equal(prove(sb, supplyProof()).status, 0);
+  const row = /** @type {string} */ (ROWS.find((r) => r.startsWith("{{kind:update-cooldown}} "))).slice("{{kind:update-cooldown}} ".length);
+  const without = run(sb, ["--rules"]);
+  assert.equal(without.status, 0, without.output);
+  assert.ok(!without.stdout.includes(row));
+  assert.match(without.stdout, /Not enforced: update-cooldown of Supply-chain defaults, because no update bot config sets it/);
+  sb.write(".github/dependabot.yml", fs.readFileSync(path.join(MODULE, "repo-owned", ".github", "dependabot.yml")));
+  assert.ok(run(sb, ["--rules"]).stdout.includes(row));
 });
