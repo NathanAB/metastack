@@ -2,7 +2,7 @@
 // maintainer's next reply. No agent runs here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FIRST_PROMPT, isInstallerCall, nextReply, parseStream } from "../evals/bootstrap/transcript.mjs";
+import { FIRST_PROMPT, isInstallerCall, nextReply, parseStream, turnError } from "../evals/bootstrap/transcript.mjs";
 
 /** @typedef {import("../evals/bootstrap/transcript.mjs").Turn} Turn */
 
@@ -37,7 +37,7 @@ test("a stream-json turn becomes a Turn with every tool call, the final text and
     text: "Done. Commit it?",
     installerRan: true,
     costUsd: 0.42,
-    isError: false,
+    error: null,
   });
 });
 
@@ -52,8 +52,23 @@ test("a turn that mentions the Installer without running it did not run it", () 
 
 test("a turn with no result event is an error", () => {
   const { turn, sessionId } = parseStream(lines.slice(0, 2).join("\n"), "x");
-  assert.equal(turn.isError, true);
+  assert.equal(turn.error, "no result event");
   assert.equal(sessionId, "s-1");
+});
+
+test("a turn with no result event, an is_error result, or no session to resume makes the run an error", () => {
+  const cut = parseStream(lines.slice(0, 2).join("\n"), "x");
+  assert.equal(turnError({ ...cut, n: 2, exit: "killed after the 15-minute turn timeout" }), "turn 2 failed (killed after the 15-minute turn timeout): no result event");
+
+  const apiError = JSON.stringify({ type: "result", is_error: true, result: "API Error: 529 overloaded", session_id: "s-1" });
+  const failed = parseStream([lines[0], apiError].join("\n"), "x");
+  assert.equal(turnError({ ...failed, n: 1, exit: "exit 1" }), "turn 1 failed (exit 1): API Error: 529 overloaded");
+
+  const sessionless = parseStream(JSON.stringify({ type: "result", is_error: false, result: "hi" }), "x");
+  assert.equal(turnError({ ...sessionless, n: 1, exit: "exit 0" }), "turn 1 gave no session to resume (exit 0)");
+
+  const ok = parseStream(lines.join("\n"), "x");
+  assert.equal(turnError({ ...ok, n: 1, exit: "exit 0" }), null);
 });
 
 /** @param {string} command */
@@ -90,7 +105,7 @@ test("reading, searching or asking the Installer for help is not an Installer ca
 });
 
 /** @param {boolean} installerRan @param {string} reply @returns {Turn} */
-const turn = (installerRan, reply) => ({ reply, toolCalls: [], text: "", installerRan, costUsd: 0, isError: false });
+const turn = (installerRan, reply) => ({ reply, toolCalls: [], text: "", installerRan, costUsd: 0, error: null });
 
 test("the scripted maintainer answers once, then says go ahead, then approves the commit once", () => {
   const interviewReply = "All correct.";

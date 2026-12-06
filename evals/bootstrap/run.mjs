@@ -2,7 +2,8 @@
 // Runs the metastack Bootstrap Skill with a real Claude Code agent on each
 // sample, answers its interview from the sample's script, checks each result
 // from the outside, and prints a pass rate per check. Exits 1 when a check's
-// overall rate is below --min. Costs tokens: run it on demand, never in CI.
+// rate, per sample or overall, is below --min, or when no run completed.
+// Costs tokens: run it on demand, never in CI.
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -11,9 +12,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { commitsSince, runChecks } from "./checks.mjs";
+import { changes, snapshotTop, snapshotTree, topEntry } from "./outside.mjs";
 import { belowMinimum, formatReport, summarize } from "./report.mjs";
 import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
-import { FIRST_PROMPT, nextReply, parseStream } from "./transcript.mjs";
+import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mjs";
 
 /**
  * @typedef {import("./checks.mjs").Sample} Sample
@@ -21,17 +23,28 @@ import { FIRST_PROMPT, nextReply, parseStream } from "./transcript.mjs";
  * @typedef {import("./transcript.mjs").Turn} Turn
  * @typedef {import("./report.mjs").RunResult} RunResult
  * @typedef {{ runs: number, model: string, min: number, samples: string[], skill: string, concurrency: number, keep: boolean, dryRun: boolean }} Options
+ * @typedef {{ sample: Sample, run: number, opts: Options, resultsDir: string, workDir: string }} Job
+ * @typedef {{
+ *   runOne: (job: Job) => Promise<RunResult>,   // one run of one sample, agent and all
+ *   claudeVersion: () => string | null,          // null when the claude CLI is missing
+ *   now: () => number,                           // ms, for the wall time
+ *   tmp: string,                                 // where the results and run roots go
+ *   out: (s: string) => void,
+ *   err: (s: string) => void,
+ * }} Deps
  */
 
 const CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TURN_TIMEOUT_MS = 15 * 60 * 1000;
 const KEEP_CHARS = 2000;
+// The temp folder every process shares, swept at its top level for writes.
+const SHARED_TMP = "/tmp";
 
 const USAGE = `Usage: node evals/bootstrap/run.mjs [options]   (or: npm run eval -- [options])
 
   --runs <n>          runs per sample (default 3)
   --model <name>      model for the agent (default sonnet)
-  --min <rate>        minimum pass rate per check, 0 to 1 (default 0.8)
+  --min <rate>        minimum pass rate per check, per sample and overall, 0 to 1 (default 0.8)
   --sample <name>     run only this sample; repeat for more (default: all)
   --skill <dir>       the skill folder to install (default skills/metastack)
   --concurrency <n>   runs at once (default 3)
@@ -39,7 +52,7 @@ const USAGE = `Usage: node evals/bootstrap/run.mjs [options]   (or: npm run eval
   --dry-run           prepare one copy of each sample, print it and the first prompt, and stop
 `;
 
-/** @param {string[]} argv @returns {Options} */
+/** @param {string[]} argv @returns {Options | "help"} */
 function options(argv) {
   const { values } = parseArgs({
     args: argv,
@@ -56,10 +69,7 @@ function options(argv) {
       help: { type: "boolean", default: false },
     },
   });
-  if (values.help) {
-    process.stdout.write(USAGE);
-    process.exit(0);
-  }
+  if (values.help) return "help";
   /** @param {string} name @param {string} raw */
   const count = (name, raw) => {
     const n = Number(raw);
@@ -86,7 +96,8 @@ function options(argv) {
 const log = (line) => process.stderr.write(line + "\n");
 
 /**
- * One `claude -p` turn in the sample copy. Its raw stream-json goes to `transcript`.
+ * One `claude -p` turn in the sample copy, as the run's own HOME and TMPDIR.
+ * Its raw stream-json goes to `transcript`.
  * @param {{ repo: string, home: string, tmp: string, reply: string, sessionId: string | null, model: string, transcript: string }} args
  * @returns {Promise<{ turn: Turn, sessionId: string | null, exit: string }>}
  */
@@ -122,21 +133,25 @@ function slim(/** @type {unknown} */ v) {
 }
 
 /**
- * One run of one sample: prepare a copy, talk to the agent until it commits or
- * MAX_TURNS, check the result.
- * @param {{ sample: Sample, run: number, opts: Options, resultsDir: string }} job
+ * One run of one sample with the real agent: prepare a run root, snapshot what
+ * lies outside the sample, talk to the agent until it commits or MAX_TURNS,
+ * snapshot again, check the result. A failed turn makes it an error run.
+ * @param {Job} job
  * @returns {Promise<RunResult & { record?: unknown, kept?: string }>}
  */
-async function runOne({ sample, run, opts, resultsDir }) {
+async function runOne({ sample, run, opts, resultsDir, workDir }) {
   const label = `${sample.name} #${run}`;
   const dir = path.join(resultsDir, `${sample.name}-${run}`);
   fs.mkdirSync(dir, { recursive: true });
-  /** @type {string | null} */
-  let root = null;
+  const { root, repo, base, home, tmp } = prepare({ sample, skillDir: opts.skill, tmp: workDir });
   try {
-    const prepared = prepare({ sample, skillDir: opts.skill });
-    root = prepared.root;
-    const { repo, base, home, tmp } = prepared;
+    // The eval's own folders change during every run; when they sit in the
+    // shared temp folder (Linux), its sweep leaves them out.
+    const sharedTmp = fs.realpathSync(SHARED_TMP);
+    const own = [workDir, resultsDir].flatMap((p) => topEntry(sharedTmp, fs.realpathSync(p)) ?? []);
+    const snapshot = () => ({ root: snapshotTree(root, [repo]), tmp: snapshotTop(sharedTmp, own) });
+    const before = snapshot();
+
     /** @type {Turn[]} */
     const turns = [];
     /** @type {string | null} */
@@ -151,14 +166,20 @@ async function runOne({ sample, run, opts, resultsDir }) {
       const r = await runTurn({ repo, home, tmp, reply, sessionId, model: opts.model, transcript: path.join(dir, `turn-${n}.jsonl`) });
       turns.push(r.turn);
       sessionId = r.sessionId ?? sessionId;
-      error = r.turn.isError ? `turn ${n} failed (${r.exit}): ${r.turn.text.slice(0, 300) || "no result event"}`
-        : sessionId === null ? `turn ${n} gave no session to resume (${r.exit})`
-        : null;
+      error = turnError({ turn: r.turn, sessionId, n, exit: r.exit });
       if (error) break;
       reply = nextReply({ turns, committed: commitsSince(repo, base) > 0, interviewReply: sample.interviewReply });
     }
+
+    const after = snapshot();
     /** @type {RunRecord} */
-    const record = { sample, repo, base, turns };
+    const record = {
+      sample,
+      repo,
+      base,
+      turns,
+      outside: { home, sharedTmp, changed: [...changes(before.root, after.root), ...changes(before.tmp, after.tmp)] },
+    };
     const costUsd = turns.reduce((s, t) => s + t.costUsd, 0);
     const kept = opts.keep ? { kept: repo } : {};
     if (error) {
@@ -169,12 +190,8 @@ async function runOne({ sample, run, opts, resultsDir }) {
     const failed = Object.entries(checks).filter(([, c]) => "pass" in c && !c.pass).map(([id]) => id);
     log(`${label}: done in ${turns.length} turns, $${costUsd.toFixed(2)}${failed.length ? `, failed ${failed.join(", ")}` : ""}`);
     return { sample: sample.name, run, costUsd, status: "checked", checks, record: slim(record), ...kept };
-  } catch (e) {
-    const error = `the run crashed: ${e instanceof Error ? e.message : String(e)}`;
-    log(`${label}: ${error}`);
-    return { sample: sample.name, run, costUsd: 0, status: "error", error };
   } finally {
-    if (root && !opts.keep) fs.rmSync(root, { recursive: true, force: true });
+    if (!opts.keep) fs.rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -198,51 +215,98 @@ async function pool(items, limit, fn) {
   return out;
 }
 
-async function main() {
-  const opts = options(process.argv.slice(2));
-  const samples = loadSamples(opts.samples);
+/** @type {Deps} */
+const REAL = {
+  runOne,
+  claudeVersion: () => {
+    const probe = spawnSync("claude", ["--version"], { encoding: "utf8" });
+    return probe.status === 0 ? probe.stdout.trim() : null;
+  },
+  now: () => Date.now(),
+  tmp: os.tmpdir(),
+  out: (s) => process.stdout.write(s),
+  err: (s) => process.stderr.write(s),
+};
+
+/**
+ * The eval from its arguments to its exit code: 0 when every check met the
+ * minimum, 1 when one did not or no run completed, 2 on a usage error.
+ * @param {string[]} argv @param {Deps} [deps]
+ * @returns {Promise<number>}
+ */
+export async function main(argv, deps = REAL) {
+  /** @type {Options} */
+  let opts;
+  /** @type {Sample[]} */
+  let samples;
+  try {
+    const parsed = options(argv);
+    if (parsed === "help") {
+      deps.out(USAGE);
+      return 0;
+    }
+    opts = parsed;
+    samples = loadSamples(opts.samples);
+  } catch (e) {
+    deps.err(`${e instanceof Error ? e.message : String(e)}\n\n${USAGE}`);
+    return 2;
+  }
 
   if (opts.dryRun) {
     for (const sample of samples) {
-      const { repo } = prepare({ sample, skillDir: opts.skill });
+      const { repo } = prepare({ sample, skillDir: opts.skill, tmp: deps.tmp });
       const argv = claudeArgs({ reply: FIRST_PROMPT, sessionId: null, model: opts.model });
-      console.log(`${sample.name}: ${repo}\n  cd ${repo} && claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}`);
+      deps.out(`${sample.name}: ${repo}\n  cd ${repo} && claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}\n`);
     }
-    console.log("\nThe copies are kept. Nothing was sent to an agent.");
+    deps.out("\nThe copies are kept. Nothing was sent to an agent.\n");
     return 0;
   }
 
-  const probe = spawnSync("claude", ["--version"], { encoding: "utf8" });
-  if (probe.status !== 0) throw new Error("the claude CLI is not on PATH");
+  const claude = deps.claudeVersion();
+  if (claude === null) {
+    deps.err("The claude CLI is not on PATH, or `claude --version` failed.\n");
+    return 2;
+  }
 
-  const resultsDir = fs.mkdtempSync(path.join(os.tmpdir(), "metastack-bootstrap-results-"));
-  const jobs = samples.flatMap((sample) => Array.from({ length: opts.runs }, (_, i) => ({ sample, run: i + 1, opts, resultsDir })));
-  log(`${jobs.length} runs (${samples.map((s) => s.name).join(", ")} x ${opts.runs}) on ${opts.model}, ${opts.concurrency} at once. Transcripts: ${resultsDir}`);
+  const resultsDir = fs.mkdtempSync(path.join(deps.tmp, "metastack-bootstrap-results-"));
+  // One folder holds every run root, so a run's sweep of the shared temp folder
+  // sees one entry for them all. Its name, like each run root's, names no eval.
+  const workDir = fs.realpathSync(fs.mkdtempSync(path.join(deps.tmp, "work-")));
+  const jobs = samples.flatMap((sample) => Array.from({ length: opts.runs }, (_, i) => ({ sample, run: i + 1, opts, resultsDir, workDir })));
+  deps.err(`${jobs.length} runs (${samples.map((s) => s.name).join(", ")} x ${opts.runs}) on ${opts.model}, ${opts.concurrency} at once. Transcripts: ${resultsDir}\n`);
 
-  const started = Date.now();
-  const results = await pool(jobs, opts.concurrency, runOne);
-  const wallMs = Date.now() - started;
+  const started = deps.now();
+  const results = await pool(jobs, opts.concurrency, (job) =>
+    deps.runOne(job).catch(
+      /** @returns {RunResult} */
+      (e) => {
+        const error = `the run crashed: ${e instanceof Error ? e.message : String(e)}`;
+        deps.err(`${job.sample.name} #${job.run}: ${error}\n`);
+        return { sample: job.sample.name, run: job.run, costUsd: 0, status: "error", error };
+      },
+    ),
+  );
+  const wallMs = deps.now() - started;
+  if (!opts.keep) fs.rmSync(workDir, { recursive: true, force: true });
 
   const summary = summarize(results);
   const resultsFile = path.join(resultsDir, "results.json");
-  fs.writeFileSync(
-    resultsFile,
-    JSON.stringify({ options: opts, claude: probe.stdout.trim(), wallMs, summary, runs: results }, null, 2) + "\n",
-  );
+  fs.writeFileSync(resultsFile, JSON.stringify({ options: opts, claude, wallMs, summary, runs: results }, null, 2) + "\n");
 
-  process.stdout.write(formatReport({ results, min: opts.min, wallMs }));
-  const kept = results.flatMap((r) => (r.kept ? [`  ${r.sample} #${r.run}: ${r.kept}`] : []));
-  if (kept.length) console.log(["\nSample copies kept:", ...kept].join("\n"));
-  console.log(`\nResults: ${resultsFile}`);
+  deps.out(formatReport({ results, min: opts.min, wallMs }));
+  const kept = results.flatMap((r) => ("kept" in r && typeof r.kept === "string" ? [`  ${r.sample} #${r.run}: ${r.kept}`] : []));
+  if (kept.length) deps.out(["\nSample copies kept:", ...kept].join("\n") + "\n");
+  deps.out(`\nResults: ${resultsFile}\n`);
   const completed = results.some((r) => r.status === "checked");
   return !completed || belowMinimum(summary, opts.min).length ? 1 : 0;
 }
 
-main().then(
-  (code) => process.exit(code),
-  (e) => {
-    log(e instanceof Error ? e.message : String(e));
-    log(USAGE);
-    process.exit(2);
-  },
-);
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (e) => {
+      log(e instanceof Error ? (e.stack ?? e.message) : String(e));
+      process.exit(2);
+    },
+  );
+}

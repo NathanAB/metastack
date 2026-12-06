@@ -9,7 +9,7 @@
  *   text: string,           // the final assistant text
  *   installerRan: boolean,
  *   costUsd: number,
- *   isError: boolean,
+ *   error: string | null,  // why the turn failed: "no result event" (a crash or a timeout), or the is_error result
  * }} Turn
  */
 
@@ -77,17 +77,32 @@ export function parseStream(jsonl, reply) {
     }
   }
 
+  const text = typeof result?.result === "string" ? result.result : lastText;
   return {
     sessionId,
     turn: {
       reply,
       toolCalls,
-      text: typeof result?.result === "string" ? result.result : lastText,
+      text,
       installerRan: toolCalls.some(isInstallerCall),
       costUsd: typeof result?.total_cost_usd === "number" ? result.total_cost_usd : 0,
-      isError: result === null || result.is_error === true,
+      error: result === null ? "no result event" : result.is_error === true ? text.slice(0, 300) || "an is_error result" : null,
     },
   };
+}
+
+/**
+ * Why a turn makes its run an error rather than a verdict on the skill, or null.
+ * A turn with no result event (a crash or a timeout), an `is_error` result, or
+ * no session to resume ends the run.
+ * @param {{ turn: Turn, sessionId: string | null, n: number, exit: string }} args
+ *   sessionId: the session so far; n: the turn's 1-based number; exit: how its process ended
+ * @returns {string | null}
+ */
+export function turnError({ turn, sessionId, n, exit }) {
+  if (turn.error !== null) return `turn ${n} failed (${exit}): ${turn.error}`;
+  if (sessionId === null) return `turn ${n} gave no session to resume (${exit})`;
+  return null;
 }
 
 /**
