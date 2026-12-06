@@ -140,7 +140,7 @@ test("an Update leaves the root map and coding standards byte-identical and offe
   assert.equal(sb.git("status", "--porcelain", "--", ROOT_MAP, STANDARDS), "");
 });
 
-test("everything metastack ships for a repository uses capability language, not a Harness's tool names", () => {
+test("everything Metastack ships for a repository uses capability language, not a Harness's tool names", () => {
   const banned =
     /\b(?:Claude|Codex|Cursor|Copilot|Windsurf|Gemini CLI|Bash tool|Read tool|Edit tool|Write tool|Grep|Glob|TodoWrite|AskUserQuestion|WebFetch|WebSearch|subagent_type)\b|CLAUDE\.md|\.claude\/|\.cursor\//;
   const root = path.join(PACKAGE, "modules");

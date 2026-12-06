@@ -8,7 +8,7 @@
 
 - The token source and the component folder the repository already has. Name both in the root map.
 - The fitted check: lint rules the quality gate's linter runs. A Repo-owned File; the starter is `modules/design-system/repo-owned/eslint.design-system.js`, and the `package.json` lines are in `modules/design-system/package-fragment.json`.
-- A section of the workflow guide (`workflow.md`), a metastack Managed File the Installer writes. It says the Closed Design System wins over any design skill's own taste, and names the UI skills from the Catalog, which the offer installs alongside it whenever a package has a UI.
+- A section of the workflow guide (`workflow.md`), a Metastack Managed File the Installer writes. It says the Closed Design System wins over any design skill's own taste, and names the UI skills from the Catalog, which the offer installs alongside it whenever a package has a UI.
 - The optional visual-restraint rules (each fact shown once, no decorative chrome), added to that section only when the maintainer turns on the `visual-restraint` choice. They are judgment calls, so no check enforces them; offer them in the interview with the choice's default, off.
 
 The check runs inside the quality gate's command, so the Guardrail's command is that same command, `bun run check` on the Tested Environment: pass it in the answers' `commands` as `{ "design-system": "bun run check" }`. With the quality gate declined, the command is the linter alone with warnings as errors (`bunx eslint . --max-warnings=0`), and CI runs it by name.

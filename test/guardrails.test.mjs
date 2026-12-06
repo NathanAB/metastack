@@ -490,7 +490,7 @@ test("a re-run while a killed Proof's commit is still running stops and keeps th
   assert.equal(fs.existsSync(markerOf(sb)), true);
 
   await runEnded(sb);
-  assert.equal(sb.git("log", "-1", "--format=%s"), "metastack Guardrail Proof: planted format\n");
+  assert.equal(sb.git("log", "-1", "--format=%s"), "Metastack Guardrail Proof: planted format\n");
 
   const late = replay(sb);
   assert.equal(late.status, 0, late.output);

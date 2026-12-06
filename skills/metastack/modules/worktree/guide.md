@@ -1,6 +1,6 @@
 # Worktree lifecycle
 
-**Principle.** Agents make each change in a worktree of their own, from the up-to-date default branch, and none is left stranded. The create and teardown scripts are metastack Managed Files and read the default branch and the install command from the Manifest's `traits.repository`. Record `installCommand` even when it is `null`.
+**Principle.** Agents make each change in a worktree of their own, from the up-to-date default branch, and none is left stranded. The create and teardown scripts are Metastack Managed Files and read the default branch and the install command from the Manifest's `traits.repository`. Record `installCommand` even when it is `null`.
 
 ## Set-up
 

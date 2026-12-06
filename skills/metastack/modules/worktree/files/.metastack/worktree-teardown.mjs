@@ -68,7 +68,7 @@ function readDefaultBranch(main) {
   }
   const branch = manifest?.traits?.repository?.defaultBranch;
   if (typeof branch !== "string") {
-    throw new Exit(1, `${MANIFEST} lacks traits.repository.defaultBranch; re-run the metastack skill to record it.`);
+    throw new Exit(1, `${MANIFEST} lacks traits.repository.defaultBranch; re-run the Metastack skill to record it.`);
   }
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || git(["check-ref-format", "--branch", branch], main).status !== 0) {
     throw new Exit(1, `${MANIFEST} records ${JSON.stringify(branch)} as the default branch, which isn't a branch name.`);

@@ -38,7 +38,7 @@ Run the command once before proving it. When it fails on code already in the rep
 | Check | Recommended | Stock form |
 | --- | --- | --- |
 | lint | Baseline: `bunx eslint . --suppress-all` records each existing violation in `eslint-suppressions.json`. Old ones pass; a new one fails, even in the same file. | [ESLint bulk suppressions](https://eslint.org/docs/latest/use/suppressions) |
-| format | Format the whole repository once, in this bootstrap. When the maintainer declines, list the unformatted files in `.prettierignore` under a `# metastack baseline` comment. | [Prettier's ignore file](https://prettier.io/docs/ignore) |
+| format | Format the whole repository once, in this bootstrap. When the maintainer declines, list the unformatted files in `.prettierignore` under a `# Metastack baseline` comment. | [Prettier's ignore file](https://prettier.io/docs/ignore) |
 | dead code | Baseline: list each existing finding in `knip.json`, with `ignoreFiles`, `ignoreIssues` or `ignoreDependencies`. | [knip configuration](https://knip.dev/reference/configuration) |
 | types, tests | Fix them in this bootstrap when they are few. Otherwise leave that check out of the command until they are fixed, and the Proof lists it as `unavailable` with the count. `tsc` and `bun test` have no baseline. | |
 
