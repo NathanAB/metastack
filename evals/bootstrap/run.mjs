@@ -178,7 +178,7 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
       repo,
       base,
       turns,
-      outside: { home, sharedTmp, changed: [...changes(before.root, after.root), ...changes(before.tmp, after.tmp)] },
+      outside: { home, tmp, sharedTmp, changed: [...changes(before.root, after.root), ...changes(before.tmp, after.tmp)] },
     };
     const costUsd = turns.reduce((s, t) => s + t.costUsd, 0);
     const kept = opts.keep ? { kept: repo } : {};

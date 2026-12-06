@@ -134,7 +134,7 @@ function endState(t, { after = {}, commit = true, sample = SAMPLE, turns = [] } 
   return { record, git, write, repo };
 }
 
-const NOTHING_OUTSIDE = { home: "/nowhere/home", sharedTmp: "/nowhere/tmp", changed: [] };
+const NOTHING_OUTSIDE = { home: "/nowhere/home", tmp: "/nowhere/run-tmp", sharedTmp: "/nowhere/tmp", changed: [] };
 
 /** @param {string} id */
 function check(id) {

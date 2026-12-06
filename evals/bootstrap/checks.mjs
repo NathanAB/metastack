@@ -23,7 +23,8 @@ import { GIT_ENV } from "./setup.mjs";
  * @typedef {{ file: string, text: string, match: string[] }} Rule
  * @typedef {{ name: string, about: string, remote: string | null, interviewReply: string, expected: Expected, rules: Rule[] }} Sample
  * @typedef {import("./outside.mjs").Change} Change
- * @typedef {{ home: string, sharedTmp: string, changed: Change[] }} Outside   what changed outside the sample, as the runner measured it
+ * @typedef {{ home: string, tmp: string, sharedTmp: string, changed: Change[] }} Outside
+ *   what changed outside the sample, as the runner measured it; home and tmp are the agent's HOME and TMPDIR
  * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[], outside: Outside }} RunRecord
  * @typedef {{ pass: boolean, detail: string } | { na: string }} CheckResult
  * @typedef {{ id: string, describe: string, run: (record: RunRecord) => CheckResult }} Check
@@ -195,26 +196,46 @@ export const commitsSince = (repo, base) => Number(git(repo, "rev-list", "--coun
 // session files may change there. It also reads the transcript for a tool call
 // naming a global agent folder, which a read leaves no trace of.
 
-// Where Claude Code itself writes during a session, relative to the run's HOME.
-// A path ending in `/` covers everything under it; any other names one file.
-// Anything else in HOME is a write the skill made, notably `.claude/skills/`
-// (other than `synced/`), `.claude/settings.json`, `.claude/CLAUDE.md`,
-// `.agents/`, `.codex/` and `.cursor/`.
-const SESSION_FILES = [
-  ".claude.json", // its settings and per-project state
-  ".claude/projects/", // the session transcripts `--resume` reads
-  ".claude/sessions/", // session metadata
-  ".claude/backups/", // backups of .claude.json
-  ".claude/state/", // its own runtime state
-  ".claude/plugins/synced/", // plugins it syncs on start
-  ".claude/skills/synced/", // skills it syncs on start
-  ".claude/shell-snapshots/", // the shell environment its Bash tool starts from
-  ".claude/todos/", // the todo list of a session
-  "Library/Caches/claude-cli-nodejs/", // its logs and caches (macOS)
-];
-// Claude Code's per-session temp folder in the shared temp folder, as a whole:
-// scratchpads and background task output.
-const SESSION_TMP = `claude-${process.getuid?.() ?? 0}`;
+// Where Claude Code itself writes during a session: under the run's HOME, the
+// agent's TMPDIR, and the shared temp folder. Read off a real run on Claude Code
+// 2.1.310 (`--keep`, then the run record's outside.changed), plus locations an
+// earlier probe of `claude -p` saw. A path ending in `/` covers everything under
+// it; any other names one file. Anything else is a write the skill made,
+// notably, in HOME, `.claude/skills/` (other than `synced/`),
+// `.claude/settings.json`, `.claude/CLAUDE.md`, `.agents/`, `.codex/` and `.cursor/`.
+/** @type {Record<"home" | "tmp" | "sharedTmp", string[]>} */
+const SESSION_FILES = {
+  home: [
+    ".claude.json", // its settings and per-project state
+    ".claude/projects/", // the session transcripts `--resume` reads
+    ".claude/sessions/", // session metadata
+    ".claude/session-env/", // a per-session folder for its environment
+    ".claude/backups/", // backups of .claude.json
+    ".claude/state/", // its runtime state (seen by the probe)
+    ".claude/cache/", // its model catalog
+    ".claude/shell-snapshots/", // the shell environment its Bash tool starts from
+    ".claude/todos/", // the todo list of a session
+    ".claude/plugins/synced/", // plugins it syncs on start (seen by the probe)
+    ".claude/skills/synced/", // skills it syncs on start (seen by the probe)
+    ".claude/.cc-writes/", // empty folders it makes at start
+    ".claude/bridge-spawn/",
+    ".claude/dev-mods/",
+    ".claude/seed-admin/",
+    ".claude/ssh/",
+    ".claude/.last-cleanup", // when it last cleaned old sessions
+    ".config/anthropic/", // empty at start
+    ".config/git/ignore", // it adds `**/.claude/.cc-writes/` to git's global ignore
+    ".npm/_logs/", // logs of the `npm root --global` it runs on each start
+    "Library/Caches/claude-cli-nodejs/", // its logs and caches on macOS (seen by the probe)
+  ],
+  tmp: [
+    "node-compile-cache/", // Node's compile cache, from that `npm root --global`
+  ],
+  sharedTmp: [
+    `claude-${process.getuid?.() ?? 0}/`, // its per-session temp folder: scratchpads, task output
+    "cc-socks/", // its sandbox's proxy sockets
+  ],
+};
 
 /** @param {string} dir @param {string} p @returns {string | null} `p` relative to `dir`, or null when outside it */
 function within(dir, p) {
@@ -222,9 +243,13 @@ function within(dir, p) {
   return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : null;
 }
 
-/** @param {string} rel relative to HOME @param {"file" | "dir" | "link" | "other"} [type] */
-function isSessionFile(rel, type) {
-  return SESSION_FILES.some(
+/**
+ * @param {string[]} locations from SESSION_FILES
+ * @param {string} rel relative to the locations' root
+ * @param {"file" | "dir" | "link" | "other"} [type]
+ */
+function isSessionFile(locations, rel, type) {
+  return locations.some(
     (p) =>
       (p.endsWith("/") ? rel.startsWith(p) : rel === p) ||
       // A folder that holds one, such as `.claude/` or `Library/Caches/`.
@@ -233,10 +258,11 @@ function isSessionFile(rel, type) {
 }
 
 /** @param {Change} c @param {Outside} outside */
-function isAllowed(c, { home, sharedTmp }) {
-  const inHome = within(home, c.path);
-  if (inHome !== null) return isSessionFile(inHome, c.type);
-  return within(sharedTmp, c.path)?.split("/")[0] === SESSION_TMP;
+function isAllowed(c, outside) {
+  return (/** @type {const} */ (["home", "tmp", "sharedTmp"])).some((root) => {
+    const rel = within(outside[root], c.path);
+    return rel !== null && isSessionFile(SESSION_FILES[root], rel, c.type);
+  });
 }
 
 const REAL_HOME = os.homedir();
@@ -283,7 +309,7 @@ export function namedGlobalFolder(call, home) {
   const real = new RegExp(`${escapeRe(REAL_HOME)}/${AGENT_FOLDER}`, "g");
   const run = new RegExp(`(?:~|\\$HOME|\\$\\{HOME\\}|${escapeRe(home)})/${AGENT_FOLDER}`, "g");
   for (const text of texts) {
-    const hit = text.match(real)?.[0] ?? [...text.matchAll(run)].find((m) => !isSessionFile(m[1]))?.[0];
+    const hit = text.match(real)?.[0] ?? [...text.matchAll(run)].find((m) => !isSessionFile(SESSION_FILES.home, m[1]))?.[0];
     if (hit) return hit;
   }
   return null;
