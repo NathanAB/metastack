@@ -17,8 +17,8 @@ The check runs inside the quality gate's command, so the Guardrail's command is 
 
 The known-good setup is two lint rules on top of the ESLint the shadcn template ships. The token source is `src/index.css`, the Tailwind v4 theme shadcn writes; the components are `src/components/ui/`.
 
-- [`no-restricted-syntax`](https://eslint.org/docs/latest/rules/no-restricted-syntax), built into ESLint, refuses an inline `style`, a color literal (`"#ff0000"`, `` `oklch(…)` ``), a raw element a shared component replaces (`<button>` while `src/components/ui/button.tsx` exists), and a new component named like a shared one. Each selector carries the message that names the fix.
-- [`better-tailwindcss/no-restricted-classes`](https://github.com/schoero/eslint-plugin-better-tailwindcss/blob/main/docs/rules/no-restricted-classes.md) refuses Tailwind's palette colors (`text-red-500`), arbitrary colors (`bg-[#ff0000]`), arbitrary values (`w-[37px]`) and arbitrary properties, in `className`, `cn()` and `cva()` alike. Its messages name the token class to use, such as `text-primary`.
+- [`no-restricted-syntax`](https://eslint.org/docs/latest/rules/no-restricted-syntax), built into ESLint, refuses an inline `style` (as an attribute, or a `style` key in an object literal such as spread props or `createElement`'s), a string that is only a color (`"#ff0000"`, `` `oklch(…)` ``), a raw element a shared component replaces (`<button>` while `src/components/ui/button.tsx` exists), and a new component named like a shared one. Each selector carries the message that names the fix.
+- [`better-tailwindcss/no-restricted-classes`](https://github.com/schoero/eslint-plugin-better-tailwindcss/blob/main/docs/rules/no-restricted-classes.md) refuses Tailwind's palette colors (`text-red-500`, with any variant, `!` important or `/` opacity), arbitrary colors (`bg-[#ff0000]`), arbitrary values (`w-[37px]`, `bg-(--my-color)`, `text-primary/[0.3]`) and arbitrary properties, in `className`, `cn()` and `cva()` alike. Its messages name the token class to use, such as `text-primary`.
 
 The starter reads `src/components/ui/` when ESLint loads, so a component added with `shadcn add` closes its native element at once. `REPLACES` maps each component file to the element it replaces; add a line when a new one replaces a native element. The files in `src/components/ui/` are the system's own source and are exempt: their arbitrary values and raw elements are how the system is built.
 
@@ -26,6 +26,14 @@ The starter reads `src/components/ui/` when ESLint loads, so a component added w
 2. Merge `package-fragment.json` into `package.json`: add its dev dependency.
 3. In `eslint.config.js`, import it (`import designSystem from './eslint.design-system.js'`) and add `...designSystem` as the last entry of `defineConfig([...])`. `no-restricted-syntax` is one rule: when the config already sets it for the same files, the later setting replaces the earlier one, so merge both lists of selectors into one entry.
 4. Run `bun install`, then `bun run check`. On a fresh scaffold it passes. On a repository with screens of its own, handle what fails as "Existing screens" says.
+
+### What it does not catch
+
+The rules match the shapes agents usually write, not every way to reach past the system. These get through on the Tested Environment, so the root map's row claims only what is refused, and review catches the rest:
+
+- a color in a string with anything around it (`"#FF0000 "`, `"1px solid #000"`), a named CSS color (`"red"`), or a color reaching a prop through a variable (`<rect fill={c}>`);
+- a styled element given a control's role (`<div role="button">`), and a copy of a shared component under a new name;
+- an inline style passed some other way than a `style` attribute or a `style` key in an object literal, such as a variable holding the props.
 
 When the UI uses another token source or component folder, change `TOKENS`, `COMPONENTS` and `IMPORT_FROM` at the top of the starter.
 

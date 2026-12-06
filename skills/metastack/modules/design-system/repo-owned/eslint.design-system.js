@@ -34,11 +34,11 @@ const components = fs
 const pascal = (name) =>
   name.replace(/(^|-)([a-z])/g, (_, __, c) => c.toUpperCase())
 
+const INLINE_STYLE = `Inline style: style it with className and the theme's tokens from ${TOKENS} (bg-card, p-4, rounded-lg), or add a variant to a component in ${COMPONENTS}/.`
+
 const restricted = [
-  {
-    selector: "JSXAttribute[name.name='style']",
-    message: `Inline style: style it with className and the theme's tokens from ${TOKENS} (bg-card, p-4, rounded-lg), or add a variant to a component in ${COMPONENTS}/.`,
-  },
+  { selector: "JSXAttribute[name.name='style']", message: INLINE_STYLE },
+  { selector: "Property[key.name='style']", message: INLINE_STYLE },
   {
     selector:
       "Literal[value=/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/]",
@@ -86,20 +86,25 @@ export default [
         {
           restrict: [
             {
-              pattern: `^(.*:)?(${COLOR_UTILITIES})-(?:${PALETTE})(?:-[0-9]+)?(?:/[0-9.]+)?!?$`,
+              pattern: `^(.*:)?!?(${COLOR_UTILITIES})-(?:${PALETTE})(?:-[0-9]+)?(?:/\\S+)?!?$`,
               message: `Hardcoded color: use a theme token from ${TOKENS} instead, such as $2-primary or $2-destructive.`,
             },
             {
-              pattern: `^(.*:)?(${COLOR_UTILITIES})-\\[(?:color:)?(?:#|(?:${COLOR_FUNCTIONS})\\()`,
+              pattern: `^(.*:)?!?(${COLOR_UTILITIES})-\\[(?:color:)?(?:#|(?:${COLOR_FUNCTIONS})\\()`,
               message: `Hardcoded color: use a theme token from ${TOKENS} instead, such as $2-primary or $2-destructive.`,
             },
             {
               pattern:
-                "^(.*:)?(!?-?[a-z][a-z0-9-]*)-\\[[^\\]]+\\](?:/[0-9.]+)?!?$",
+                "^(.*:)?!?(-?[a-z][a-z0-9-]*)-(?:\\[[^\\]]+\\]|\\(--[^)]+\\))(?:/\\S+)?!?$",
               message: `Arbitrary value: use a step of the theme's scale for $2, or add a token to ${TOKENS} if none fits.`,
             },
             {
-              pattern: "^(.*:)?\\[[a-z-]+:[^\\]]+\\]!?$",
+              pattern:
+                "^(.*:)?!?(-?[a-z][a-z0-9-]*)/(?:\\[[^\\]]+\\]|\\(--[^)]+\\))!?$",
+              message: `Arbitrary value: use a step of the theme's scale for $2, or add a token to ${TOKENS} if none fits.`,
+            },
+            {
+              pattern: "^(.*:)?!?\\[[a-z-]+:[^\\]]+\\]!?$",
               message: `Arbitrary property: use a utility on the theme's tokens, or add a token to ${TOKENS} if none fits.`,
             },
           ],

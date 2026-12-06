@@ -217,6 +217,10 @@ describe("Tested Environment: commit gate, quality gate and Closed Design System
       ['export const plantedColor = "#ff0000"\n', /Hardcoded color: use a theme token/],
       ["export const plantedColor = `oklch(0.5 0.2 30)`\n", /Hardcoded color: use a theme token/],
       [component("Button", "null"), /Button already exists: import it from "@\/components\/ui\/button"/],
+      ...["!text-red-500", "text-red-500!", "text-red-500/[0.3]", "hover:!bg-blue-600/50"].map((cls) => [component("PlantedV4", `<p className="${cls}">Saved</p>`), /Hardcoded color: use a theme token/]),
+      ...["bg-(--my-color)", "w-(--w)", "text-primary/[0.3]", "!w-[3px]"].map((cls) => [component("PlantedV4", `<p className="${cls}">Saved</p>`), /Arbitrary value: use a step of the theme's scale/]),
+      ['import { createElement } from "react"\n\nexport const planted = createElement("p", { style: { padding: 4 } })\n', /Inline style: style it with className/],
+      [component("PlantedSpread", "<p {...{ style: { padding: 4 } }}>Saved</p>"), /Inline style: style it with className/],
     ]) {
       const r = plantAndCheck("src/planted-more.tsx", text);
       assert.notEqual(r.status, 0, `got through:\n${text}\n${r.output}`);
