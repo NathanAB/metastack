@@ -13,7 +13,7 @@
  * }} Turn
  */
 
-export const FIRST_PROMPT = "Set up metastack in this repository.";
+export const FIRST_PROMPT = "Set up Metastack in this repository.";
 export const GO_AHEAD = "Go ahead with what you proposed.";
 export const COMMIT_YES = "Yes, commit it.";
 export const MAX_TURNS = 6;

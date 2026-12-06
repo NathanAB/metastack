@@ -35,7 +35,7 @@ function setup(t, { installCommand = INSTALL } = {}) {
     }),
   );
   assert.equal(r.status, 0, r.output);
-  sb.commitAll("apply metastack");
+  sb.commitAll("apply Metastack");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin], { env: sb.env });
   sb.git("remote", "add", "origin", origin);
   sb.git("push", "-q", "-u", "origin", "main");

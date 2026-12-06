@@ -16,4 +16,4 @@ Whether agents follow the guide is measured, not assumed: a fixed set of tasks o
 ## What others do
 
 - Claude Code keeps the description of a skill marked user-only out of the agent's context: [Claude Code skills docs](https://code.claude.com/docs/en/skills).
-- No standard measure exists for whether agents follow a repository's guide. A pass rate over fixed tasks is how model behavior is usually measured, and `metastack` borrows it.
+- No standard measure exists for whether agents follow a repository's guide. A pass rate over fixed tasks is how model behavior is usually measured, and Metastack borrows it.

@@ -1,13 +1,13 @@
-# `metastack` writes nothing that only one Harness reads
+# Metastack writes nothing that only one Harness reads
 
-`metastack` creates no **Harness**-specific file of its own: no lifecycle hooks, no adapters, and no links into a **Harness**'s private folders. Its **Guardrails** run in places every **Harness** and every human passes through: git hooks, one quality-gate command, and package-manager and CI settings. Its docs describe actions in plain capability language ("show the human the file") and never use one **Harness**'s tool names.
+Metastack creates no **Harness**-specific file of its own: no lifecycle hooks, no adapters, and no links into a **Harness**'s private folders. Its **Guardrails** run in places every **Harness** and every human passes through: git hooks, one quality-gate command, and package-manager and CI settings. Its docs describe actions in plain capability language ("show the human the file") and never use one **Harness**'s tool names.
 
 Two jobs that are **Harness**-specific belong to others. Putting each skill where each **Harness** looks for it is the skills CLI's job. Any **Harness**-specific setup an **Upstream Skill** wants is done by that pack's own setup.
 
 ## Considered Options
 
 - **Generate lifecycle-hook adapters per Harness:** Rejected. Per-edit and per-tool hooks differ by **Harness** and proved noisy across worktrees. A git hook stops a bad commit whoever made it.
-- **Have `metastack` create its own links into `.claude/skills` (the earlier design):** Dropped. It broke this rule, and the skills CLI already places skills per **Harness**.
+- **Have Metastack create its own links into `.claude/skills` (the earlier design):** Dropped. It broke this rule, and the skills CLI already places skills per **Harness**.
 
 ## What others do
 

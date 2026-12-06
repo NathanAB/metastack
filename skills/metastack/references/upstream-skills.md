@@ -1,6 +1,6 @@
 # Upstream Skills: install, set up, Update
 
-Run this after the Installer exits 0. `catalog.json` in this skill's folder is the Catalog: each source metastack composes, the revision a metastack release reviewed, the skills chosen from it, the traits that call for it, and why the rest are left out. `scripts/skills.mjs` turns the Catalog and the Manifest into skills CLI commands; you never run `npx skills add` or `npx skills remove` for a Catalog skill yourself.
+Run this after the Installer exits 0. `catalog.json` in this skill's folder is the Catalog: each source Metastack composes, the revision a Metastack release reviewed, the skills chosen from it, the traits that call for it, and why the rest are left out. `scripts/skills.mjs` turns the Catalog and the Manifest into skills CLI commands; you never run `npx skills add` or `npx skills remove` for a Catalog skill yourself.
 
 ## 1. Apply
 
@@ -14,15 +14,15 @@ From the repository root:
   EOF
   ```
 
-- **Update:** run it with no `--answers`. The Manifest holds the traits, the maintainer's changes to the recommended skills, and which skills metastack installed; the new Catalog turns those into this revision's selection.
+- **Update:** run it with no `--answers`. The Manifest holds the traits, the maintainer's changes to the recommended skills, and which skills Metastack installed; the new Catalog turns those into this revision's selection.
 
-It installs each chosen skill into this repository at its pinned revision, moves a skill whose pin a newer release changed, removes one the Catalog dropped, installs one the Catalog newly chose for a pack in use, and leaves every skill the maintainer installed on their own as it is. It checks each installed skill against the content hash the Catalog recorded, and records the choice and the skills metastack installed in the Manifest. When anything fails, it puts the skill folders and `skills-lock.json` back as they were.
+It installs each chosen skill into this repository at its pinned revision, moves a skill whose pin a newer release changed, removes one the Catalog dropped, installs one the Catalog newly chose for a pack in use, and leaves every skill the maintainer installed on their own as it is. It checks each installed skill against the content hash the Catalog recorded, and records the choice and the skills Metastack installed in the Manifest. When anything fails, it puts the skill folders and `skills-lock.json` back as they were.
 
 Act on its exit code:
 
 - **0, done.** Relay its summary: one line per skill, saying installed, moved, removed, unchanged, or left as the maintainer's.
 - **1, error.** Relay the message. When it names a problem in the answers (an unknown pack or skill), fix the answers and run it again. When it lists lines for `.gitignore`, add them and run it again. Otherwise relay the message and stop.
-- **3, edited skills.** Nothing was changed. Show the maintainer each skill it lists and ask, for each, whether to take metastack's version (their edits are lost) or keep theirs (it becomes their skill, and later Updates leave it alone). Run it again with `--take <skill>` or `--keep <skill>` for each.
+- **3, edited skills.** Nothing was changed. Show the maintainer each skill it lists and ask, for each, whether to take Metastack's version (their edits are lost) or keep theirs (it becomes their skill, and later Updates leave it alone). Run it again with `--take <skill>` or `--keep <skill>` for each.
 
 The step is done when it exits 0.
 
