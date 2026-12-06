@@ -1,6 +1,4 @@
 #!/bin/sh
-# The commit gate's check: format and lint on the staged files only, through
-# lint-staged and lint-staged.config.mjs. .githooks/pre-commit runs it on every commit.
 bun run check:staged && exit 0
 echo "Commit gate: the staged files named above fail. \`bun run format\` fixes formatting; fix each lint error where it points, then stage the fixes and commit again. If a tool is missing, run \`bun install\`." >&2
 exit 1

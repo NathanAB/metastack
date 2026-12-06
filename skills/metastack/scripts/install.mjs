@@ -47,7 +47,7 @@ const USAGE = "usage: install.mjs [--answers -] [--take <path>]... [--keep <path
  * @typedef {Source & { bytes: Buffer }} Desired   that file rendered from the recorded choices
  * @typedef {"write" | "replace" | "unchanged" | "keep" | "left-alone" | "conflict"} Action
  * @typedef {Desired & { action: Action }} Step
- * @typedef {{ path: string, module: string, action: "remove" | "gone" | "orphan" }} Removal   a file of a module turned off
+ * @typedef {{ path: string, module: string, action: "remove" | "gone" | "orphan" }} Removal
  */
 
 class Exit extends Error {
@@ -367,14 +367,12 @@ const offeredModules = (pkg) =>
     .map((d) => d.name)
     .sort();
 
-/** A plain name with a folder under the package's modules/. @param {string} pkg @param {string} name */
+/** @param {string} pkg @param {string} name */
 const isModule = (pkg, name) =>
   /^[a-z0-9][a-z0-9-]*$/.test(name) &&
   fs.statSync(path.join(pkg, "modules", name), { throwIfNoEntry: false })?.isDirectory() === true;
 
 /**
- * The enabled modules: core first, then the answers' modules deduped and sorted.
- * With no modules in the answers, the Manifest's stand (core alone on a first run).
  * @param {string} pkg @param {Manifest | null} manifest @param {Answers | null} answers
  */
 function resolveModules(pkg, manifest, answers) {
@@ -387,14 +385,12 @@ function resolveModules(pkg, manifest, answers) {
   return ["core", ...[...new Set(answers.modules)].filter((m) => m !== "core").sort()];
 }
 
-/** A Guardrail module's guardrail.json, or null for a module that isn't a Guardrail. */
 function readGuardrail(/** @type {string} */ pkg, /** @type {string} */ module) {
   const file = path.join(pkg, "modules", module, "guardrail.json");
   if (!isModule(pkg, module) || !fs.existsSync(file)) return null;
   return /** @type {GuardrailDef} */ (JSON.parse(fs.readFileSync(file, "utf8")));
 }
 
-/** The names of the enabled Guardrails with no recorded Guardrail Proof. */
 function unproven(/** @type {string} */ pkg, /** @type {string[]} */ modules, /** @type {unknown} */ proofs) {
   return modules.flatMap((m) => {
     const def = readGuardrail(pkg, m);
@@ -402,17 +398,14 @@ function unproven(/** @type {string} */ pkg, /** @type {string[]} */ modules, /*
   });
 }
 
-/** A script (it starts with "#!") is executable; any other Managed File is not. Judged by content, since copies may lose modes. */
-const modeFor = (/** @type {Buffer} */ bytes) => (bytes.subarray(0, 2).toString("latin1") === "#!" ? 0o755 : 0o644);
+const modeFromShebang = (/** @type {Buffer} */ bytes) => (bytes.subarray(0, 2).toString("latin1") === "#!" ? 0o755 : 0o644);
 
-/** Gives an existing Managed File its executable bit, or takes it away, when it is wrong. */
 function fixMode(/** @type {string} */ dest, /** @type {Buffer} */ bytes) {
-  const want = modeFor(bytes);
+  const want = modeFromShebang(bytes);
   if ((fs.statSync(dest).mode & 0o111) !== (want & 0o111)) fs.chmodSync(dest, want);
 }
 
 /**
- * The Managed Files of modules no longer enabled: unedited ones are removed, edited ones become Repo-owned.
  * @param {string} repo @param {Record<string, Entry>} recorded @param {string[]} modules @param {Desired[]} desired
  * @returns {Removal[]}
  */
@@ -429,7 +422,12 @@ function planRemovals(repo, recorded, modules, desired) {
   return out;
 }
 
-/** Deletes each unedited file (and the folders it leaves empty) and updates the Manifest's entries. */
+function removeEmptyParents(/** @type {string} */ repo, /** @type {string} */ rel) {
+  for (let d = path.dirname(path.join(repo, rel)); d !== repo && fs.readdirSync(d).length === 0; d = path.dirname(d)) {
+    fs.rmdirSync(d);
+  }
+}
+
 function applyRemovals(/** @type {string} */ repo, /** @type {Removal[]} */ removals, /** @type {Record<string, Entry>} */ files) {
   for (const r of removals) {
     if (r.action === "orphan") {
@@ -439,13 +437,7 @@ function applyRemovals(/** @type {string} */ repo, /** @type {Removal[]} */ remo
     delete files[r.path];
     if (r.action !== "remove") continue;
     fs.unlinkSync(path.join(repo, r.path));
-    for (let d = path.dirname(path.join(repo, r.path)); d !== repo; d = path.dirname(d)) {
-      try {
-        fs.rmdirSync(d); // only succeeds on an empty folder
-      } catch {
-        break;
-      }
-    }
+    removeEmptyParents(repo, r.path);
   }
 }
 
@@ -478,19 +470,14 @@ function plan(repo, desired, recorded, opts) {
 }
 
 /**
- * The Manifest's text, keys in a fixed order; proofs are left out when there are none.
- * A proofs value that isn't an object isn't one this Installer wrote, so it passes through untouched.
  * @param {Record<string, unknown>} m
  */
 function manifestText(m) {
   const { schema, revision, modules, environment, traits, choices, files, proofs, ...rest } = m;
-  /** @type {Record<string, unknown>} */
-  const out = { schema, revision, modules, environment, traits, choices, files };
-  if (isObject(proofs)) {
-    const names = Object.keys(proofs).sort();
-    if (names.length > 0) out.proofs = Object.fromEntries(names.map((k) => [k, proofs[k]]));
-  } else if (proofs !== undefined) rest.proofs = proofs;
-  return JSON.stringify({ ...out, ...rest }, null, 2) + "\n";
+  const ours = isObject(proofs) && Object.keys(proofs).length > 0;
+  const written = ours ? { proofs: Object.fromEntries(Object.keys(proofs).sort().map((k) => [k, proofs[k]])) } : {};
+  const unknownKeys = isObject(proofs) ? rest : { ...rest, proofs };
+  return JSON.stringify({ schema, revision, modules, environment, traits, choices, files, ...written, ...unknownKeys }, null, 2) + "\n";
 }
 
 /**
@@ -505,7 +492,7 @@ function serializeManifest(old, next) {
 
 const notEnforced = (/** @type {string} */ name) => `${name} is not enforced. Leave its row out of the root map and tell the maintainer.`;
 
-/** A repository path from a Guardrail Proof, or a problem with it. @param {string} repo @param {unknown} file @param {string} label */
+/** @param {string} repo @param {unknown} file @param {string} label */
 function proofPath(repo, file, label) {
   if (typeof file !== "string" || !file) return { problem: `${label} must name a file in the repository.` };
   const p = file.replaceAll("\\", "/");
@@ -522,8 +509,6 @@ function proofPath(repo, file, label) {
 }
 
 /**
- * Checks one Guardrail Proof and records it in the Manifest's proofs, or refuses it
- * and removes any earlier proof for that Guardrail. Writes nothing else.
  * @param {string} repo @param {string} pkg @param {Manifest} manifest @param {string} raw
  */
 function proveGuardrail(repo, pkg, manifest, raw) {
@@ -632,7 +617,6 @@ function proveGuardrail(repo, pkg, manifest, raw) {
   return 0;
 }
 
-/** Prints the root map's rule rows for the enabled modules; a Guardrail's only once it is proven. */
 function printRules(/** @type {string} */ pkg, /** @type {Manifest} */ manifest) {
   /** @type {string[]} */
   const lines = [];
@@ -756,7 +740,7 @@ function main() {
     if (s.action === "write" || s.action === "replace") {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, s.bytes);
-      fs.chmodSync(dest, modeFor(s.bytes));
+      fs.chmodSync(dest, modeFromShebang(s.bytes));
     }
     if (s.action === "unchanged") fixMode(dest, s.bytes);
     if (s.action === "keep") files[s.path] = { kind: "repo-owned", module: s.module };

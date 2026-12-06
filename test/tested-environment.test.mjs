@@ -1,8 +1,4 @@
-// The release check for the Tested Environment: the commit gate and the quality
-// gate, set up as their guides' known-good setup says, on shadcn's Vite
-// template (test/fixtures/tested-environment, made with
-// `bunx shadcn@4.24.1 init -t vite -b radix -p nova`). Needs Bun and the
-// network, so it runs only with METASTACK_TESTED_ENV=1.
+// test/fixtures/tested-environment was made with `bunx shadcn@4.24.1 init -t vite -b radix -p nova`.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -19,9 +15,9 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
   /** @type {string} */ let root;
   /** @type {string} */ let repo;
   /** @type {NodeJS.ProcessEnv} */ let env;
-  /** Each gate's planted violations, as its Guardrail Proof records them. @type {Record<string, object[]>} */
+  /** @type {Record<string, object[]>} */
   const planted = { "commit-gate": [], "quality-gate": [] };
-  /** The line of `output` that holds `fix`. @param {string} output @param {string} fix */
+  /** @param {string} output @param {string} fix */
   const lineWith = (output, fix) => /** @type {string} */ (output.split("\n").find((l) => l.includes(fix)));
 
   /** @param {string} cmd @param {string[]} args @param {string} [input] */
@@ -45,8 +41,6 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
   const head = () => ok("git", ["rev-parse", "HEAD"]).trim();
 
   /**
-   * Plants `text` in `rel`, stages only it, and runs a real `git commit`.
-   * Removes the file afterwards, whatever happened.
    * @param {string} rel @param {string} text
    */
   const plantAndCommit = (rel, text) => {
@@ -61,7 +55,7 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     return { ...r, committed };
   };
 
-  /** Plants `text` in `rel`, runs the quality gate, removes the file. @param {string} rel @param {string} text */
+  /** @param {string} rel @param {string} text */
   const plantAndCheck = (rel, text) => {
     write(rel, text);
     const r = run("bun", ["run", "check"]);
@@ -92,7 +86,6 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     ok("git", ["add", "-A"]);
     ok("git", ["commit", "-q", "-m", "scaffold"]);
 
-    // What `npx skills add` leaves, then the Installer with both gates on.
     fs.cpSync(PACKAGE, path.join(repo, ".agents/skills/metastack"), { recursive: true });
     write("skills-lock.json", '{ "version": 1, "skills": { "metastack": {} } }\n');
     const a = answers({
@@ -102,7 +95,6 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     const boot = installer(["--answers", "-"], { ...a, modules: ["commit-gate", "quality-gate"] });
     assert.equal(boot.status, 0, boot.output);
 
-    // The known-good setup, as modules/*/guide.md describe it.
     for (const m of ["commit-gate", "quality-gate"]) {
       fs.cpSync(path.join(MODULES, m, "repo-owned"), repo, { recursive: true });
     }
@@ -126,7 +118,6 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     write("eslint.config.js", eslint.replace("globalIgnores(['dist'])", "globalIgnores(['dist', '.agents', '.claude'])"));
     const knip = JSON.parse(read("knip.json"));
     write("knip.json", JSON.stringify({ ...knip, ignore: [".agents/**", ".claude/**"] }, null, 2) + "\n");
-    // The first test, as the quality gate's guide gives it.
     const guide = fs.readFileSync(path.join(MODULES, "quality-gate", "guide.md"), "utf8");
     const firstTest = /```ts\n([\s\S]*?)```/.exec(guide);
     assert.ok(firstTest, "the quality gate's guide has no first test");
@@ -135,7 +126,6 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     ok("bun", ["install"]);
     ok("bun", ["run", "format"]);
     ok("bun", ["run", "check"]);
-    // The bootstrap commit itself goes through the commit gate.
     ok("git", ["add", "-A"]);
     ok("git", ["commit", "-q", "-m", "chore: apply metastack"]);
   });
@@ -211,7 +201,6 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
   });
 
   test("with a lint baseline, old violations pass and a new one of the same kind fails", () => {
-    // An old violation, from before the gates.
     const appTsx = read("src/App.tsx");
     const withOld = appTsx.replace("export function App() {\n", "export function App() {\n  debugger\n");
     assert.notEqual(withOld, appTsx);
@@ -224,7 +213,6 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     ok("git", ["commit", "-q", "-m", "baseline"]);
     ok("bun", ["run", "check"]);
 
-    // A new violation of the same rule, in the same file.
     write("src/App.tsx", withOld.replace("  debugger\n", "  debugger\n  debugger\n"));
     const check = run("bun", ["run", "check"]);
     assert.notEqual(check.status, 0, check.output);

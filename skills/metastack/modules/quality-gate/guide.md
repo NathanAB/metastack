@@ -9,7 +9,7 @@
 The known-good setup runs `bun run check`, which is `tsc -b`, ESLint, Prettier, `bun test` and [knip](https://knip.dev), stopping at the first failure. ESLint and Prettier are the ones shadcn's Vite template ships.
 
 1. Merge `package-fragment.json` into `package.json`: add each dev dependency, and each script, replacing one of the same name. The template's `typecheck` script is `tsc --noEmit`, which checks nothing in a project of TypeScript references; `tsc -b` checks every referenced project.
-2. Copy `repo-owned/knip.json`. Its `ignoreIssues` and `ignoreDependencies` cover what shadcn adds ahead of use: the exports of `src/components/ui/` and the theme provider, `src/App.tsx`'s two exports, and `lucide-react`. List each skill folder in `"ignore"`, such as `".agents/**"`; `ignoreFiles` is for baselined files.
+2. Copy `repo-owned/knip.json`. Its `ignoreIssues` and `ignoreDependencies` cover what shadcn adds ahead of use: the exports of `src/components/ui/` and the theme provider, `src/App.tsx`'s two exports, and `lucide-react`. When the repository commits its skill folders, list each in `"ignore"`, such as `".agents/**"`; `ignoreFiles` is for baselined files.
 3. Copy `repo-owned/tsconfig.test.json`, add `{ "path": "./tsconfig.test.json" }` to `references` in `tsconfig.json`, and add `"exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]` to `tsconfig.app.json`. Tests are type-checked with Bun's types, and app code keeps the browser's.
 4. When the repository has no test yet, write `src/lib/utils.test.ts`, a test of shadcn's `cn` helper. `tsc -b` refuses a test config with no test files, and the gate's test step needs something to run:
 

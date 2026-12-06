@@ -1,7 +1,4 @@
 #!/bin/sh
-# metastack commit gate. Runs each check in .githooks/pre-commit.d/, in name order,
-# on every commit, whoever makes it. Git runs this file through core.hooksPath, or
-# the repository's own hook runner calls it.
 # This is a metastack Managed File: an Update replaces it. The checks it runs are Repo-owned.
 dir="$(dirname "$0")/pre-commit.d"
 for check in "$dir"/*; do

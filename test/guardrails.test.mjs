@@ -1,6 +1,3 @@
-// Guardrail modules, driven as a maintainer drives them: enabling a gate,
-// recording its Guardrail Proof, listing only proven Guardrails as enforced,
-// and the commit gate's Managed dispatcher under a real `git commit`.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -20,7 +17,6 @@ const QUALITY_ROWS = rows("quality-gate");
 const withModules = (modules, over) => ({ ...answers(over), modules });
 
 /**
- * Runs the sandbox's Installer with raw stdin.
  * @param {ReturnType<typeof sandbox>} sb @param {string[]} args @param {string} [input]
  */
 function run(sb, args, input = "") {
@@ -35,7 +31,6 @@ function run(sb, args, input = "") {
 const prove = (/** @type {ReturnType<typeof sandbox>} */ sb, /** @type {object} */ proof) => run(sb, ["--proof", "-"], JSON.stringify(proof));
 const rules = (/** @type {ReturnType<typeof sandbox>} */ sb) => run(sb, ["--rules"]);
 
-/** A commit gate proof as the Bootstrap Skill records it after planting and removing two violations. */
 function commitProof() {
   return {
     guardrail: "commit-gate",
@@ -82,7 +77,6 @@ function qualityProof() {
   };
 }
 
-/** Git's recorded mode for a path after staging it. */
 const stagedMode = (/** @type {ReturnType<typeof sandbox>} */ sb, /** @type {string} */ rel) => {
   sb.git("add", "--", rel);
   return sb.git("ls-files", "-s", "--", rel).split(" ")[0];
@@ -226,7 +220,6 @@ test("--proof records a valid proof on a dirty tree, and --rules then lists the 
   );
   assert.match(listed.stdout, /`bun run check`/);
 
-  // A normal run carries the proof through.
   sb.commitAll();
   assert.equal(prove(sb, commitProof()).status, 0);
   sb.commitAll();
@@ -347,7 +340,7 @@ test("the commit gate's dispatcher refuses a commit when a check fails or can't 
   const sb = sandbox(t);
   assert.equal(sb.bootstrap(withModules(["commit-gate"])).status, 0);
   sb.git("config", "core.hooksPath", ".githooks");
-  sb.commitAll("bootstrap"); // no checks yet: the dispatcher lets it through
+  sb.commitAll("bootstrap");
   const head = () => sb.git("rev-parse", "HEAD");
   const commit = () => spawnSync("git", ["commit", "-q", "-m", "change"], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
   const check = (/** @type {string} */ name, /** @type {string} */ body, mode = 0o755) => {
