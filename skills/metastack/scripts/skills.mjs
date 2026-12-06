@@ -627,7 +627,7 @@ export async function check(c, gh, install) {
           if (!got) problems.push(`skill ${s.name} not found at its pin`);
           else if (got.skillPath !== `${s.path}/SKILL.md`) problems.push(`skill ${s.name} is at ${got.skillPath}, not ${s.path}/SKILL.md`);
           else if (got.computedHash !== s.computedHash) problems.push(`skill ${s.name} has computedHash ${got.computedHash} at its pin, not the reviewed one; review it, then record that hash`);
-          else if (r.skillMd?.[s.name] !== undefined && userOnlyIn(r.skillMd[s.name]) !== (s.userOnly === true)) {
+          else if (e.skills.includes(s) && r.skillMd?.[s.name] !== undefined && userOnlyIn(r.skillMd[s.name]) !== (s.userOnly === true)) {
             problems.push(`skill ${s.name} ${userOnlyIn(r.skillMd[s.name]) ? "is" : "isn't"} user-only at its pin (disable-model-invocation), but the Catalog says it ${s.userOnly ? "is" : "isn't"}; fix userOnly and suggest`);
           }
         }

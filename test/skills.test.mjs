@@ -809,9 +809,10 @@ test("check fails on a skill the Catalog marks user-only when its pin lets the a
   Object.assign(c.sources[0].skills[2], { userOnly: true, suggest: "when issues wait." });
   const md = (/** @type {Record<string, string>} */ lines) => (/** @type {any} */ e) => ({
     ...fakeInstall()(e),
-    skillMd: Object.fromEntries(e.skills.map((/** @type {any} */ s) => [s.name, skillMd(s.name, lines[s.name])])),
+    skillMd: Object.fromEntries([...e.skills, ...e.excluded].map((/** @type {any} */ s) => [s.name, skillMd(s.name, lines[s.name])])),
   });
-  const agrees = await check(validateCatalog(c), fakeGitHub(), md({ triage: "disable-model-invocation: true" }));
+  // loop-me is left out, so whether a person must start it doesn't matter.
+  const agrees = await check(validateCatalog(c), fakeGitHub(), md({ triage: "disable-model-invocation: true", "loop-me": "disable-model-invocation: true" }));
   assert.equal(agrees.failed, false, agrees.lines.join("\n"));
   const notAtPin = await check(validateCatalog(c), fakeGitHub(), md({}));
   assert.match(notAtPin.lines.join("\n"), /^FAIL matt: skill triage isn't user-only at its pin/m);
