@@ -1,0 +1,118 @@
+// Pass rates per check, the minimum they must meet, and the printed report.
+
+/**
+ * @typedef {import("./checks.mjs").CheckResult} CheckResult
+ * @typedef {{ sample: string, run: number, costUsd: number }} RunBase
+ * @typedef {RunBase & { status: "checked", checks: Record<string, CheckResult> }} CheckedRun
+ * @typedef {RunBase & { status: "error", error: string }} ErrorRun   a crash or an infrastructure failure: no verdict on the skill
+ * @typedef {CheckedRun | ErrorRun} RunResult
+ * @typedef {{ passed: number, applicable: number }} Tally
+ * @typedef {Record<string, Tally>} Rates   by check id
+ * @typedef {{ samples: Record<string, Rates>, overall: Rates }} Summary
+ * @typedef {{ scope: string, id: string } & Tally} Miss   scope: a sample's name, or "overall"
+ */
+
+/** @param {RunResult[]} results @returns {CheckedRun[]} */
+const checked = (results) => results.filter((r) => r.status === "checked");
+
+/** @param {CheckedRun[]} results @returns {Rates} */
+function tally(results) {
+  /** @type {Rates} */
+  const out = {};
+  for (const r of results) {
+    for (const [id, result] of Object.entries(r.checks)) {
+      const t = (out[id] ??= { passed: 0, applicable: 0 });
+      if ("na" in result) continue;
+      t.applicable += 1;
+      if (result.pass) t.passed += 1;
+    }
+  }
+  return out;
+}
+
+/**
+ * Passed over applicable runs (n/a left out), per sample and overall. Error
+ * runs are in no rate.
+ * @param {RunResult[]} results @returns {Summary}
+ */
+export function summarize(results) {
+  const done = checked(results);
+  const names = [...new Set(done.map((r) => r.sample))];
+  return {
+    samples: Object.fromEntries(names.map((n) => [n, tally(done.filter((r) => r.sample === n))])),
+    overall: tally(done),
+  };
+}
+
+/**
+ * Each check, per sample and overall, whose rate is under `min`. A check that
+ * never applied has no rate.
+ * @param {Summary} summary @param {number} min @returns {Miss[]}
+ */
+export function belowMinimum({ samples, overall }, min) {
+  return [...Object.entries(samples), ["overall", overall]].flatMap(([scope, rates]) =>
+    Object.entries(rates)
+      .filter(([, t]) => t.applicable > 0 && t.passed / t.applicable < min)
+      .map(([id, t]) => ({ scope, id, ...t })),
+  );
+}
+
+/** The rate cut to one decimal, never rounded up: 39/49 is 79.5%, not 79.6% or 80%. */
+const rate = (/** @type {Tally} */ t) => `${(Math.floor((t.passed * 1000) / t.applicable) / 10).toFixed(1)}%`;
+
+/** @param {number} min 0 to 1, as given */
+const minimum = (min) => `${Number((min * 100).toPrecision(12))}%`;
+
+/** @param {number} ms */
+function duration(ms) {
+  const s = Math.round(ms / 1000);
+  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
+}
+
+/** @param {string} title @param {Rates} rates */
+function table(title, rates) {
+  const width = Math.max(...Object.keys(rates).map((id) => id.length));
+  const rows = Object.entries(rates).map(([id, t]) => {
+    const shown = t.applicable ? rate(t) : "n/a";
+    return `  ${id.padEnd(width)}  ${`${t.passed}/${t.applicable}`.padStart(5)}  ${shown.padStart(6)}`;
+  });
+  return [title, ...rows].join("\n");
+}
+
+/**
+ * The report the runner prints.
+ * @param {{ results: RunResult[], min: number, wallMs: number }} args
+ * @returns {string}
+ */
+export function formatReport({ results, min, wallMs }) {
+  const summary = summarize(results);
+  const done = checked(results);
+  const runs = (/** @type {number} */ n) => `${n} run${n === 1 ? "" : "s"}`;
+  const parts = Object.entries(summary.samples).map(([name, rates]) =>
+    table(`${name} (${runs(done.filter((r) => r.sample === name).length)})`, rates),
+  );
+  if (done.length) parts.push(table(`Overall (${runs(done.length)})`, summary.overall));
+
+  const cost = results.reduce((sum, r) => sum + r.costUsd, 0);
+  parts.push(`Cost: $${cost.toFixed(2)}   Wall time: ${duration(wallMs)}`);
+
+  const failures = done.flatMap((r) =>
+    Object.entries(r.checks).flatMap(([id, c]) => ("pass" in c && !c.pass ? [`  ${r.sample} #${r.run} ${id}: ${c.detail}`] : [])),
+  );
+  if (failures.length) parts.push(["Failures", ...failures].join("\n"));
+
+  const errors = results.flatMap((r) => (r.status === "error" ? [`  ${r.sample} #${r.run}: ${r.error}`] : []));
+  if (errors.length) parts.push([`Errors (${runs(errors.length)}, in no pass rate)`, ...errors].join("\n"));
+
+  if (!done.length) {
+    parts.push("No run completed: every run ended in an error, so there is no pass rate.");
+  } else {
+    const below = belowMinimum(summary, min);
+    parts.push(
+      below.length
+        ? [`Below the minimum of ${minimum(min)}:`, ...below.map((b) => `  ${b.scope} ${b.id}: ${b.passed}/${b.applicable} (${rate(b)})`)].join("\n")
+        : `Every check met the minimum of ${minimum(min)}, per sample and overall.`,
+    );
+  }
+  return parts.join("\n\n") + "\n";
+}

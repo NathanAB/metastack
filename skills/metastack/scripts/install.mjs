@@ -5,12 +5,13 @@
 // inputs always produce the same files. It never commits or stages, and never
 // touches a path outside the repository.
 //
-//   node <skill folder>/scripts/install.mjs [--answers -] [--take <path>]... [--keep <path>]...
+//   node <skill folder>/scripts/install.mjs [--answers - | --answers <file>] [--take <path>]... [--keep <path>]...
 //   node <skill folder>/scripts/install.mjs --proof -
 //   node <skill folder>/scripts/install.mjs --rules
 //
 // --answers - reads the Bootstrap Skill's interview answers as one JSON object
-// on stdin: { traits: { repository, packages }, choices?, repoOwned?, modules? }.
+// on stdin; --answers <file> reads them from a file inside the repository and
+// deletes it, so it never counts as uncommitted work or lands in the commit: { traits: { repository, packages }, choices?, repoOwned?, modules? }.
 // modules names the metastack Modules to enable besides core; a module the
 // Manifest records and the answers leave out is turned off.
 //
@@ -33,7 +34,7 @@ const MANIFEST = ".metastack/manifest.json";
 const DEFAULT_MODULES = ["core"];
 // The core guide's marker for the enabled modules' sections, each from modules/<m>/workflow.md.
 const SECTIONS = "sections";
-const USAGE = "usage: install.mjs [--answers -] [--take <path>]... [--keep <path>]...  |  --proof -  |  --rules";
+const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path>]... [--keep <path>]...  |  --proof -  |  --rules";
 
 /**
  * @typedef {{ kind: "managed", module: string, fingerprint: string } | { kind: "repo-owned", module: string }} Entry
@@ -73,8 +74,8 @@ function git(args, cwd, input) {
 
 /** @param {string[]} argv */
 function parseArgs(argv) {
-  /** @type {{ take: Set<string>, keep: Set<string>, answers: string | null, proof: string | null, rules: boolean }} */
-  const opts = { take: new Set(), keep: new Set(), answers: null, proof: null, rules: false };
+  /** @type {{ take: Set<string>, keep: Set<string>, answers: string | null, answersFile: string | null, proof: string | null, rules: boolean }} */
+  const opts = { take: new Set(), keep: new Set(), answers: null, answersFile: null, proof: null, rules: false };
   let stdinUsed = false;
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
@@ -86,6 +87,8 @@ function parseArgs(argv) {
     if ((flag === "--answers" || flag === "--proof") && value === "-" && !stdinUsed) {
       stdinUsed = true;
       opts[flag === "--answers" ? "answers" : "proof"] = fs.readFileSync(0, "utf8");
+    } else if (flag === "--answers" && value && value !== "-" && opts.answers === null && opts.answersFile === null) {
+      opts.answersFile = value;
     } else if ((flag !== "--take" && flag !== "--keep") || !value) {
       throw new Exit(1, `${USAGE}  (got ${JSON.stringify(flag)})`);
     } else {
@@ -97,7 +100,7 @@ function parseArgs(argv) {
     if (opts.keep.has(p)) throw new Exit(1, `${p} is named in both --take and --keep; choose one.`);
   }
   const modes = [opts.proof !== null && "--proof", opts.rules && "--rules"].filter(Boolean);
-  const others = [opts.answers !== null && "--answers", opts.take.size > 0 && "--take", opts.keep.size > 0 && "--keep"].filter(Boolean);
+  const others = [(opts.answers !== null || opts.answersFile !== null) && "--answers", opts.take.size > 0 && "--take", opts.keep.size > 0 && "--keep"].filter(Boolean);
   if (modes.length > 1 || (modes.length === 1 && others.length > 0)) {
     throw new Exit(1, `${modes[0]} runs on its own; it can't be combined with ${[...modes.slice(1), ...others].join(", ")}.\n${USAGE}`);
   }
@@ -339,6 +342,24 @@ function assertInside(repo, rel) {
         "metastack writes only inside the repository. Replace the symlink with a real folder or file, then run again.",
     );
   }
+}
+
+/**
+ * Reads the answers file and deletes it, so it is never uncommitted work. Only a
+ * file inside the repository; one outside is refused and left alone.
+ * @param {string} repo @param {string} file as given, relative to the working directory
+ */
+function takeAnswersFile(repo, file) {
+  let real;
+  try {
+    real = fs.realpathSync(path.resolve(file));
+  } catch {
+    throw new Exit(1, `can't read the answers file ${file}: it doesn't exist.`);
+  }
+  if (!real.startsWith(repo + path.sep)) throw new Exit(1, `the answers file ${file} is outside the repository ${repo}.`);
+  const text = fs.readFileSync(real, "utf8");
+  fs.rmSync(real);
+  return text;
 }
 
 /** Every file the enabled modules ship, by repo path. */
@@ -739,6 +760,7 @@ function main() {
   const top = git(["rev-parse", "--show-toplevel"], process.cwd());
   if (top.status !== 0) throw new Exit(1, "run the Installer from inside a git repository.");
   const repo = fs.realpathSync(top.stdout.trim());
+  if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile);
 
   const pkg = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
   if (!pkg.startsWith(repo + path.sep)) {
@@ -774,7 +796,7 @@ function main() {
     throw new Exit(
       1,
       `${manifest ? `${MANIFEST} records no traits` : "this is a first run"}, so the Installer needs the interview's answers: ` +
-        "pass them as JSON on stdin with --answers -.",
+        "write them to .metastack/answers.json and pass --answers .metastack/answers.json, or pass them on stdin with --answers -.",
     );
   }
   const traits = answers?.traits ?? validateTraits(manifest?.traits);

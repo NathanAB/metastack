@@ -6,6 +6,7 @@
     "node": ">=22.20.0"
   },
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "node --test \"test/*.test.mjs\"",
+    "eval": "node evals/bootstrap/run.mjs"
   }
 }
