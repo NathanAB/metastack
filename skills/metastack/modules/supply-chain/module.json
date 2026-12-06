@@ -66,6 +66,7 @@
           },
           {
             "file": "package.json",
+            "key": "renovate",
             "holds": "minimumReleaseAge"
           }
         ]

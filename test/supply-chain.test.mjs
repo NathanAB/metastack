@@ -10,6 +10,8 @@ import { MANIFEST, PACKAGE, answers, sandbox } from "./helpers.mjs";
 
 const FRESH = "metastack-planted-fresh";
 const SCRIPTED = "metastack-planted-script";
+/** A root package.json with the explicit trustedDependencies the Bun traits call for. */
+const BUN_PACKAGE = '{ "name": "app", "private": true, "trustedDependencies": [] }\n';
 
 const MODULE = path.join(PACKAGE, "modules", "supply-chain");
 const ROWS = fs.readFileSync(path.join(MODULE, "rules.md"), "utf8").split("\n").filter((l) => l.trim());
@@ -113,6 +115,7 @@ test("without a waiting period in the repository the fresh release installs, so 
 
 test("a package manager that runs the planted dependency's install script is refused", (t) => {
   const sb = sandbox(t);
+  sb.write("package.json", BUN_PACKAGE);
   // Stands in for a package manager with scripts allowed: it fetches the packument from the
   // registry it is given and runs the version's postinstall the way npm does, through sh.
   sb.write(
@@ -140,6 +143,7 @@ test("a package manager that runs the planted dependency's install script is ref
 
 test("the registry serves a release published now, so a fresh-release refusal replays the same way later", (t) => {
   const sb = sandbox(t);
+  sb.write("package.json", BUN_PACKAGE);
   // Refuses any version published within the last minute, naming it, as bun does.
   sb.write(
     "scripts/age.mjs",
@@ -227,6 +231,7 @@ test("every CI action Metastack ships is pinned to a full commit, with its versi
 
 test("a plant hand-edited into the Manifest is checked on replay: its script never runs, and the Proof is dropped", (t) => {
   const sb = sandbox(t);
+  sb.write("package.json", BUN_PACKAGE);
   sb.write("scripts/refuse.mjs", 'console.error("metastack-planted-fresh@1.0.0 (blocked by minimum-release-age: 60 seconds)"); process.exit(1);\n');
   sb.commitAll("setup");
   assert.equal(sb.bootstrap(withSupplyChain("node ../scripts/refuse.mjs")).status, 0);
@@ -252,6 +257,13 @@ test("on Bun, the Proof is refused until package.json sets trustedDependencies, 
   assert.equal("proofs" in sb.manifest(), false);
 });
 
+test("the trustedDependencies requirement follows the repository's package manager, not the command's first word", (t) => {
+  const sb = armed(t, { pkg: { name: "app", private: true }, command: "env bun install" });
+  const r = prove(sb, supplyProof());
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /package\.json has no trustedDependencies/);
+});
+
 test("the repository's trustedDependencies reaches the planted project: naming the planted package lets its script run, so the Proof is refused", { skip: noBun }, (t) => {
   const sb = armed(t, { pkg: { name: "app", private: true, trustedDependencies: [SCRIPTED] } });
   const r = prove(sb, supplyProof());
@@ -260,13 +272,18 @@ test("the repository's trustedDependencies reaches the planted project: naming t
 });
 
 test("--rules prints the cooldown row only while the update bot's config sets a cooldown", { skip: noBun }, (t) => {
-  const sb = armed(t, { dependabot: false });
+  // pnpm's own minimumReleaseAge in package.json is a waiting period, not an update bot's cooldown.
+  const pkg = { name: "app", private: true, trustedDependencies: [], pnpm: { minimumReleaseAge: 4320 } };
+  const sb = armed(t, { dependabot: false, pkg });
   assert.equal(prove(sb, supplyProof()).status, 0);
   const row = /** @type {string} */ (ROWS.find((r) => r.startsWith("{{kind:update-cooldown}} "))).slice("{{kind:update-cooldown}} ".length);
   const without = run(sb, ["--rules"]);
   assert.equal(without.status, 0, without.output);
   assert.ok(!without.stdout.includes(row));
   assert.match(without.stdout, /Not enforced: update-cooldown of Supply-chain defaults, because no update bot config sets it/);
+  sb.write("package.json", JSON.stringify({ ...pkg, renovate: { minimumReleaseAge: "7 days" } }, null, 2) + "\n");
+  assert.ok(run(sb, ["--rules"]).stdout.includes(row), "Renovate's config in package.json counts");
+  sb.write("package.json", JSON.stringify(pkg, null, 2) + "\n");
   sb.write(".github/dependabot.yml", fs.readFileSync(path.join(MODULE, "repo-owned", ".github", "dependabot.yml")));
   assert.ok(run(sb, ["--rules"]).stdout.includes(row));
 });

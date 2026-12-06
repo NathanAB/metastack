@@ -53,11 +53,11 @@ const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path
  * @typedef {{ kind: string, file: string, planted: string, fix: string, exitCode: number, output: string }} Violation
  * @typedef {{ revision: string, violations: Violation[], unavailable?: { kind: string, reason: string }[], baselines?: { file: string, count: number, note?: string }[] }} Proof
  * @typedef {"commit" | "command" | "install"} Trigger
- * @typedef {{ absent?: string, evidence?: { file: string, holds: string }[] }} Setting
+ * @typedef {{ absent?: string, evidence?: { file: string, key?: string, holds: string }[] }} Setting   evidence with key: that top-level key of a JSON file must hold the text
  * @typedef {{ trigger: Trigger, kinds: string[], optionalKinds: string[], settings?: Record<string, Setting>, fixtures?: Record<string, string>, config?: string[], packageFields?: Record<string, string[]> }} GuardrailSpec
  *   settings: protections a tool's setting gives, which a Proof can list as unavailable but never plants; with evidence, --rules lists one only while a file holds it.
  *   For an install Guardrail: fixtures, the made-up package each kind's plant depends on; config, the settings files copied into the planted project;
- *   packageFields, by the command's first word, the root package.json fields that must be set and are copied into each plant.
+ *   packageFields, by the repository's package manager trait, the root package.json fields that must be set and are copied into each plant.
  * @typedef {{ name: string, question: string, default: string, requires?: string[], leftover?: string, sharedFiles?: Record<string, string[]>, guardrail?: GuardrailSpec }} ModuleDef
  *   sharedFiles: Managed Files another module ships that this one needs too, by that module's name; the owner writes them when both are on
  * @typedef {GuardrailSpec & { name: string }} GuardrailDef
@@ -744,12 +744,15 @@ function installPlantProblems(at, rel, planted, fixture) {
   return problems;
 }
 
+/** Each package manager the recorded traits name, by the packages' packageManager. @param {Manifest} manifest */
+const managersOf = (manifest) => [...new Set(Object.values(manifest.traits?.packages ?? {}).map((p) => p.packageManager).filter((m) => typeof m === "string"))];
+
 /**
- * The root package.json fields an install Guardrail needs for the command's package manager, or why they can't be had.
- * @param {string} repo @param {GuardrailDef} guardrail @param {string} command
+ * The root package.json fields an install Guardrail needs for the repository's package managers, or why they can't be had.
+ * @param {string} repo @param {GuardrailDef} guardrail @param {string[]} managers @param {string} command
  */
-function packageFieldsFor(repo, guardrail, command) {
-  const names = guardrail.packageFields?.[command.trim().split(/\s+/)[0]] ?? [];
+function packageFieldsFor(repo, guardrail, managers, command) {
+  const names = [...new Set(managers.flatMap((m) => guardrail.packageFields?.[m] ?? []))];
   if (names.length === 0) return { fields: {} };
   let root = null;
   try {
@@ -1146,8 +1149,9 @@ function runGuardrail(repo, command, kind, limit, started, where = {}) {
  * the module's config are copied in beside it, and the command runs there against fixtureRegistry.
  * A signal stops the run in progress, undoes its plant and ends the Installer with nothing recorded.
  * @param {string} repo @param {GuardrailDef} guardrail @param {string | null} command (null: a real git commit) @param {Plant[]} violations
+ * @param {string[]} [managers] the repository's package managers, from its traits
  */
-async function runPlanted(repo, guardrail, command, violations) {
+async function runPlanted(repo, guardrail, command, violations, managers = []) {
   /** @type {string[]} */
   const problems = [];
   /** @type {Violation[]} */
@@ -1156,7 +1160,7 @@ async function runPlanted(repo, guardrail, command, violations) {
   const limit = timeLimit();
   const ran = command ?? "git commit";
   const install = guardrail.trigger === "install";
-  const needed = install && command !== null ? packageFieldsFor(repo, guardrail, command) : { fields: {} };
+  const needed = install && command !== null ? packageFieldsFor(repo, guardrail, managers, command) : { fields: {} };
   if (needed.problem) return { problems: [needed.problem], recorded: [] };
   const registry = install ? await fixtureRegistry() : null;
   for (const s of SIGNALS) process.on(s, onSignal);
@@ -1292,7 +1296,7 @@ async function proveGuardrail(repo, pkg, manifest, raw) {
   if (problems.length === 0) problems.push(...cannotPlant(repo, plan.toPlant.map((v) => v.file)));
   if (problems.length > 0) refuse(problems);
 
-  const run = await runPlanted(repo, guardrail, command, plan.toPlant);
+  const run = await runPlanted(repo, guardrail, command, plan.toPlant, managersOf(manifest));
   if (run.problems.length > 0) refuse(run.problems);
 
   /** @type {Proof} */
@@ -1334,7 +1338,7 @@ async function replayProofs(repo, pkg, manifest) {
       failed = true;
       continue;
     }
-    const run = await runPlanted(repo, guardrail, triggerOf(guardrail, manifest, g), toPlant);
+    const run = await runPlanted(repo, guardrail, triggerOf(guardrail, manifest, g), toPlant, managersOf(manifest));
     if (run.problems.length > 0) {
       delete proofs[g];
       lines.push(...run.problems.map((x) => `${guardrail.name} no longer blocks ${x}`), notEnforced(guardrail.name));
@@ -1353,11 +1357,12 @@ function goneFileOf(/** @type {string} */ repo, /** @type {Manifest} */ manifest
   return Object.keys(manifest.files).find((p) => manifest.files[p].module === module && !fs.existsSync(path.join(repo, p))) ?? null;
 }
 
-/** Whether a repository file, read only inside the repository, holds the given text. */
-function fileHolds(/** @type {string} */ repo, /** @type {string} */ rel, /** @type {string} */ text) {
+/** Whether a repository file, read only inside the repository, holds the given text; with key, inside that top-level key of the JSON file. */
+function fileHolds(/** @type {string} */ repo, /** @type {string} */ rel, /** @type {string} */ text, /** @type {string | undefined} */ key) {
   try {
     assertInside(repo, rel);
-    return fs.readFileSync(path.join(repo, rel), "utf8").includes(text);
+    const body = fs.readFileSync(path.join(repo, rel), "utf8");
+    return (key === undefined ? body : JSON.stringify(JSON.parse(body)[key] ?? null)).includes(text);
   } catch {
     return false;
   }
@@ -1394,7 +1399,7 @@ function printRules(/** @type {string} */ repo, /** @type {string} */ pkg, /** @
       const tag = row.match(/^\{\{kind:([a-z0-9-]+)\}\} /);
       if (tag && excused.has(tag[1])) continue;
       const setting = tag ? def?.settings?.[tag[1]] : undefined;
-      if (setting?.evidence && !setting.evidence.some((e) => fileHolds(repo, e.file, e.holds))) {
+      if (setting?.evidence && !setting.evidence.some((e) => fileHolds(repo, e.file, e.holds, e.key))) {
         notes.push(`Not enforced: ${tag?.[1]} of ${def?.name}, because ${setting.absent ?? "no file sets it"}. Leave its row out of the root map, or set it up and run --rules again.`);
         continue;
       }
