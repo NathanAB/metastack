@@ -11,12 +11,12 @@ const FIXTURE = path.join(CHECKOUT, "test", "fixtures", "tested-environment");
 const MODULES = path.join(PACKAGE, "modules");
 const on = process.env.METASTACK_TESTED_ENV === "1";
 
-describe("Tested Environment: commit gate and quality gate", { skip: !on && "set METASTACK_TESTED_ENV=1 to run", timeout: 600_000 }, () => {
+describe("Tested Environment: commit gate, quality gate and Closed Design System", { skip: !on && "set METASTACK_TESTED_ENV=1 to run", timeout: 600_000 }, () => {
   /** @type {string} */ let root;
   /** @type {string} */ let repo;
   /** @type {NodeJS.ProcessEnv} */ let env;
   /** @type {Record<string, { kind: string, file: string, planted: string, fix: string }[]>} */
-  const planted = { "commit-gate": [], "quality-gate": [] };
+  const planted = { "commit-gate": [], "quality-gate": [], "design-system": [] };
   /** Each kind's fix words, from the plant table in a module's guide. @param {string} module */
   const fixWords = (module) =>
     Object.fromEntries(
@@ -93,17 +93,17 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     write("skills-lock.json", '{ "version": 1, "skills": { "metastack": {} } }\n');
     const a = answers({
       packages: { ".": TESTED_PACKAGE },
-      repoOwned: ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml"],
+      repoOwned: ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml", "eslint.design-system.js"],
     });
-    const boot = installer(["--answers", "-"], { ...a, modules: ["commit-gate", "quality-gate"], commands: { "quality-gate": "bun run check" } });
+    const boot = installer(["--answers", "-"], { ...a, modules: ["commit-gate", "design-system", "quality-gate"], commands: { "quality-gate": "bun run check", "design-system": "bun run check" } });
     assert.equal(boot.status, 0, boot.output);
 
-    for (const m of ["commit-gate", "quality-gate"]) {
+    for (const m of ["commit-gate", "quality-gate", "design-system"]) {
       fs.cpSync(path.join(MODULES, m, "repo-owned"), repo, { recursive: true });
     }
     fs.chmodSync(path.join(repo, ".githooks/pre-commit.d/commit-gate"), 0o755);
     const pkg = JSON.parse(read("package.json"));
-    for (const m of ["commit-gate", "quality-gate"]) {
+    for (const m of ["commit-gate", "quality-gate", "design-system"]) {
       const fragment = JSON.parse(fs.readFileSync(path.join(MODULES, m, "package-fragment.json"), "utf8"));
       Object.assign(pkg.scripts, fragment.scripts);
       Object.assign(pkg.devDependencies, fragment.devDependencies);
@@ -118,7 +118,14 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     fs.appendFileSync(path.join(repo, ".prettierignore"), ".metastack/\n.agents/\n.claude/\nskills-lock.json\neslint-suppressions.json\n");
     const eslint = read("eslint.config.js");
     assert.ok(eslint.includes("globalIgnores(['dist'])"), "the template's eslint.config.js changed shape");
-    write("eslint.config.js", eslint.replace("globalIgnores(['dist'])", "globalIgnores(['dist', '.agents', '.claude'])"));
+    assert.ok(eslint.endsWith("  },\n])\n"), "the template's eslint.config.js changed shape");
+    write(
+      "eslint.config.js",
+      eslint
+        .replace("globalIgnores(['dist'])", "globalIgnores(['dist', '.agents', '.claude'])")
+        .replace("from 'eslint/config'\n", "from 'eslint/config'\nimport designSystem from './eslint.design-system.js'\n")
+        .replace(/\n\]\)\n$/, "\n  ...designSystem,\n])\n"),
+    );
     const knip = JSON.parse(read("knip.json"));
     write("knip.json", JSON.stringify({ ...knip, ignore: [...knip.ignore, ".agents/**", ".claude/**"] }, null, 2) + "\n");
     const guide = fs.readFileSync(path.join(MODULES, "quality-gate", "guide.md"), "utf8");
@@ -189,13 +196,46 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     ok("bun", ["run", "check"]);
   });
 
+  test("the Closed Design System refuses each planted violation in the quality gate, naming the token or component to use", () => {
+    const fix = fixWords("design-system");
+    const component = (/** @type {string} */ name, /** @type {string} */ body) => `export function ${name}() {\n  return ${body}\n}\n`;
+    const cases = [
+      ["hardcoded-color", "src/planted-color.tsx", component("PlantedColor", '<p className="text-red-500">Saved</p>')],
+      ["inline-style", "src/planted-style.tsx", component("PlantedStyle", "<p style={{ padding: 16 }}>Saved</p>")],
+      ["one-off-component", "src/planted-component.tsx", component("PlantedSave", "<button>Save</button>")],
+      ["arbitrary-value", "src/planted-arbitrary.tsx", component("PlantedArbitrary", '<p className="w-[37px]">Saved</p>')],
+    ];
+    assert.deepEqual(Object.keys(fix).sort(), cases.map(([kind]) => kind).sort());
+    for (const [kind, file, text] of cases) {
+      const r = plantAndCheck(file, text);
+      assert.notEqual(r.status, 0, `${kind} got through:\n${r.output}`);
+      assert.ok(r.output.includes(fix[kind]), `${kind}: ${fix[kind]}\n${r.output}`);
+      planted["design-system"].push({ kind, file, planted: text, fix: fix[kind] });
+    }
+    for (const [text, words] of [
+      [component("PlantedHex", '<p className="bg-[#ff0000] hover:text-blue-600/50">Saved</p>'), /Hardcoded color: [^\n]*bg-primary[\s\S]*Hardcoded color: [^\n]*text-primary/],
+      ['export const plantedColor = "#ff0000"\n', /Hardcoded color: use a theme token/],
+      ["export const plantedColor = `oklch(0.5 0.2 30)`\n", /Hardcoded color: use a theme token/],
+      [component("Button", "null"), /Button already exists: import it from "@\/components\/ui\/button"/],
+      ...["!text-red-500", "text-red-500!", "text-red-500/[0.3]", "hover:!bg-blue-600/50"].map((cls) => [component("PlantedV4", `<p className="${cls}">Saved</p>`), /Hardcoded color: use a theme token/]),
+      ...["bg-(--my-color)", "w-(--w)", "text-primary/[0.3]", "!w-[3px]"].map((cls) => [component("PlantedV4", `<p className="${cls}">Saved</p>`), /Arbitrary value: use a step of the theme's scale/]),
+      ['import { createElement } from "react"\n\nexport const planted = createElement("p", { style: { padding: 4 } })\n', /Inline style: style it with className/],
+      [component("PlantedSpread", "<p {...{ style: { padding: 4 } }}>Saved</p>"), /Inline style: style it with className/],
+    ]) {
+      const r = plantAndCheck("src/planted-more.tsx", text);
+      assert.notEqual(r.status, 0, `got through:\n${text}\n${r.output}`);
+      assert.match(r.output, words);
+    }
+    ok("bun", ["run", "check"]);
+  });
+
   test("CI runs the same command", () => {
     assert.match(read(".github/workflows/quality-gate.yml"), /^\s*- run: bun run check$/m);
   });
 
-  test("the Installer runs both Guardrail Proofs and records them, and the root map's rows list both gates", () => {
+  test("the Installer runs each Guardrail Proof and records it, and the root map's rows list every Guardrail", () => {
     const before = ok("git", ["rev-parse", "HEAD"]) + ok("git", ["status", "--porcelain"]);
-    for (const guardrail of ["commit-gate", "quality-gate"]) {
+    for (const guardrail of ["commit-gate", "quality-gate", "design-system"]) {
       const r = installer(["--proof", "-"], { guardrail, violations: planted[guardrail] });
       assert.equal(r.status, 0, r.output);
     }
@@ -204,10 +244,13 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     const proofs = JSON.parse(read(".metastack/manifest.json")).proofs;
     assert.deepEqual(proofs["commit-gate"].violations.map((/** @type {any} */ v) => v.kind), ["format", "lint"]);
     assert.deepEqual(proofs["quality-gate"].violations.map((/** @type {any} */ v) => v.kind), ["types", "lint", "format", "tests", "dead-code"]);
+    assert.deepEqual(proofs["design-system"].violations.map((/** @type {any} */ v) => v.kind), ["hardcoded-color", "inline-style", "one-off-component", "arbitrary-value"]);
+    for (const { file } of planted["design-system"]) assert.equal(fs.existsSync(path.join(repo, file)), false, file);
     const rules = installer(["--rules"]);
     assert.equal(rules.status, 0, rules.output);
     assert.match(rules.output, /The commit gate/);
     assert.match(rules.output, /The quality gate, `bun run check`/);
+    assert.match(rules.output, /The Closed Design System's check, `bun run check`/);
     assert.doesNotMatch(rules.output, /Not enforced/);
   });
 
@@ -235,6 +278,34 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     ok("git", ["checkout", "-q", "HEAD", "--", "src/App.tsx"]);
   });
 
+  test("with a design-system baseline, the existing screen passes and a new violation in a new or changed file fails", () => {
+    const appTsx = read("src/App.tsx");
+    const edited = appTsx.replace('<h1 className="font-medium">', '<h1 className="font-medium text-red-500" style={{ padding: 4 }}>');
+    assert.notEqual(edited, appTsx, "the template's App.tsx changed shape");
+    write("src/App.tsx", edited);
+    ok("bunx", ["prettier", "--write", "src/App.tsx"]);
+    const legacy = read("src/App.tsx");
+    assert.ok(legacy.includes("<p>You may"), legacy);
+    ok("git", ["commit", "-q", "--no-verify", "-am", "legacy screen"]);
+    assert.notEqual(run("bun", ["run", "check"]).status, 0);
+    ok("bunx", ["eslint", ".", "--suppress-all"]);
+    ok("git", ["commit", "-q", "-am", "design-system baseline"]);
+    ok("bun", ["run", "check"]);
+
+    write("src/App.tsx", legacy.replace("<p>You may", '<p className="text-blue-500">You may'));
+    const changed = run("bun", ["run", "check"]);
+    assert.notEqual(changed.status, 0, changed.output);
+    assert.match(changed.output, /Hardcoded color: use a theme token/);
+    ok("git", ["checkout", "-q", "HEAD", "--", "src/App.tsx"]);
+
+    write("src/screen.tsx", 'export function Screen() {\n  return <p className="text-red-500">New</p>\n}\n');
+    const added = run("bun", ["run", "check"]);
+    fs.rmSync(path.join(repo, "src/screen.tsx"));
+    assert.notEqual(added.status, 0, added.output);
+    assert.match(added.output, /src\/screen\.tsx[\s\S]*Hardcoded color: use a theme token/);
+    ok("bun", ["run", "check"]);
+  });
+
   test("with the commit gate's check gone, replaying drops its Proof and keeps the quality gate's", () => {
     fs.rmSync(path.join(repo, ".githooks/pre-commit.d/commit-gate"));
     ok("git", ["commit", "-q", "--no-verify", "-am", "drop the check"]);
@@ -242,8 +313,9 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     assert.equal(r.status, 1, r.output);
     assert.match(r.output, /Commit gate no longer blocks format/);
     assert.match(r.output, /Quality gate still blocks every planted violation/);
+    assert.match(r.output, /Closed Design System still blocks every planted violation/);
     const proofs = JSON.parse(read(".metastack/manifest.json")).proofs;
-    assert.deepEqual(Object.keys(proofs), ["quality-gate"]);
+    assert.deepEqual(Object.keys(proofs).sort(), ["design-system", "quality-gate"]);
     ok("git", ["commit", "-q", "--no-verify", "-am", "replayed"]);
   });
 
@@ -262,6 +334,6 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     const r = installer(["--proof"]);
     assert.equal(r.status, 1, r.output);
     assert.match(r.output, /Quality gate no longer blocks lint: bun run check let it through/);
-    assert.equal("proofs" in JSON.parse(read(".metastack/manifest.json")), false);
+    assert.deepEqual(Object.keys(JSON.parse(read(".metastack/manifest.json")).proofs), ["design-system"]);
   });
 });

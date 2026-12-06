@@ -166,7 +166,7 @@ for (const [label, modules, mention] of [
     const r = sb.bootstrap(withModules(/** @type {string[]} */ (modules)));
     assert.equal(r.status, 1, r.output);
     assert.match(r.output, /** @type {RegExp} */ (mention));
-    assert.match(r.output, /commit-gate, core, quality-gate/);
+    assert.match(r.output, /commit-gate, core, design-system, quality-gate/);
     assert.equal(sb.exists(MANIFEST), false);
     assert.equal(sb.exists(HOOK), false);
   });
