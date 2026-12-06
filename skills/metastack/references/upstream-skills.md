@@ -6,13 +6,13 @@ Run this after the Installer exits 0. `catalog.json` in this skill's folder is t
 
 From the repository root:
 
-- **Bootstrap, or changed preferences:** pass the same answers JSON the Installer got.
+- **Bootstrap, or changed preferences:** pass the same answers JSON the Installer got. The Installer deleted its copy, so write it to `.metastack/answers.json` again with your file-writing tool. Then run this as a command of its own, with no pipe, redirect, heredoc or `cd`, so a sandbox rule that lets it reach the network can match it:
 
   ```sh
-  node <skill folder>/scripts/skills.mjs apply --answers - <<'EOF'
-  <answers JSON>
-  EOF
+  node <skill folder>/scripts/skills.mjs apply --answers .metastack/answers.json
   ```
+
+  It reads the file and deletes it.
 
 - **Update:** run it with no `--answers`. The Manifest holds the traits, the maintainer's changes to the recommended skills, and which skills Metastack installed; the new Catalog turns those into this revision's selection.
 
@@ -21,7 +21,7 @@ It installs each chosen skill into this repository at its pinned revision, moves
 Act on its exit code:
 
 - **0, done.** Relay its summary: one line per skill, saying installed, moved, removed, unchanged, or left as the maintainer's.
-- **1, error.** Relay the message. When it names a problem in the answers (an unknown pack or skill), fix the answers and run it again. When it lists lines for `.gitignore`, add them and run it again. Otherwise relay the message and stop.
+- **1, error.** Relay the message. When it names a problem in the answers (an unknown pack or skill), fix the answers and run it again. When it lists lines for `.gitignore`, add them and run it again. When a sandbox refused it (the npm registry or GitHub denied, or `EPERM` on a skill folder), ask the maintainer to let that one command run outside the sandbox, or to run it themselves. Otherwise relay the message. Either way, go on with the rest of the run: write the Repo-owned Files (SKILL.md step 5), then stop before committing, since the commit waits until this step exits 0.
 - **3, edited skills.** Nothing was changed. Show the maintainer each skill it lists and ask, for each, whether to take Metastack's version (their edits are lost) or keep theirs (it becomes their skill, and later Updates leave it alone). Run it again with `--take <skill>` or `--keep <skill>` for each.
 
 The step is done when it exits 0.

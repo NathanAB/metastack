@@ -39,6 +39,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { takeAnswersFile } from "./answers-file.mjs";
 import zlib from "node:zlib";
 import { guideBlocks } from "./guide.mjs";
 import { Exit } from "./skills.mjs";
@@ -369,24 +370,6 @@ function assertInside(repo, rel) {
         "Metastack writes only inside the repository. Replace the symlink with a real folder or file, then run again.",
     );
   }
-}
-
-/**
- * Reads the answers file and deletes it, so it is never uncommitted work. Only a
- * file inside the repository; one outside is refused and left alone.
- * @param {string} repo @param {string} file as given, relative to the working directory
- */
-function takeAnswersFile(repo, file) {
-  let real;
-  try {
-    real = fs.realpathSync(path.resolve(file));
-  } catch {
-    throw new Exit(1, `can't read the answers file ${file}: it doesn't exist.`);
-  }
-  if (!real.startsWith(repo + path.sep)) throw new Exit(1, `the answers file ${file} is outside the repository ${repo}.`);
-  const text = fs.readFileSync(real, "utf8");
-  fs.rmSync(real);
-  return text;
 }
 
 /** Every file the enabled modules ship, by repo path. */
@@ -1432,7 +1415,7 @@ async function main() {
   const top = git(["rev-parse", "--show-toplevel"], process.cwd());
   if (top.status !== 0) throw new Exit(1, "run the Installer from inside a git repository.");
   const repo = fs.realpathSync(top.stdout.trim());
-  if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile);
+  if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile, (m) => new Exit(1, m));
 
   const pkg = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
   if (!pkg.startsWith(repo + path.sep)) {

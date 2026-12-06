@@ -7,8 +7,8 @@
 // skill at its pin with the Catalog's content, or puts the skill folders and
 // skills-lock.json back as they were.
 //
-//   node <skill folder>/scripts/skills.mjs offer [--answers -] [--full] [--catalog <path>]
-//   node <skill folder>/scripts/skills.mjs apply [--answers -] [--take <skill>]... [--keep <skill>]... [--catalog <path>]
+//   node <skill folder>/scripts/skills.mjs offer [--answers - | --answers <file>] [--full] [--catalog <path>]
+//   node <skill folder>/scripts/skills.mjs apply [--answers - | --answers <file>] [--take <skill>]... [--keep <skill>]... [--catalog <path>]
 //   node <skill folder>/scripts/skills.mjs check [--catalog <path>]
 //
 // --answers - reads the interview's answers as one JSON object on stdin:
@@ -21,6 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { takeAnswersFile } from "./answers-file.mjs";
 
 const MANIFEST = ".metastack/manifest.json";
 const LOCK = "skills-lock.json";
@@ -693,15 +694,16 @@ function liveGitHub() {
 
 /** @param {string[]} argv */
 function parseArgs(argv) {
-  const usage = "usage: skills.mjs offer|apply|check [--answers -] [--full] [--take <skill>]... [--keep <skill>]... [--catalog <path>]";
+  const usage = "usage: skills.mjs offer|apply|check [--answers - | --answers <file>] [--full] [--take <skill>]... [--keep <skill>]... [--catalog <path>]";
   const [command, ...rest] = argv;
   if (!["offer", "apply", "check"].includes(command)) throw new Exit(1, usage);
-  /** @type {{ command: string, answers: string | null, full: boolean, catalog: string | null, take: string[], keep: string[] }} */
-  const opts = { command, answers: null, full: false, catalog: null, take: [], keep: [] };
+  /** @type {{ command: string, answers: string | null, answersFile: string | null, full: boolean, catalog: string | null, take: string[], keep: string[] }} */
+  const opts = { command, answers: null, answersFile: null, full: false, catalog: null, take: [], keep: [] };
   for (let i = 0; i < rest.length; i++) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (flag === "--full" && command === "offer") opts.full = true;
     else if (flag === "--answers" && value === "-" && command !== "check") (opts.answers = fs.readFileSync(0, "utf8")), i++;
+    else if (flag === "--answers" && value && command !== "check") (opts.answersFile = value), i++;
     else if (flag === "--catalog" && value) (opts.catalog = value), i++;
     else if ((flag === "--take" || flag === "--keep") && value && command === "apply") opts[flag === "--take" ? "take" : "keep"].push(value), i++;
     else throw new Exit(1, `${usage}  (got ${JSON.stringify(flag)})`);
@@ -731,6 +733,7 @@ async function main() {
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
   if (top.status !== 0) throw new Exit(1, "run this from inside a git repository.");
   const repo = fs.realpathSync(top.stdout.trim());
+  if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile, (m) => new Exit(1, m));
   let answers = null;
   if (opts.answers !== null) {
     try {

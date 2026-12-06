@@ -747,6 +747,23 @@ test("the script's apply exits 1 with a message before the Installer has run", (
   assert.match(r.stderr, /^metastack: .*Installer/);
 });
 
+test("the script's apply reads answers from a file in the repository and deletes it, so a sandboxed agent needs no heredoc", (t) => {
+  const sb = sandbox(t);
+  sb.write("catalog.json", JSON.stringify(catalog()));
+  sb.write(".metastack/answers.json", JSON.stringify(withSkills({})));
+  const r = spawnSync(process.execPath, [SCRIPT, "apply", "--catalog", "catalog.json", "--answers", ".metastack/answers.json"], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /^metastack: .*Installer/, "it read the answers and reached apply");
+  assert.equal(sb.exists(".metastack/answers.json"), false, "the answers file is gone");
+
+  const outside = path.join(path.dirname(sb.repo), "answers.json");
+  fs.writeFileSync(outside, JSON.stringify(withSkills({})));
+  const o = spawnSync(process.execPath, [SCRIPT, "apply", "--catalog", "catalog.json", "--answers", outside], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
+  assert.equal(o.status, 1);
+  assert.match(o.stderr, /outside the repository/);
+  assert.ok(fs.existsSync(outside), "a file outside is left alone");
+});
+
 // --- Check -----------------------------------------------------------------
 
 /**
