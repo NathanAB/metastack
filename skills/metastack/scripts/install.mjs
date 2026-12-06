@@ -194,7 +194,6 @@ function readChoiceDefs(/** @type {string} */ pkg, /** @type {string[]} */ modul
     for (const [name, def] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")))) {
       const other = defs.get(name);
       if (other) throw new Exit(1, `modules "${other.module}" and "${module}" both define the choice "${name}".`);
-      if (name === SECTIONS) throw new Exit(1, `module "${module}" defines the choice "${SECTIONS}", a name the Installer keeps for module sections.`);
       defs.set(name, { module, default: def.default, values: def.values });
     }
   }
