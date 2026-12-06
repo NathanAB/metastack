@@ -1,5 +1,5 @@
 // The kept samples, and a fresh run root for an agent to work in: the sample
-// copy, committed as its initial commit, then metastack installed the way
+// copy, committed as its initial commit, then Metastack installed the way
 // `npx skills add` leaves it (a copy, a symlink, skills-lock.json, uncommitted),
 // beside the agent's own HOME and TMPDIR.
 
