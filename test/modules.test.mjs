@@ -114,5 +114,9 @@ test("turning the worktree module off removes its files and section, and says ex
   assert.deepEqual(sb.read(WORKFLOW), guideFor(CORE_GUIDE, CHOICES));
   assert.match(r.stdout, /^Leftovers of modules turned off/m);
   assert.match(r.stdout, /^ {2}\.worktrees\/: existing worktrees stay/m);
+  const leftovers = r.stdout.split("Leftovers of modules turned off")[1].split("\n\n")[0];
+  const managed = Object.entries(sb.manifest().files).filter(([, e]) => e.kind === "managed").map(([p]) => p);
+  assert.ok(managed.includes(WORKFLOW));
+  for (const p of managed) assert.ok(!leftovers.includes(`  ${p}:`), `Leftovers name the Managed File ${p}:\n${leftovers}`);
   assert.equal(sb.git("-C", ".worktrees/feat", "branch", "--show-current").trim(), "feat");
 });

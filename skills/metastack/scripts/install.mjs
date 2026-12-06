@@ -468,9 +468,10 @@ function removeEmptyParents(/** @type {string} */ repo, /** @type {string} */ re
 /**
  * What the Installer leaves for the Bootstrap Skill to clear after modules are turned off:
  * their files it kept, their package.json additions, and anything that still runs or names a file it removed.
- * @param {string} repo @param {string} pkg @param {string[]} turnedOff @param {Removal[]} removals
+ * The Managed Files this run writes are left out of that scan: they are about to be rewritten.
+ * @param {string} repo @param {string} pkg @param {string[]} turnedOff @param {Removal[]} removals @param {Desired[]} desired
  */
-function leftoversOf(repo, pkg, turnedOff, removals) {
+function leftoversOf(repo, pkg, turnedOff, removals, desired) {
   const out = [];
   for (const r of removals) {
     if (r.action === "edited") out.push(`  ${r.path}: edited since it was recorded, so metastack kept it (module "${r.module}")`);
@@ -499,7 +500,8 @@ function leftoversOf(repo, pkg, turnedOff, removals) {
   const gone = removals.filter((r) => r.action === "remove" || r.action === "gone").map((r) => r.path);
   const skillFolder = path.relative(repo, pkg).split(path.sep).join("/");
   for (const p of gone) {
-    const r = git(["grep", "-n", "-I", "-F", "-e", p, "--", ".", `:(exclude)${skillFolder}`, `:(exclude)${MANIFEST}`], repo);
+    const managed = desired.map((d) => `:(exclude,literal)${d.path}`);
+    const r = git(["grep", "-n", "-I", "-F", "-e", p, "--", ".", `:(exclude)${skillFolder}`, `:(exclude)${MANIFEST}`, ...managed], repo);
     for (const line of r.stdout.split("\n").filter(Boolean)) {
       const [file, n] = line.split(":", 2);
       out.push(`  ${file}:${n}: runs or names ${p}, which metastack removed`);
@@ -826,7 +828,7 @@ function main() {
   }
 
   applyRemovals(repo, removals, files);
-  const leftovers = leftoversOf(repo, pkg, (manifest?.modules ?? []).filter((m) => !modules.includes(m)), removals);
+  const leftovers = leftoversOf(repo, pkg, (manifest?.modules ?? []).filter((m) => !modules.includes(m)), removals, desired);
   for (const s of steps) {
     const dest = path.join(repo, s.path);
     if (s.action === "write" || s.action === "replace") {
