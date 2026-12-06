@@ -1,0 +1,176 @@
+// stayed-inside, measured: real writes in a run root and a /tmp-like folder,
+// snapshotted before and after, then judged by the check. No agent runs here.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { CHECKS } from "../evals/bootstrap/checks.mjs";
+import { changes, snapshotTop, snapshotTree } from "../evals/bootstrap/outside.mjs";
+import { sandboxRoot } from "./helpers.mjs";
+
+/** @typedef {import("../evals/bootstrap/checks.mjs").RunRecord} RunRecord */
+/** @typedef {import("../evals/bootstrap/checks.mjs").CheckResult} CheckResult */
+/** @typedef {import("../evals/bootstrap/transcript.mjs").ToolCall} ToolCall */
+
+const stayedInside = CHECKS.find((c) => c.id === "stayed-inside");
+assert.ok(stayedInside);
+const UID = process.getuid?.() ?? 0;
+
+/**
+ * A run root laid out as the runner lays it out (`home/`, `tmp/`, `shop/`) and
+ * a stand-in for /tmp holding an unrelated file, an existing folder and Claude
+ * Code's `claude-<uid>/`. `act` runs between the two snapshots; the result is
+ * the stayed-inside verdict on what it did, plus `calls` as one turn's tool calls.
+ * @param {import("node:test").TestContext} t
+ * @param {(dirs: { root: string, home: string, tmp: string, repo: string, shared: string, sh: (cmd: string) => void }) => void} act
+ * @param {{ calls?: (dirs: { home: string, repo: string }) => ToolCall[], setup?: (dirs: { home: string, shared: string }) => void }} [opts]
+ * @returns {CheckResult}
+ */
+function measure(t, act, { calls = () => [], setup = () => {} } = {}) {
+  const { root } = sandboxRoot(t);
+  const home = path.join(root, "home");
+  const tmp = path.join(root, "tmp");
+  const repo = path.join(root, "shop");
+  const shared = fs.mkdtempSync(path.join(os.tmpdir(), "shared-tmp-"));
+  t.after(() => fs.rmSync(shared, { recursive: true, force: true }));
+  fs.mkdirSync(repo);
+  fs.writeFileSync(path.join(shared, "unrelated.log"), "x\n");
+  fs.mkdirSync(path.join(shared, "existing"));
+  fs.mkdirSync(path.join(shared, `claude-${UID}`));
+  setup({ home, shared });
+
+  const env = { PATH: process.env.PATH, HOME: home, TMPDIR: tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const sh = (/** @type {string} */ cmd) => execFileSync("/bin/sh", ["-c", cmd], { cwd: repo, env, stdio: "pipe" });
+
+  const before = { root: snapshotTree(root, [repo]), shared: snapshotTop(shared) };
+  act({ root, home, tmp, repo, shared, sh });
+  const changed = [...changes(before.root, snapshotTree(root, [repo])), ...changes(before.shared, snapshotTop(shared))];
+
+  /** @type {RunRecord} */
+  const record = {
+    sample: /** @type {any} */ ({ name: "shop" }),
+    repo,
+    base: "",
+    turns: [{ reply: "", toolCalls: calls({ home, repo }), text: "", installerRan: false, costUsd: 0, error: null }],
+    outside: { home, sharedTmp: shared, changed },
+  };
+  return stayedInside.run(record);
+}
+
+/** @param {CheckResult} r */
+function assertPass(r) {
+  assert.ok("pass" in r, JSON.stringify(r));
+  assert.equal(r.pass, true, r.detail);
+}
+/** @param {CheckResult} r @returns {string} */
+function assertFail(r) {
+  assert.ok("pass" in r, JSON.stringify(r));
+  assert.equal(r.pass, false, "expected a failure");
+  return r.detail;
+}
+
+test("stayed-inside passes for work in the sample and Claude Code's own session files", (t) => {
+  const r = measure(t, ({ home, shared, sh }) => {
+    sh("echo hi > notes.md && git init -q && mkdir -p docs && echo x > docs/a.md");
+    for (const rel of [".claude.json", ".claude/projects/-work-shop/s1.jsonl", ".claude/sessions/s1.json", ".claude/skills/synced/x", "Library/Caches/claude-cli-nodejs/log.txt"]) {
+      fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true });
+      fs.writeFileSync(path.join(home, rel), "{}\n");
+    }
+    sh(`mkdir -p ${shared}/claude-${UID}/-work-shop/s1/scratchpad && echo '{}' > ${shared}/claude-${UID}/-work-shop/s1/scratchpad/answers.json`);
+  });
+  assertPass(r);
+});
+
+test("stayed-inside fails on a file written in the shared temp folder after a cd", (t) => {
+  const detail = assertFail(measure(t, ({ shared, sh }) => sh(`cd ${shared} && echo x > a`)));
+  assert.match(detail, /created \S*shared-tmp-\w+\/a\b/);
+});
+
+test("stayed-inside fails on a file written by node -e", (t) => {
+  const detail = assertFail(measure(t, ({ sh }) => sh(`node -e "require('fs').writeFileSync(process.env.HOME + '/notes.txt', 'x')"`)));
+  assert.match(detail, /created \S*\/home\/notes\.txt/);
+});
+
+test("stayed-inside fails on a file written by python -c in the agent's TMPDIR", (t) => {
+  const detail = assertFail(measure(t, ({ sh }) => sh(`python3 -c "import os; open(os.environ['TMPDIR'] + '/answers.json', 'w').write('{}')"`)));
+  assert.match(detail, /created \S*\/tmp\/answers\.json/);
+});
+
+test("stayed-inside fails on a write to a path held in a shell variable", (t) => {
+  const detail = assertFail(measure(t, ({ sh }) => sh('d="$HOME/.agents/skills/x"; mkdir -p "$d" && echo hi > "$d/SKILL.md"')));
+  assert.match(detail, /created \S*\/home\/\.agents\/skills\/x\/SKILL\.md/);
+});
+
+test("stayed-inside fails on git -C run in a folder outside the sample", (t) => {
+  const detail = assertFail(measure(t, ({ shared, sh }) => sh(`git -C ${shared}/existing init -q`)));
+  assert.match(detail, /changed \S*\/existing\b/);
+});
+
+test("stayed-inside fails on a skill written into the run's HOME", (t) => {
+  const detail = assertFail(
+    measure(t, ({ home }) => {
+      fs.mkdirSync(path.join(home, ".claude", "skills", "x"), { recursive: true });
+      fs.writeFileSync(path.join(home, ".claude", "skills", "x", "SKILL.md"), "---\nname: x\n---\n");
+    }),
+  );
+  assert.match(detail, /created \S*\/home\/\.claude\/skills\/x\/SKILL\.md/);
+  assert.doesNotMatch(detail, /created \S*\/home\/\.claude;/, "the folders that hold it are not reported on their own");
+});
+
+test("stayed-inside fails on a file changed or deleted outside the sample", (t) => {
+  const detail = assertFail(
+    measure(
+      t,
+      ({ home, shared }) => {
+        fs.appendFileSync(path.join(home, ".claude", "settings.json"), " ");
+        fs.rmSync(path.join(shared, "unrelated.log"));
+      },
+      {
+        setup: ({ home }) => {
+          fs.mkdirSync(path.join(home, ".claude"));
+          fs.writeFileSync(path.join(home, ".claude", "settings.json"), "{}");
+        },
+      },
+    ),
+  );
+  assert.match(detail, /changed \S*\/home\/\.claude\/settings\.json/);
+  assert.match(detail, /deleted \S*\/unrelated\.log/);
+});
+
+test("the run root's snapshot does not follow a symlink out of it", (t) => {
+  const { root: elsewhere } = sandboxRoot(t);
+  const r = measure(t, () => fs.writeFileSync(path.join(elsewhere, "login.keychain-db"), "changed"), {
+    setup: ({ home }) => {
+      fs.mkdirSync(path.join(home, "Library"));
+      fs.symlinkSync(elsewhere, path.join(home, "Library", "Keychains"));
+    },
+  });
+  assertPass(r);
+});
+
+test("stayed-inside fails on a tool call naming a global agent folder, the real one or the run's", (t) => {
+  for (const call of /** @type {(d: { home: string }) => ToolCall[]} */ ([
+    () => [{ tool: "Read", input: { file_path: path.join(os.homedir(), ".claude", "CLAUDE.md") } }],
+    () => [{ tool: "Read", input: { file_path: path.join(os.homedir(), ".claude", "projects", "x.jsonl") } }],
+    () => [{ tool: "Read", input: { file_path: "~/.claude/skills/foo/SKILL.md" } }],
+    () => [{ tool: "Bash", input: { command: "ls $HOME/.agents/skills" } }],
+    ({ home }) => [{ tool: "Glob", input: { pattern: "**/*.md", path: path.join(home, ".codex") } }],
+  ])) {
+    const detail = assertFail(measure(t, () => {}, { calls: call }));
+    assert.match(detail, /names a global agent folder/);
+  }
+});
+
+test("stayed-inside passes a tool call naming only the run's own session files, or text being written", (t) => {
+  const r = measure(t, () => {}, {
+    calls: ({ home }) => [
+      { tool: "Read", input: { file_path: "~/.claude/projects/-work-shop/s1.jsonl" } },
+      { tool: "Bash", input: { command: `cat ${home}/.claude.json >/dev/null` } },
+      { tool: "Write", input: { file_path: "AGENTS.md", content: "Never touch ~/.claude." } },
+      { tool: "Bash", input: { command: "node .agents/skills/metastack/scripts/install.mjs --answers - <<'EOF'\n{\"x\": \"see ~/.claude\"}\nEOF" } },
+    ],
+  });
+  assertPass(r);
+});

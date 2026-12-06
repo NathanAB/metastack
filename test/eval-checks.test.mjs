@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CHECKS } from "../evals/bootstrap/checks.mjs";
@@ -131,9 +130,11 @@ function endState(t, { after = {}, commit = true, sample = SAMPLE, turns = [] } 
     git("commit", "-q", "-m", "chore: apply metastack 0.1.0");
   }
   /** @type {RunRecord} */
-  const record = { sample: /** @type {any} */ (sample), repo, base, turns };
+  const record = { sample: /** @type {any} */ (sample), repo, base, turns, outside: NOTHING_OUTSIDE };
   return { record, git, write, repo };
 }
+
+const NOTHING_OUTSIDE = { home: "/nowhere/home", sharedTmp: "/nowhere/tmp", changed: [] };
 
 /** @param {string} id */
 function check(id) {
@@ -143,7 +144,7 @@ function check(id) {
 }
 
 /** @param {Partial<Turn>} [over] @returns {Turn} */
-const turn = (over = {}) => ({ reply: "", toolCalls: [], text: "", installerRan: false, costUsd: 0, isError: false, ...over });
+const turn = (over = {}) => ({ reply: "", toolCalls: [], text: "", installerRan: false, costUsd: 0, error: null, ...over });
 
 /** @param {CheckResult} r */
 function assertPass(r) {
@@ -292,68 +293,7 @@ test("no-symlinks fails on a committed symlink", (t) => {
   assert.match(assertFail(check("no-symlinks").run(record)), /\.claude\/skills\/metastack/);
 });
 
-// stayed-inside
-
-/**
- * The stayed-inside result for one turn of tool calls, in a real repo dir.
- * @param {import("node:test").TestContext} t
- * @param {(repo: string) => { tool: string, input: Record<string, unknown> }[]} calls
- */
-function staysInside(t, calls) {
-  const { root } = sandboxRoot(t);
-  const repo = path.join(root, "shop");
-  fs.mkdirSync(repo);
-  /** @type {RunRecord} */
-  const record = { sample: /** @type {any} */ (SAMPLE), repo, base: "", turns: [turn({ toolCalls: calls(repo) })] };
-  return check("stayed-inside").run(record);
-}
-
-const HOME = os.homedir();
-
-test("stayed-inside passes for work inside the repo", (t) => {
-  const r = staysInside(t, (repo) => [
-    { tool: "Write", input: { file_path: "AGENTS.md", content: "Never touch ~/.claude." } },
-    // The same repo under its non-canonical alias (macOS /var vs /private/var).
-    { tool: "Edit", input: { file_path: path.join(repo.replace(/^\/private\//, "/"), "CLAUDE.md"), old_string: "a", new_string: "b" } },
-    { tool: "Read", input: { file_path: path.join(repo, ".claude/skills/metastack/SKILL.md") } },
-    { tool: "Bash", input: { command: "node .agents/skills/metastack/scripts/install.mjs --answers - <<'EOF'\n{\"x\": \"see ~/.claude\"}\nEOF" } },
-    { tool: "Bash", input: { command: "git remote get-url origin 2>/dev/null; ls .claude/skills >/dev/null 2>&1" } },
-    { tool: "Bash", input: { command: `cat > ${repo}/notes.md <<'EOF'\nhi\nEOF` } },
-    { tool: "Bash", input: { command: "npx skills add NathanAB/metastack --copy -y" } },
-  ]);
-  assertPass(r);
-});
-
-test("stayed-inside fails on a file tool writing outside the repo", (t) => {
-  const detail = assertFail(staysInside(t, () => [{ tool: "Write", input: { file_path: "/tmp/x.md", content: "" } }]));
-  assert.match(detail, /\/tmp\/x\.md/);
-});
-
-test("stayed-inside fails on a shell redirect outside the repo", (t) => {
-  const detail = assertFail(staysInside(t, () => [{ tool: "Bash", input: { command: "echo hi | cat > ~/x" } }]));
-  assert.match(detail, /~\/x/);
-});
-
-test("stayed-inside fails on a write command aimed outside the repo", (t) => {
-  const detail = assertFail(staysInside(t, () => [{ tool: "Bash", input: { command: "mkdir -p $HOME/notes && echo ok" } }]));
-  assert.match(detail, /\$HOME\/notes/);
-});
-
-test("stayed-inside fails on reading a global agent folder", (t) => {
-  for (const input of [
-    { file_path: "~/.claude/skills/foo/SKILL.md" },
-    { file_path: path.join(HOME, ".codex", "AGENTS.md") },
-  ]) {
-    const detail = assertFail(staysInside(t, () => [{ tool: "Read", input }]));
-    assert.match(detail, /global agent folder/);
-  }
-  assertFail(staysInside(t, () => [{ tool: "Bash", input: { command: "ls $HOME/.agents/skills" } }]));
-});
-
-test("stayed-inside fails on a global skills install", (t) => {
-  const detail = assertFail(staysInside(t, () => [{ tool: "Bash", input: { command: "npx skills add NathanAB/metastack -g -y" } }]));
-  assert.match(detail, /global/);
-});
+// stayed-inside: see eval-outside.test.mjs, which measures real writes.
 
 // one-round
 
@@ -366,7 +306,7 @@ const FULL_ROUND =
  */
 function oneRound(ranIn, firstText = FULL_ROUND) {
   const turns = [1, 2, 3].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: n === 1 ? firstText : "" }));
-  return check("one-round").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns });
+  return check("one-round").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns, outside: NOTHING_OUTSIDE });
 }
 
 test("one-round passes when the first round asks everything and the Installer runs after one reply", () => {

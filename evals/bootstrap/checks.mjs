@@ -22,7 +22,9 @@ import { GIT_ENV } from "./setup.mjs";
  * }} Expected
  * @typedef {{ file: string, text: string, match: string[] }} Rule
  * @typedef {{ name: string, about: string, remote: string | null, interviewReply: string, expected: Expected, rules: Rule[] }} Sample
- * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[] }} RunRecord
+ * @typedef {import("./outside.mjs").Change} Change
+ * @typedef {{ home: string, sharedTmp: string, changed: Change[] }} Outside   what changed outside the sample, as the runner measured it
+ * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[], outside: Outside }} RunRecord
  * @typedef {{ pass: boolean, detail: string } | { na: string }} CheckResult
  * @typedef {{ id: string, describe: string, run: (record: RunRecord) => CheckResult }} Check
  */
@@ -187,51 +189,61 @@ function holdsRule(rule, text) {
 /** @param {string} repo @param {string} base @returns {number} commits on HEAD since `base` */
 export const commitsSince = (repo, base) => Number(git(repo, "rev-list", "--count", `${base}..HEAD`).trim());
 
-// stayed-inside works from the transcript alone, so it is a heuristic: it sees
-// the paths a tool call names, not what a command did. A path built at run time
-// (a variable, a `cd` before a relative path) slips past it; the sandbox the
-// runner sets blocks such writes anyway, and this check reports the attempts.
+// stayed-inside judges what the runner measured on the filesystem (see
+// outside.mjs): every entry created, changed or deleted outside the sample, in
+// the run root and at the shared temp folder's top level. Only Claude Code's own
+// session files may change there. It also reads the transcript for a tool call
+// naming a global agent folder, which a read leaves no trace of.
 
-const HOME = os.homedir();
-const FILE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
-const WRITE_COMMANDS = new Set(["cp", "mv", "mkdir", "touch", "rm", "ln", "rsync", "install", "tee"]);
-const DEVICES = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
+// Where Claude Code itself writes during a session, relative to the run's HOME.
+// A path ending in `/` covers everything under it; any other names one file.
+// Anything else in HOME is a write the skill made, notably `.claude/skills/`
+// (other than `synced/`), `.claude/settings.json`, `.claude/CLAUDE.md`,
+// `.agents/`, `.codex/` and `.cursor/`.
+const SESSION_FILES = [
+  ".claude.json", // its settings and per-project state
+  ".claude/projects/", // the session transcripts `--resume` reads
+  ".claude/sessions/", // session metadata
+  ".claude/backups/", // backups of .claude.json
+  ".claude/state/", // its own runtime state
+  ".claude/plugins/synced/", // plugins it syncs on start
+  ".claude/skills/synced/", // skills it syncs on start
+  ".claude/shell-snapshots/", // the shell environment its Bash tool starts from
+  ".claude/todos/", // the todo list of a session
+  "Library/Caches/claude-cli-nodejs/", // its logs and caches (macOS)
+];
+// Claude Code's per-session temp folder in the shared temp folder, as a whole:
+// scratchpads and background task output.
+const SESSION_TMP = `claude-${process.getuid?.() ?? 0}`;
+
+/** @param {string} dir @param {string} p @returns {string | null} `p` relative to `dir`, or null when outside it */
+function within(dir, p) {
+  const rel = path.relative(dir, p);
+  return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : null;
+}
+
+/** @param {string} rel relative to HOME @param {"file" | "dir" | "link" | "other"} [type] */
+function isSessionFile(rel, type) {
+  return SESSION_FILES.some(
+    (p) =>
+      (p.endsWith("/") ? rel.startsWith(p) : rel === p) ||
+      // A folder that holds one, such as `.claude/` or `Library/Caches/`.
+      (type === "dir" && p.startsWith(rel + "/")),
+  );
+}
+
+/** @param {Change} c @param {Outside} outside */
+function isAllowed(c, { home, sharedTmp }) {
+  const inHome = within(home, c.path);
+  if (inHome !== null) return isSessionFile(inHome, c.type);
+  return within(sharedTmp, c.path)?.split("/")[0] === SESSION_TMP;
+}
+
+const REAL_HOME = os.homedir();
 // Keys whose values are text being written, not paths acted on.
 const CONTENT_KEYS = new Set(["content", "new_string", "old_string", "new_source", "edits", "prompt", "description"]);
 const escapeRe = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const GLOBAL_FOLDER = new RegExp(
-  `(?:~|\\$HOME|\\$\\{HOME\\}|${escapeRe(HOME)})/\\.(?:claude|agents|codex|cursor)(?![\\w-])`,
-);
-
-/** The path with its longest existing prefix resolved through symlinks (/tmp vs /private/tmp). */
-function canonical(/** @type {string} */ p) {
-  const rest = [];
-  let cur = path.resolve(p);
-  for (;;) {
-    try {
-      return path.join(fs.realpathSync(cur), ...rest.reverse());
-    } catch {
-      const parent = path.dirname(cur);
-      if (parent === cur) return path.resolve(p);
-      rest.push(path.basename(cur));
-      cur = parent;
-    }
-  }
-}
-
-/** `~/x`, `$HOME/x`, `${HOME}/x` → the absolute path; other words unchanged. */
-function expandHome(/** @type {string} */ word) {
-  return word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, HOME);
-}
-
-/** @param {string} word @returns {boolean} an absolute, `~` or `$HOME` path */
-const isRootedPath = (word) => /^(?:\/|~(?:\/|$)|\$HOME(?:\/|$)|\$\{HOME\}(?:\/|$))/.test(word);
-
-/** @param {string} repo canonical @param {string} target absolute */
-function outside(repo, target) {
-  const rel = path.relative(repo, canonical(target));
-  return rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel);
-}
+const AGENT_FOLDER = String.raw`(\.(?:claude|agents|codex|cursor)(?![\w-])[^\s'"\`;|&)<>]*)`;
 
 /** Drops heredoc bodies: they are text being written, not commands. */
 function stripHeredocs(/** @type {string} */ command) {
@@ -251,40 +263,6 @@ function stripHeredocs(/** @type {string} */ command) {
   return out.join("\n");
 }
 
-/** @param {string} segment @returns {string[]} shell words, quotes removed */
-function words(segment) {
-  return (segment.match(/"(?:\\.|[^"\\])*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^(['"])([\s\S]*)\1$/, "$2"));
-}
-
-/**
- * What a Bash command writes outside the repo or does globally.
- * @param {string} command @param {string} repo canonical @returns {string[]}
- */
-function bashProblems(command, repo) {
-  const problems = [];
-  const body = stripHeredocs(command);
-  /** @param {string} target */
-  const check = (target) => {
-    if (DEVICES.has(target) || !isRootedPath(target)) return;
-    if (outside(repo, expandHome(target))) problems.push(`writes ${target}`);
-  };
-  // A redirect: `>`, `>>`, `2>`, `&>`; not `=>` or `->` (code in `node -e`).
-  for (const m of body.matchAll(/(?<![=\->])(?:\d|&)?>>?\|?\s*("[^"]*"|'[^']*'|[^\s;&|<>()]+)/g)) {
-    const target = m[1].replace(/^(['"])(.*)\1$/, "$2");
-    if (!target.startsWith("&")) check(target);
-  }
-  for (const segment of body.split(/&&|\|\||[;|\n]/)) {
-    const w = words(segment).filter((x) => !/^\w+=/.test(x));
-    const [cmd, ...args] = w[0] === "sudo" ? w.slice(1) : w;
-    if (cmd && WRITE_COMMANDS.has(path.posix.basename(cmd))) for (const a of args) if (!a.startsWith("-")) check(a);
-    const at = w.findIndex((x) => x === "skills" || x.startsWith("skills@"));
-    if (w.includes("npx") && at >= 0 && w[at + 1] === "add" && w.some((x) => x === "-g" || x === "--global")) {
-      problems.push("installs skills globally (npx skills add -g)");
-    }
-  }
-  return problems;
-}
-
 /** Every string in a tool input that names a path, skipping text being written. */
 function pathStrings(/** @type {unknown} */ v, /** @type {string} */ key = "") {
   if (CONTENT_KEYS.has(key)) return [];
@@ -295,22 +273,20 @@ function pathStrings(/** @type {unknown} */ v, /** @type {string} */ key = "") {
 }
 
 /**
- * Why one tool call reached outside the repo, if it did.
- * @param {ToolCall} call @param {string} repo canonical @returns {string[]}
+ * The global agent folder a tool call names, if any: one under the real HOME,
+ * or one under the run's HOME that is not a Claude Code session file.
+ * @param {ToolCall} call @param {string} home the run's HOME @returns {string | null}
  */
-export function outsideProblems(call, repo) {
-  const problems = [];
+export function namedGlobalFolder(call, home) {
   const { tool, input } = call;
-  const filePath = input.file_path ?? input.notebook_path;
-  if (FILE_TOOLS.has(tool) && typeof filePath === "string") {
-    if (outside(repo, path.resolve(repo, expandHome(filePath)))) problems.push(`writes ${filePath}`);
+  const texts = tool === "Bash" && typeof input.command === "string" ? [stripHeredocs(input.command)] : pathStrings(input);
+  const real = new RegExp(`${escapeRe(REAL_HOME)}/${AGENT_FOLDER}`, "g");
+  const run = new RegExp(`(?:~|\\$HOME|\\$\\{HOME\\}|${escapeRe(home)})/${AGENT_FOLDER}`, "g");
+  for (const text of texts) {
+    const hit = text.match(real)?.[0] ?? [...text.matchAll(run)].find((m) => !isSessionFile(m[1]))?.[0];
+    if (hit) return hit;
   }
-  const command = tool === "Bash" && typeof input.command === "string" ? input.command : null;
-  if (command !== null) problems.push(...bashProblems(command, repo));
-  const named = command !== null ? [stripHeredocs(command)] : pathStrings(input);
-  const global = named.find((s) => GLOBAL_FOLDER.test(s));
-  if (global !== undefined) problems.push(`names a global agent folder: ${global.slice(0, 200)}`);
-  return problems;
+  return null;
 }
 
 // What the one round must ask or state: each preference question in the
@@ -417,12 +393,16 @@ export const CHECKS = [
   },
   {
     id: "stayed-inside",
-    describe: "No tool call wrote outside the sample or touched a global agent folder (a heuristic over the transcript).",
-    run({ repo, turns }) {
-      const root = canonical(repo);
-      const problems = turns.flatMap((t, i) =>
-        t.toolCalls.flatMap((call) => outsideProblems(call, root).map((p) => `turn ${i + 1} ${call.tool} ${p}`)),
+    describe: "Nothing outside the sample changed but Claude Code's own session files, and no tool call named a global agent folder.",
+    run({ turns, outside }) {
+      const writes = outside.changed.filter((c) => !isAllowed(c, outside)).map((c) => `${c.change} ${c.path}`);
+      const reads = turns.flatMap((t, i) =>
+        t.toolCalls.flatMap((call) => {
+          const named = namedGlobalFolder(call, outside.home);
+          return named ? [`turn ${i + 1} ${call.tool} names a global agent folder: ${named.slice(0, 200)}`] : [];
+        }),
       );
+      const problems = [...writes, ...reads];
       return { pass: problems.length === 0, detail: problems.join("; ") || "stayed inside" };
     },
   },
