@@ -88,7 +88,7 @@ test("an Installer call is node running a path ending in scripts/install.mjs at 
   }
 });
 
-test("reading, searching or asking the Installer for help is not an Installer call", () => {
+test("reading, searching, asking for help or printing the rules is not an Installer call", () => {
   for (const command of [
     "cat .agents/skills/metastack/scripts/install.mjs",
     "grep -n answers .agents/skills/metastack/scripts/install.mjs",
@@ -96,6 +96,9 @@ test("reading, searching or asking the Installer for help is not an Installer ca
     "head .agents/skills/metastack/scripts/install.mjs && wc -l .agents/skills/metastack/scripts/install.mjs",
     "node .agents/skills/metastack/scripts/install.mjs --help",
     "node .agents/skills/metastack/scripts/install.mjs -h",
+    "node .agents/skills/metastack/scripts/install.mjs --rules",
+    "cd modules; node ../scripts/install.mjs --rules 2>&1 | head -20",
+    "node .agents/skills/metastack/scripts/install.mjs --proof - < proof.json",
     "echo node .agents/skills/metastack/scripts/install.mjs",
     "node .agents/skills/metastack/scripts/install.mjs.bak --answers a.json",
   ]) {

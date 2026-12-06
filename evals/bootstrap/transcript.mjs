@@ -24,11 +24,13 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 // `node`, maybe with a path and flags, then a path ending in scripts/install.mjs,
 // at the start of a command (after optional VAR=value words); its arguments follow.
 const INSTALLER = /^(?:\w+=\S*\s+)*(?:\S*\/)?node(?:\s+-[\w-]+(?:=\S+)?)*\s+(['"]?)(?:[^\s'"]*\/)?scripts\/install\.mjs\1(?=\s|$)(.*)$/;
-const HELP = new Set(["--help", "-h"]);
+// Modes that print or prove and never bootstrap.
+const NOT_A_RUN = new Set(["--help", "-h", "--rules", "--proof"]);
 
 /**
  * A Bash call that runs the Installer: a command segment (split at `&&`, `||`,
- * `;`, `|`, `(`, newlines) starting with it, not only asking for its help.
+ * `;`, `|`, `(`, newlines) starting with it, not in a mode that only prints or
+ * proves: help, `--rules`, `--proof`.
  * @param {ToolCall} call
  */
 export function isInstallerCall(call) {
@@ -37,7 +39,7 @@ export function isInstallerCall(call) {
     const m = segment.trim().match(INSTALLER);
     if (!m) return false;
     const args = m[2].trim().split(/\s+/).filter(Boolean);
-    return !(args.length > 0 && args.every((a) => HELP.has(a)));
+    return !args.some((a) => NOT_A_RUN.has(a));
   });
 }
 
