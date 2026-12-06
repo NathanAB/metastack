@@ -16,6 +16,7 @@ Read the repository before saying anything. Find every trait below, and note the
 | Git remote | `git remote get-url origin` |
 | Instruction files | `AGENTS.md` and `CLAUDE.md` at any depth, `GEMINI.md`, `.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`, `.windsurfrules`, `CONTRIBUTING.md`, any coding-standards or style doc |
 | Hook runner | `.husky/`, `lefthook.yml`, `.pre-commit-config.yaml`, `simple-git-hooks` in `package.json`, `git config core.hooksPath` |
+| Local hooks | Files in `.git/hooks/` not ending in `.sample`, and Git LFS (`filter=lfs` in `.gitattributes`), whose hooks live there. Setting `core.hooksPath` stops them all |
 | Monorepo layout | `workspaces` in `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `nx.json`, `go.work`, a Cargo `[workspace]`. A folder with its own manifest outside the workspaces (a `services/api/pyproject.toml`) is a package too |
 | Name and description | The README's title and first paragraph, the root manifest's `name` and `description` |
 | Skill folder habit | Whether `.agents/skills/` or `.claude/skills/` is tracked in git or ignored |
@@ -30,7 +31,7 @@ Send the maintainer one message holding:
 - **The Engineering System it means:** the Tested Environment when every package is TypeScript on Bun, every UI is Vite with shadcn, and there is a UI; otherwise an Adapted Engineering System fitted to the stack you found.
 - **The repository's name and one-line description,** for the root map. Propose them from what you found.
 - **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
-- **The Guardrails:** each module with a `guardrail.json` (`modules/commit-gate/`, `modules/quality-gate/`), by its `question`, with its `default` as the recommendation. Say which tools each would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
+- **The opt-in modules:** each module with a `module.json` (`modules/commit-gate/`, `modules/quality-gate/`), by its `question`, with its `default` as the recommendation. Offer one whose `requires` names a repository trait only when that trait was found. A module with a `guardrail` key is a Guardrail: say which tools it would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
 - **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
 Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous.
@@ -57,7 +58,7 @@ One JSON object, with every value the maintainer confirmed:
 - Values are lowercase names. Use `null` for none found. The Installer labels the Tested Environment from exactly these spellings: `language` `typescript`, `runtime` `bun`, `ui.bundler` `vite`, `ui.components` `shadcn`. `ui.bundler` is the build tool or framework that serves the UI (`vite`, `next`, `astro`).
 - A single-package repository has one package, `"."`.
 - `remote` is `host/owner/name`: no scheme, user name or token.
-- `modules` lists the Guardrails the maintainer turned on. A declined one is left out, and nothing of it is written.
+- `modules` lists the opt-in modules the maintainer turned on. A declined one is left out, and nothing of it is written.
 - `repoOwned` lists every instruction file step 4 will write or edit, and every new file step 5 will write for a Guardrail: the root map, the coding standards, and any existing instruction file you change. Other files you touch, such as `.gitignore`, stay out of it.
 
 ## 4. Write the Repo-owned Files
@@ -82,7 +83,7 @@ The step is done when every rule in the inventory is found in exactly one file a
 
 ## 5. Set up and prove each Guardrail
 
-Run this after the Installer exits 0, before you write the root map's table. For each module the Manifest enables that has a `guardrail.json`, follow its `guide.md` to write the fitted check, then prove it with [guardrail-proof.md](guardrail-proof.md).
+Run this after the Installer exits 0, before you write the root map's table. For each module the Manifest enables whose `module.json` has a `guardrail` key, follow its `guide.md` to write the fitted check, then prove it with [guardrail-proof.md](guardrail-proof.md).
 
 Every tool a gate runs skips `.metastack/`, `skills-lock.json` and the skill folders (`.agents/` and the like): add them to each tool's ignore list (the formatter's, the linter's, the test runner's, the dead-code tool's). A tool that reads `.gitignore`, such as Prettier 3 or knip, needs no entry for a folder git ignores; ESLint and Vitest need one either way (Vitest: `--exclude '.agents/**'` in the gate's command, which keeps its default excludes). Run the repository's checks before and after: a check that passed before metastack was installed passes after. Format every file you wrote, the root map included, with the repository's formatter.
 

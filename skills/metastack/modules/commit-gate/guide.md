@@ -1,6 +1,6 @@
 # Commit gate
 
-**Principle.** Every commit, whoever makes it, is refused when a staged file fails format or lint. The check reads the staged version of each staged file and nothing else, so a commit touching only other files costs well under a second. It checks and never fixes, and each failure names the fix.
+**Principle.** Every commit is refused when a staged file fails format or lint. The hook applies once a clone's dependencies are installed: a bare `git clone`, or an install that skips scripts, has none, and the quality gate in CI catches what such a commit lets through. The check reads the staged version of each staged file and nothing else, so a commit touching only other files costs well under a second. It checks and never fixes, and each failure names the fix.
 
 **What it is made of.**
 
@@ -23,7 +23,8 @@ The known-good setup builds on the tools shadcn's Vite template already ships: P
    "*.{ts,tsx}": () => "tsc -b",
    ```
 
-5. Run `bun install`. Its `prepare` script points git at `.githooks/` (`git config core.hooksPath .githooks`): this is how a fresh clone gets the hook, the same way [husky](https://typicode.github.io/husky/get-started.html) installs itself.
+5. Before git is pointed at `.githooks/`, check the inspection's local hooks. Setting `core.hooksPath` stops every hook in `.git/hooks/`. When there are any, stop and tell the maintainer which, and switch only with their agreement: copy each hook they want to keep into `.githooks/` as a Repo-owned File. With Git LFS, run `git lfs install` after the switch: it writes its hooks into `core.hooksPath` ([git-lfs-install](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-install.adoc)); commit them.
+6. Run `bun install`. Its `prepare` script points git at `.githooks/` (`git config core.hooksPath .githooks`): this is how a fresh clone gets the hook, the same way [husky](https://typicode.github.io/husky/get-started.html) installs itself.
 
 ## With a hook runner already
 

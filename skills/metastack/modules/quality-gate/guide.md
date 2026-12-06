@@ -42,7 +42,9 @@ Run the command once before proving it. When it fails on code already in the rep
 | dead code | Baseline: list each existing finding in `knip.json`, with `ignoreFiles`, `ignoreIssues` or `ignoreDependencies`. | [knip configuration](https://knip.dev/reference/configuration) |
 | types, tests | Fix them in this bootstrap when they are few. Otherwise leave that check out of the command until they are fixed, and the Proof lists it as `unavailable` with the count. `tsc` and `bun test` have no baseline. | |
 
-A baseline is a Repo-owned File; record each one's path in the Proof's `baselines`. Add a rule to the coding standards: a new violation is fixed, never added to the baseline, and fixing an old one prunes it (`bunx eslint . --prune-suppressions`).
+A baseline is a Repo-owned File; record each one's path and the number of violations it holds in the Proof's `baselines`. Add a rule to the coding standards: a new violation is fixed, never added to the baseline, and fixing an old one prunes it (`bunx eslint . --prune-suppressions`).
+
+The gates don't stop a baseline from growing. Running `--suppress-all` again, or adding a file to knip's `ignoreFiles`, absorbs new violations, and both gates then pass. Tell the maintainer this limit, and that a baseline file's diff in review is where a new entry shows; the count in the Proof is the number to compare against.
 
 The commit gate on the same repository reads the same `eslint-suppressions.json`, so a staged file with an old violation passes there too.
 

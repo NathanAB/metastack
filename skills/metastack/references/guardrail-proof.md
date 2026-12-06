@@ -2,7 +2,7 @@
 
 Every enabled Guardrail is proven before bootstrap finishes: you plant violations, show each one refused with a message that names the fix, remove them, and hand the record to the Installer. Only the Installer writes the Manifest, and only a Guardrail with a recorded Proof goes in the root map's table.
 
-A Guardrail's module guide names what to plant and the command that must refuse it. `modules/<m>/guardrail.json` lists the `kinds` its Proof must cover and the `optionalKinds` it may cover.
+A Guardrail's module guide names what to plant and the command that must refuse it. The `guardrail` key of `modules/<m>/module.json` lists the `kinds` its Proof must cover and the `optionalKinds` it may cover.
 
 ## 1. Plant, run, remove: one kind at a time
 
@@ -28,14 +28,15 @@ node <skill folder>/scripts/install.mjs --proof - <<'EOF'
     { "kind": "types", "file": "src/planted-types.ts", "planted": "export const plantedType: number = \"not a number\"", "exitCode": 2, "message": "src/planted-types.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.", "fix": "Type 'string' is not assignable to type 'number'" }
   ],
   "unavailable": [ { "kind": "dead-code", "reason": "no dead-code tool exists for this stack" } ],
-  "baselines": [ { "file": "eslint-suppressions.json", "note": "12 existing lint violations recorded" } ]
+  "baselines": [ { "file": "eslint-suppressions.json", "count": 12, "note": "existing lint violations recorded" } ]
 }
 EOF
 ```
 
 - `planted` is the exact text you planted. The Installer refuses the Proof while that text is still in the file or staged.
 - `unavailable` is for a kind the repository's stack has no tool for, a kind left out of the gate with the maintainer's agreement (a type checker with no baseline on a repository that has type errors), and an optional kind the maintainer turned off. Give the reason in words the maintainer will recognise.
-- `baselines` is only for a Guardrail started from a baseline: one entry for each file that holds one.
+- `baselines` is only for a Guardrail started from a baseline: one entry for each file that holds one, with `count`, the number of existing violations it holds. A reviewer compares a later count against this one, since rerunning the baseline's command can grow it.
+- `command` and each `reason` are printed into the root map's table, so each is one line with no `|`.
 
 Exit 0 means the Proof is recorded. Exit 1 means it isn't: the Installer says why. Fix the cause and prove the Guardrail again, or leave it unproven.
 

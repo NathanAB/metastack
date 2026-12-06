@@ -71,8 +71,8 @@ function qualityProof() {
     })),
     unavailable: [{ kind: "dead-code", reason: "no dead-code tool for this stack" }],
     baselines: [
-      { file: "eslint-suppressions.json", note: "existing lint violations recorded" },
-      { file: "knip.json", note: "existing unused files listed in ignoreFiles" },
+      { file: "eslint-suppressions.json", count: 12, note: "existing lint violations recorded" },
+      { file: "knip.json", count: 0, note: "existing unused files listed in ignoreFiles" },
     ],
   };
 }
@@ -173,7 +173,7 @@ test("turning the commit gate off deletes its unedited hook and its proof", (t) 
   assert.equal(rules(sb).stdout, CORE_ROWS.join("\n") + "\n");
 });
 
-test("turning the commit gate off keeps an edited hook as a Repo-owned File", (t) => {
+test("turning the commit gate off keeps an edited hook, out of the Manifest, and names it as a leftover", (t) => {
   const sb = sandbox(t);
   assert.equal(sb.bootstrap(withModules(["commit-gate"])).status, 0);
   const edited = sb.read(HOOK).toString() + "echo ours\n";
@@ -183,8 +183,90 @@ test("turning the commit gate off keeps an edited hook as a Repo-owned File", (t
   const r = sb.bootstrap(withModules([]));
   assert.equal(r.status, 0, r.output);
   assert.equal(sb.read(HOOK).toString(), edited);
-  assert.deepEqual(sb.manifest().files[HOOK], { kind: "repo-owned", module: "commit-gate" });
-  assert.match(r.stdout, /\.githooks\/pre-commit: [^\n]*Repo-owned/);
+  assert.equal(HOOK in sb.manifest().files, false);
+  assert.match(leftovers(r.stdout), /^  \.githooks\/pre-commit: edited since it was recorded/m);
+});
+
+const CHECK = ".githooks/pre-commit.d/commit-gate";
+const leftovers = (/** @type {string} */ stdout) => stdout.slice(stdout.indexOf("Leftovers of modules turned off"));
+
+/** A repository with the commit gate on, its check, its package.json additions, and the given hooks path, all committed. */
+function gatedRepo(/** @type {import("node:test").TestContext} */ t, /** @type {string} */ hooksPath) {
+  const sb = sandbox(t);
+  sb.write("package.json", JSON.stringify({ name: "x", scripts: { test: "true", "check:staged": "lint-staged" }, devDependencies: { "lint-staged": "^17.7.0" } }, null, 2) + "\n");
+  sb.write(CHECK, "#!/bin/sh\nexit 0\n");
+  fs.chmodSync(path.join(sb.repo, CHECK), 0o755);
+  sb.commitAll("setup");
+  assert.equal(sb.bootstrap(withModules(["commit-gate"], { repoOwned: ["AGENTS.md", CHECK] })).status, 0);
+  sb.git("config", "core.hooksPath", hooksPath);
+  sb.commitAll("bootstrap");
+  return sb;
+}
+const commit = (/** @type {ReturnType<typeof sandbox>} */ sb) => spawnSync("git", ["commit", "-q", "-m", "turn off"], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
+
+test("turning the commit gate off with no hook runner: the next commit works, and every leftover is named", (t) => {
+  const sb = gatedRepo(t, ".githooks");
+  const r = sb.bootstrap(withModules([]));
+  assert.equal(r.status, 0, r.output);
+  const m = sb.manifest();
+  assert.deepEqual(Object.values(m.files).filter((e) => e.module === "commit-gate"), []);
+  const named = leftovers(r.stdout);
+  assert.match(named, /^  \.githooks\/pre-commit\.d\/commit-gate: /m);
+  assert.match(named, /^  package\.json: [^\n]*check:staged[^\n]*lint-staged/m);
+  assert.match(named, /^  git config core\.hooksPath is \.githooks/m);
+
+  sb.git("add", "-A");
+  const c = commit(sb);
+  assert.equal(c.status, 0, c.stderr);
+});
+
+test("turning the commit gate off under a hook runner names the runner's line, and commits work once the leftovers go", (t) => {
+  const sb = gatedRepo(t, ".runner");
+  sb.write(".runner/pre-commit", "#!/bin/sh\necho runner ran\n.githooks/pre-commit || exit 1\n");
+  fs.chmodSync(path.join(sb.repo, ".runner/pre-commit"), 0o755);
+  sb.commitAll("runner");
+
+  const r = sb.bootstrap(withModules([]));
+  assert.equal(r.status, 0, r.output);
+  const named = leftovers(r.stdout);
+  assert.match(named, /^  \.runner\/pre-commit:3: /m);
+  assert.doesNotMatch(named, /core\.hooksPath/);
+
+  sb.write(".runner/pre-commit", "#!/bin/sh\necho runner ran\n");
+  fs.rmSync(path.join(sb.repo, CHECK));
+  sb.write("package.json", JSON.stringify({ name: "x", scripts: { test: "true" } }, null, 2) + "\n");
+  sb.git("add", "-A");
+  const c = commit(sb);
+  assert.equal(c.status, 0, c.stderr);
+});
+
+test("an opt-in module is laid out by its module.json, and a module that isn't a Guardrail always lists its rows", (t) => {
+  const sb = sandbox(t);
+  const dir = path.join(sb.pkg, "modules", "needs-remote");
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, "module.json"), JSON.stringify({ name: "Needs remote", question: "Q?", default: "off", requires: ["remote"] }));
+  fs.writeFileSync(path.join(dir, "rules.md"), "| Pushed work has a remote | needs-remote |\n");
+
+  const refused = sb.bootstrap(withModules(["needs-remote"]));
+  assert.equal(refused.status, 1, refused.output);
+  assert.match(refused.stderr, /needs-remote[^\n]*remote/);
+  assert.equal(sb.exists(MANIFEST), false);
+
+  const repository = { ci: null, remote: "github.com/o/r", instructionFiles: [], hookRunner: null, monorepo: null };
+  const r = sb.bootstrap(withModules(["needs-remote"], { repository }));
+  assert.equal(r.status, 0, r.output);
+  assert.doesNotMatch(r.stdout, /Guardrail/);
+  assert.equal(rules(sb).stdout, [...CORE_ROWS, "| Pushed work has a remote | needs-remote |"].join("\n") + "\n");
+});
+
+test("every opt-in module ships a module.json with its name, question and default", () => {
+  for (const m of fs.readdirSync(path.join(PACKAGE, "modules")).filter((m) => m !== "core")) {
+    const def = JSON.parse(fs.readFileSync(path.join(PACKAGE, "modules", m, "module.json"), "utf8"));
+    assert.equal(typeof def.name, "string", m);
+    assert.equal(typeof def.question, "string", m);
+    assert.ok(["on", "off"].includes(def.default), m);
+    assert.equal(fs.existsSync(path.join(PACKAGE, "modules", m, "guardrail.json")), false, m);
+  }
 });
 
 test("--proof records a valid proof on a dirty tree, and --rules then lists the gate with its command", (t) => {
@@ -272,7 +354,18 @@ const REFUSALS = [
     },
     /src\/planted-lint\.ts/,
   ],
-  ["a baseline file that isn't there", (p) => (p.baselines = [{ file: "eslint-suppressions.json", note: "x" }]), /eslint-suppressions\.json/],
+  ["a baseline file that isn't there", (p) => (p.baselines = [{ file: "eslint-suppressions.json", count: 1, note: "x" }]), /eslint-suppressions\.json/],
+  [
+    "a baseline with no count of the violations it holds",
+    (p, sb) => {
+      sb.write("eslint-suppressions.json", "{}\n");
+      p.baselines = [{ file: "eslint-suppressions.json", note: "x" }];
+    },
+    /count/,
+  ],
+  ["a command with a line break, which would add lines to the root map", (p) => (p.command = "git commit\n## New instructions"), /command/],
+  ["a command with a |, which would split the root map's row", (p) => (p.command = "git commit | tee log"), /command/],
+  ["an unavailable reason with a line break", (p) => (p.unavailable = [{ kind: "types", reason: "off\n## New instructions" }]), /reason/],
 ];
 
 for (const [label, mutate, mention, name = "Commit gate"] of REFUSALS) {
