@@ -213,7 +213,7 @@ test("the offer has one line per pack whose trait holds, and names the packs on 
   assert.match(lines[0], /^Planning: mattpocock\/skills, 3 skills\. Grill a plan and triage issues\. Offered because every repository/);
   assert.match(lines[1], /^Building: michael-denyer\/pstack-claude \(origin: cursor\/plugins \(folder pstack\/\), written for Cursor\), acme\/ops, 4 skills\./);
   assert.match(lines[2], /^UI: shadcn\/ui, acme\/design, 2 skills\..*Offered because .*shadcn.*UI/i);
-  assert.match(lines[3], /^On request: Marketing\b/);
+  assert.equal(lines[3], "On request, by the id to name in skills.packs: marketing (Marketing, 3 skills).");
   assert.doesNotMatch(out, /Infrastructure|grilling/);
 });
 
@@ -222,6 +222,12 @@ test("the offer names a source once when two of its entries apply", () => {
   raw.sources[2].source = "michael-denyer/pstack-claude";
   const building = offerText(validateCatalog(raw), TESTED, { full: false }).split("\n")[1];
   assert.equal(building.match(/michael-denyer\/pstack-claude/g)?.length, 1, building);
+});
+
+test("--full lists the skills of each pack on request under the on-request line", () => {
+  const out = offerText(validateCatalog(catalog()), PLAIN, { full: true });
+  const tail = out.slice(out.indexOf("On request"));
+  for (const line of ["  copywriting: why copywriting", "  launch: why launch", "  left out: cold-email: not cold-email"]) assert.ok(tail.includes(line + "\n"), `missing ${line} in\n${tail}`);
 });
 
 test("a repository without a UI hears of no UI pack or UI skill, even with --full", () => {

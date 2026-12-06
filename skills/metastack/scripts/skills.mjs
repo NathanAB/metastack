@@ -55,6 +55,7 @@ const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v)
 const isText = (v) => typeof v === "string" && v.trim() !== "";
 const lower = (/** @type {unknown} */ v) => (typeof v === "string" ? v.trim().toLowerCase() : v);
 const short = (/** @type {string} */ rev) => rev.slice(0, 7);
+const skillCount = (/** @type {Entry[]} */ entries) => ((n) => `${n} skill${n === 1 ? "" : "s"}`)(entries.reduce((n, e) => n + e.skills.length, 0));
 const packagesOf = (/** @type {Traits} */ t) => Object.values(t.packages ?? {});
 const infrastructure = (/** @type {Traits} */ t) =>
   Array.isArray(t.repository?.infrastructure) ? t.repository.infrastructure.map(lower) : [];
@@ -195,6 +196,11 @@ export function selectSkills(c, traits, choice) {
   return ownedNames(c).filter((n) => picked.has(n) || added.has(n));
 }
 
+/** Each chosen skill and each excluded one of these entries, with its reason, once. */
+const skillLines = (/** @type {Entry[]} */ entries) => [
+  ...new Set(entries.flatMap((e) => [...e.skills.map((s) => `  ${s.name}: ${s.why}`), ...e.excluded.map((s) => `  left out: ${s.name}: ${s.why}`)])),
+];
+
 /**
  * What the Bootstrap Skill shows the maintainer: one line per pack whose trait
  * holds, then the packs available on request. `full` adds each skill and why.
@@ -209,18 +215,17 @@ export function offerText(c, traits, { full }) {
     const named = new Map();
     for (const e of entries) if (e.origin || !named.has(lower(e.source))) named.set(lower(e.source), e.origin ? `${e.source} (origin: ${e.origin})` : e.source);
     const sources = [...named.values()].join(", ");
-    const count = entries.reduce((n, e) => n + e.skills.length, 0);
+
     const because = [...new Set(entries.map((e) => TRAITS[e.when].because))].join("; ");
-    out.push(`${pack.title}: ${sources}, ${count} skills. ${pack.summary} Offered because ${because}.`);
-    if (!full) continue;
-    for (const e of entries) {
-      for (const s of e.skills) out.push(`  ${s.name}: ${s.why}`);
-      for (const s of e.excluded) out.push(`  left out: ${s.name}: ${s.why}`);
-    }
+    out.push(`${pack.title}: ${sources}, ${skillCount(entries)}. ${pack.summary} Offered because ${because}.`);
+    if (full) out.push(...skillLines(entries));
   }
   const onRequest = Object.keys(c.packs).filter((id) => c.sources.some((e) => e.pack === id && e.when === "on-request"));
   if (onRequest.length > 0) {
-    out.push(`On request: ${onRequest.map((id) => c.packs[id].title).join(", ")}. Name a pack to add it.`);
+    const entriesOf = (/** @type {string} */ id) => c.sources.filter((e) => e.pack === id);
+    const packs = onRequest.map((id) => `${id} (${c.packs[id].title}, ${skillCount(entriesOf(id))})`);
+    out.push(`On request, by the id to name in skills.packs: ${packs.join(", ")}.`);
+    if (full) for (const id of onRequest) out.push(...skillLines(entriesOf(id)));
   }
   return out.join("\n") + "\n";
 }
