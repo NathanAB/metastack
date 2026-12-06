@@ -26,3 +26,4 @@ jobs:
         env:
           METASTACK_SKILLS_CLI: "1"
           METASTACK_TESTED_ENV: "1"
+          GITHUB_TOKEN: ${{ github.token }}

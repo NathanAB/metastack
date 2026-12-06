@@ -1,0 +1,40 @@
+# Upstream Skills: install, set up, Update
+
+Run this after the Installer exits 0. `catalog.json` in this skill's folder is the Catalog: each source metastack composes, the revision a metastack release reviewed, the skills chosen from it, the traits that call for it, and why the rest are left out. `scripts/skills.mjs` turns the Catalog and the Manifest into skills CLI commands; you never run `npx skills add` or `npx skills remove` for a Catalog skill yourself.
+
+## 1. Apply
+
+From the repository root:
+
+- **Bootstrap, or changed preferences:** pass the same answers JSON the Installer got.
+
+  ```sh
+  node <skill folder>/scripts/skills.mjs apply --answers - <<'EOF'
+  <answers JSON>
+  EOF
+  ```
+
+- **Update:** run it with no `--answers`. The Manifest holds the traits, the maintainer's changes to the recommended skills, and which skills metastack installed; the new Catalog turns those into this revision's selection.
+
+It installs each chosen skill into this repository at its pinned revision, moves a skill whose pin a newer release changed, removes one the Catalog dropped, installs one the Catalog newly chose for a pack in use, and leaves every skill the maintainer installed on their own as it is. It checks each installed skill against the content hash the Catalog recorded, and records the choice and the skills metastack installed in the Manifest. When anything fails, it puts the skill folders and `skills-lock.json` back as they were.
+
+Act on its exit code:
+
+- **0, done.** Relay its summary: one line per skill, saying installed, moved, removed, unchanged, or left as the maintainer's.
+- **1, error.** Relay the message. When it names a problem in the answers (an unknown pack or skill), fix the answers and run it again. When it lists lines for `.gitignore`, add them and run it again. Otherwise relay the message and stop.
+- **3, edited skills.** Nothing was changed. Show the maintainer each skill it lists and ask, for each, whether to take metastack's version (their edits are lost) or keep theirs (it becomes their skill, and later Updates leave it alone). Run it again with `--take <skill>` or `--keep <skill>` for each.
+
+The step is done when it exits 0.
+
+## 2. Run each pack's own setup
+
+When the summary ends with setup skills to run, run each one now, in the order given. Each pack's setup is run, never copied: read the installed skill's `SKILL.md` and follow it, even when it is marked for the maintainer to start, because the maintainer started it by confirming the bootstrap.
+
+- Answer each question it asks from what the maintainer already confirmed: the git remote, the traits, the preferences. Ask the maintainer only a question that round didn't settle, all such questions in one message. When every answer came from that round, skip the setup skill's own draft-and-confirm step.
+- Keep every write inside this repository. When a setup skill offers to write to a global agent folder or anything else outside the repository, take its in-repository option, or skip that part and tell the maintainer.
+- **On an empty repository**, decline every offer to create a verification or formal-verification skill: there is nothing to run yet. Tell the maintainer to run the building pack's setup again once the app runs.
+- **A root instruction file a setup skill creates or edits** for a Harness that reads only its own file keeps `@AGENTS.md` as its first line, so the root map still loads there.
+
+Files a setup skill writes belong to that pack's setup, not to the rule inventory of [bootstrap.md](bootstrap.md) step 4, which covers the instruction files the repository had before.
+
+The step is done when every setup skill listed has finished, and the files it wrote are part of the change.

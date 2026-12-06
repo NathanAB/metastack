@@ -149,6 +149,9 @@ test("everything metastack ships for a repository uses capability language, not 
     if (!fs.statSync(file).isFile()) continue;
     assert.doesNotMatch(fs.readFileSync(file, "utf8"), banned, rel);
   }
+  assert.doesNotMatch(fs.readFileSync(path.join(PACKAGE, "references", "upstream-skills.md"), "utf8"), banned, "references/upstream-skills.md");
+  const catalog = JSON.parse(fs.readFileSync(path.join(PACKAGE, "catalog.json"), "utf8"));
+  for (const e of catalog.sources) for (const s of e.skills) assert.doesNotMatch(s.why, banned, `catalog.json: ${e.id}: ${s.name}`);
 });
 
 /** Bootstraps, then edits the recorded choices as an older revision might have left them. */
