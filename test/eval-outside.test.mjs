@@ -81,6 +81,7 @@ test("stayed-inside passes for work in the sample and Claude Code's own session 
       ".claude/projects/-work-shop/s1.jsonl",
       ".claude/sessions/s1.json",
       ".claude/skills/synced/x",
+      ".claude/plugins/plugin-directory-cache-v2.json",
       ".claude/.last-cleanup",
       ".config/git/ignore",
       ".npm/_logs/debug-0.log",
@@ -95,6 +96,8 @@ test("stayed-inside passes for work in the sample and Claude Code's own session 
     // Claude Code's own temp folder for the run (CLAUDE_CODE_TMPDIR): scratchpads and sandbox sockets.
     sh(`mkdir -p ${tmp}/claude-${UID}/-work-shop/s1/scratchpad && echo '{}' > ${tmp}/claude-${UID}/-work-shop/s1/scratchpad/answers.json`);
     sh(`mkdir -p ${tmp}/cc-socks && touch ${tmp}/cc-socks/1580.sock`);
+    // The sandbox's sockets stay in the shared /tmp, one folder per user.
+    sh(`mkdir -p ${shared}/cc-socks-${UID} && touch ${shared}/cc-socks-${UID}/1581.sock`);
     // Other Claude Code sessions on the machine, in the shared per-user temp folder.
     sh(`mkdir -p ${shared}/claude-${UID}/-other-project && touch ${shared}/claude-${UID}/-other-project/x ${shared}/claude-${UID}/cache-break-state-0086a484.json`);
   });

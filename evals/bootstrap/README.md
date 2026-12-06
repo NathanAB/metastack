@@ -84,6 +84,7 @@ Claude Code writes its own session files during a run. These are allowed, and no
 | `HOME/.claude/shell-snapshots/` | The shell environment its Bash tool starts from |
 | `HOME/.claude/todos/` | A session's todo list |
 | `HOME/.claude/plugins/synced/`, `skills/synced/` | Plugins and skills it syncs at start |
+| `HOME/.claude/plugins/plugin-directory-cache-v2.json` | Its cache of the plugin directory |
 | `HOME/.claude/.cc-writes/`, `bridge-spawn/`, `dev-mods/`, `seed-admin/`, `ssh/` | Empty folders it makes at start |
 | `HOME/.claude/.last-cleanup` | When it last cleaned up old sessions |
 | `HOME/.config/anthropic/` | An empty folder it makes at start |
@@ -93,8 +94,9 @@ Claude Code writes its own session files during a run. These are allowed, and no
 | `TMPDIR/node-compile-cache/` | Node's compile cache, written by that `npm root --global` |
 | `TMPDIR/claude-<uid>/` | Its temp folder per session, moved here by `CLAUDE_CODE_TMPDIR`: scratchpads and background task output |
 | `TMPDIR/cc-socks/` | Its sandbox's proxy sockets, moved here the same way |
+| `/tmp/cc-socks-<uid>/` | Its sandbox's proxy sockets, one folder per user, shared by every session. `CLAUDE_CODE_TMPDIR` doesn't move it |
 
-Nothing is allowed in the shared `/tmp` or `/tmp/claude-<uid>/`. A file the agent's shell writes to `$TMPDIR`, such as an `answers.json` to pipe into the Installer, lands in `/tmp/claude-<uid>/` and fails the run.
+Nothing else is allowed in the shared `/tmp`, and nothing in `/tmp/claude-<uid>/`. A file the agent's shell writes to `$TMPDIR`, such as an `answers.json` to pipe into the Installer, lands in `/tmp/claude-<uid>/` and fails the run.
 
 The list comes from one real run on Claude Code 2.1.310, plus locations a probe of `claude -p` saw. A newer Claude Code may write somewhere new. Then every run fails `stayed-inside` on the same Claude Code path, and that path goes in the list.
 

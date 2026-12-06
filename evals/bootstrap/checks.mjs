@@ -216,6 +216,7 @@ const SESSION_FILES = {
     ".claude/shell-snapshots/", // the shell environment its Bash tool starts from
     ".claude/todos/", // the todo list of a session
     ".claude/plugins/synced/", // plugins it syncs on start (seen by the probe)
+    ".claude/plugins/plugin-directory-cache-v2.json", // its cache of the plugin directory (seen in a full run)
     ".claude/skills/synced/", // skills it syncs on start (seen by the probe)
     ".claude/.cc-writes/", // empty folders it makes at start
     ".claude/bridge-spawn/",
@@ -233,10 +234,12 @@ const SESSION_FILES = {
     `claude-${process.getuid?.() ?? 0}/`, // its per-session temp folder (CLAUDE_CODE_TMPDIR): scratchpads, task output
     "cc-socks/", // its sandbox's proxy sockets
   ],
-  // Nothing: with CLAUDE_CODE_TMPDIR set, the run's Claude Code writes nothing
-  // in the shared temp folder, and other sessions' entries are left out when
-  // it is measured (outside.mjs).
-  sharedTmp: [],
+  // With CLAUDE_CODE_TMPDIR set, the run's Claude Code writes only its sandbox
+  // sockets in the shared temp folder. Other sessions' entries in its
+  // `claude-<uid>/` are left out when it is measured (outside.mjs).
+  sharedTmp: [
+    `cc-socks-${process.getuid?.() ?? 0}/`, // its sandbox's proxy sockets, one folder per user, which CLAUDE_CODE_TMPDIR doesn't move (seen in a full run)
+  ],
 };
 
 /** @param {string} dir @param {string} p @returns {string | null} `p` relative to `dir`, or null when outside it */
