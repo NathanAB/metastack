@@ -13,6 +13,8 @@ Read the repository before saying anything. Find every trait below, and note the
 | UI, per package | `vite.config.*`, `next.config.*`, `astro.config.*`, `index.html`; `components.json` means shadcn; react, vue or svelte in dependencies |
 | Database, per package | `prisma/`, `drizzle.config.*`, `supabase/`, a migrations folder, a database client in dependencies, a database service in a compose file |
 | CI provider | `.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`, `azure-pipelines.yml`, `bitbucket-pipelines.yml`, `.buildkite/` |
+| Update bot | `.github/dependabot.yml`, `renovate.json`, `.renovaterc*`, `.github/renovate.json*`, a `renovate` key in `package.json` |
+| Environment secrets | `.env.example`, `.env.schema`, and env files by name only (`git ls-files` and `ls -a`, never their contents: `.env` and `.env.local` hold real values); code reading the environment (`process.env`, `import.meta.env`, `Bun.env`, `os.environ`, `os.Getenv`). Note whether an env file holding values is tracked in git |
 | Git remote | `git remote get-url origin` |
 | Default branch | `git symbolic-ref --short refs/remotes/origin/HEAD` without its `origin/`; with no remote, the current branch |
 | Install command | The command that installs the locked dependencies without changing the lockfile: `bun install --frozen-lockfile`, `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --immutable`, `uv sync --locked`. In a monorepo, one command line that installs every package, each from its own folder. `null` when there is nothing to install |
@@ -36,7 +38,7 @@ Send the maintainer one message holding:
 - **The repository's name and one-line description,** for the root map. Propose them from what you found.
 - **The Upstream Skills:** the output of `node <skill folder>/scripts/skills.mjs offer --answers -`, with `{ "traits": <the traits you found> }` on stdin. It summarizes each pack the traits call for and names the packs available on request. Tell the maintainer they can ask for the full skill list (the same command with `--full`), add or drop any skill, or ask for another pack. Skills already installed stay theirs: Metastack leaves them as they are and doesn't mark them.
 - **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
-- **The opt-in modules:** each folder under `modules/` with a `module.json`, by its `question`, with its `default` as the recommendation. Offer one whose `requires` names a trait only when the repository or a package has it: the Closed Design System's `ui` holds when any package has a UI. Ask each question in the `choices.json` of a module the maintainer turns on, such as the Closed Design System's visual-restraint rules, in the same round. A module with a `guardrail` key is a Guardrail: for one whose `trigger` is `command`, propose its command (its guide says how); say which tools it would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
+- **The opt-in modules:** each folder under `modules/` with a `module.json`, by its `question`, with its `default` as the recommendation. Offer one whose `requires` names a trait only when the repository or a package has it: the Closed Design System's `ui` holds when any package has a UI. Follow each module's guide's "When to offer it": secret safety needs environment secrets, and supply-chain defaults are fitted to the package manager and CI found, naming each protection that the package manager's version or the CI provider can't give. Ask each question in the `choices.json` of a module the maintainer turns on, such as the Closed Design System's visual-restraint rules, in the same round. A module with a `guardrail` key is a Guardrail: for one whose `trigger` is `command` or `install`, propose its command (its guide says how); say which tools it would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
 - **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
 Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous. When a correction changes a trait, run `offer` again and carry the new packs into the answers without another round.
@@ -48,16 +50,16 @@ One JSON object, with every value the maintainer confirmed:
 ```json
 {
   "traits": {
-    "repository": { "ci": "github-actions", "remote": "github.com/acme/app", "instructionFiles": ["AGENTS.md"], "hookRunner": "husky", "monorepo": "bun-workspaces", "defaultBranch": "main", "installCommand": "bun install --frozen-lockfile", "infrastructure": ["terraform", "docker"] },
+    "repository": { "ci": "github-actions", "remote": "github.com/acme/app", "instructionFiles": ["AGENTS.md"], "hookRunner": "husky", "monorepo": "bun-workspaces", "defaultBranch": "main", "installCommand": "bun install --frozen-lockfile", "infrastructure": ["terraform", "docker"], "updateBot": "dependabot", "envSecrets": [".env.example", "apps/web/src/env.ts"] },
     "packages": {
       "apps/web": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": { "framework": "react", "bundler": "vite", "components": "shadcn" }, "database": null },
       "packages/db": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": null, "database": "postgres" }
     }
   },
-  "modules": ["commit-gate", "quality-gate", "worktree"],
-  "commands": { "quality-gate": "bun run check" },
+  "modules": ["commit-gate", "quality-gate", "secret-safety", "supply-chain", "worktree"],
+  "commands": { "quality-gate": "bun run check", "supply-chain": "bun install" },
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
-  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", "tsconfig.test.json", ".github/workflows/quality-gate.yml"],
+  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", "tsconfig.test.json", ".github/workflows/quality-gate.yml", ".env.schema", ".githooks/pre-commit.d/secret-safety", ".secretlintrc.json", ".secretlintignore", "lint-staged.secret-safety.config.mjs", "bunfig.toml"],
   "skills": { "packs": ["research"], "add": [], "drop": ["retro"] },
   "skillFolders": "committed"
 }
@@ -67,7 +69,8 @@ One JSON object, with every value the maintainer confirmed:
 - A single-package repository has one package, `"."`.
 - `remote` is `host/owner/name`: no scheme, user name or token.
 - `modules` lists the opt-in modules the maintainer turned on. A declined one is left out, and nothing of it is written.
-- `commands` gives, for each enabled Guardrail whose `trigger` is `command`, the command the maintainer confirmed. The Installer refuses answers without it.
+- `commands` gives, for each enabled Guardrail whose `trigger` is `command` or `install`, the command the maintainer confirmed. The Installer refuses answers without it.
+- `envSecrets` lists the paths that show environment secrets, or `null` when none were found. `updateBot` is `dependabot`, `renovate` or `null`.
 - `infrastructure` lists the infrastructure tools found, by the lowercase names in step 1 (`terraform`, `docker`, `packer`, `pulumi`, `cdk`), or `[]`.
 - `skills` holds only the maintainer's changes to what `offer` recommended: `packs` they asked for, Catalog skills to `add`, and skills to `drop`. Leave each list empty when they took the recommendation.
 - `skillFolders` is `committed` or `ignored`: the repository's habit, or the maintainer's answer.

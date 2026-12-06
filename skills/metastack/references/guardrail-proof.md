@@ -2,7 +2,11 @@
 
 Every enabled Guardrail is proven before bootstrap finishes. You choose what to plant. The Installer plants it, runs the Guardrail, checks that it refused with output naming the planted file and the fix, removes the plant, and records the result in the Manifest. Only a proven Guardrail goes in the root map's table.
 
-The `guardrail` key of `modules/<m>/module.json` lists the `kinds` a Proof must cover, the `optionalKinds` it may cover, and the `trigger` the Installer runs: `commit` is a real `git commit` with only the planted file staged; `command` is the command the Manifest records for that Guardrail, from the answers' `commands`.
+The `guardrail` key of `modules/<m>/module.json` lists the `kinds` a Proof must cover, the `optionalKinds` it may cover, the `settings` (protections a tool's setting gives, which can't be planted but can be listed as unavailable; one with `evidence` gets its root map row only while one of the named files holds the named text), and the `trigger` the Installer runs:
+
+- `commit` is a real `git commit` with only the planted file staged.
+- `command` is the command the Manifest records for that Guardrail, from the answers' `commands`.
+- `install` is the command the Manifest records too, an install, run inside the planted project's own new folder. The Installer serves two made-up packages from a registry on `127.0.0.1` and points every package manager at it: `metastack-planted-fresh`, published the moment it is asked for, and `metastack-planted-script`, years old, with an install script. The plant is `planted-<name>/package.json` holding only `private`, `name`, `version`, `packageManager` and `dependencies`, with one dependency: the made-up package the module's `fixtures` names for that kind, at exactly `1.0.0`. The Installer checks this on every Proof it is given and on every Proof it replays from the Manifest, so a plant can't carry a script or reach another host. It copies the root `package.json` fields the module's `packageFields` names for the repository's package manager (the packages' `packageManager` trait) into the plant, refusing the Proof while one is missing, and the repository's settings files the module's `config` names into that folder, keeps the package manager's home and caches inside it, and removes the whole folder afterwards. A plant depending on `metastack-planted-fresh` must be refused with output naming it and holding the fix; one depending on `metastack-planted-script` must leave its install script unrun, with output holding the fix.
 
 ## 1. Choose what to plant
 
@@ -31,7 +35,7 @@ EOF
 
 - Exit 0 means every planted violation was refused. The Proof is recorded with each exit code and the lines the Guardrail printed.
 - Exit 1 means nothing was recorded, and the Installer says why. When the output didn't hold the `fix` words, it prints that output: take the words from it and run again. When the Guardrail let a violation through, or its output didn't name the planted file, fix the Guardrail, not the plan.
-- `unavailable` is for a kind the repository's stack has no tool for, a kind left out of the gate with the maintainer's agreement (a type checker with no baseline on a repository that has type errors), and an optional kind the maintainer turned off. Give the reason in words the maintainer will recognise, on one line with no `|`.
+- `unavailable` is for a kind or setting the repository's stack has no tool for, a kind left out of the gate with the maintainer's agreement (a type checker with no baseline on a repository that has type errors), and an optional kind the maintainer turned off. Give the reason in words the maintainer will recognise, on one line with no `|`.
 - `baselines` is only for a Guardrail started from a baseline: one entry for each file that holds one, with `count`, the number of existing violations it holds. A reviewer compares a later count against this one, since rerunning the baseline's command can grow it.
 
 The Installer removes each planted file, unstages it and undoes any commit it made. Ctrl-C or a `kill` stops the Guardrail run too, cleans up, and exits non-zero with nothing recorded. Each run gets 600 seconds; for a slower Guardrail, set `METASTACK_PROOF_TIMEOUT` to more seconds. A run killed outright is finished by the next Installer run other than `--rules`, once the Guardrail run it started has ended.

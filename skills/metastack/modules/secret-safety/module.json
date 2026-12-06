@@ -1,0 +1,12 @@
+{
+  "name": "Secret safety",
+  "question": "Turn on secret safety? The environment is declared in a schema, agents inspect it with sensitive values redacted, and once a clone's dependencies are installed a commit is refused when a staged file holds a credential or the value of one of the repository's own secrets.",
+  "default": "on",
+  "requires": ["envSecrets"],
+  "sharedFiles": { "commit-gate": [".githooks/pre-commit"] },
+  "guardrail": {
+    "trigger": "commit",
+    "kinds": ["staged-secret"],
+    "optionalKinds": []
+  }
+}
