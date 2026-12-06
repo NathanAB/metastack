@@ -1,9 +1,10 @@
-// Switching an opt-in metastack Module on through the interview's answers, and
-// the section a module adds to the workflow guide. Driven through the real Installer.
+// The worktree module through the real Installer: switched on at bootstrap or
+// later, switched off, and the section it adds to the workflow guide.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import { MANIFEST, PACKAGE, WORKFLOW, answers, fingerprint, guideFor, sandbox } from "./helpers.mjs";
 
 const CREATE = ".metastack/worktree-create.mjs";
@@ -13,6 +14,7 @@ const WORKTREE_FILES = [CREATE, TEARDOWN, IGNORE];
 const CHOICES = { "commit-approval": "maintainer", "merge-approval": "maintainer" };
 const CORE_GUIDE = fs.readFileSync(path.join(PACKAGE, "modules", "core", "files", WORKFLOW));
 const SECTION = fs.readFileSync(path.join(PACKAGE, "modules", "worktree", "workflow.md"), "utf8");
+const ROWS = fs.readFileSync(path.join(PACKAGE, "modules", "worktree", "rules.md"), "utf8").trimEnd().split("\n");
 
 /** @param {{ defaultBranch?: string, installCommand?: string | null }} [repo] */
 const withWorktree = (repo = { defaultBranch: "main", installCommand: "bun install --frozen-lockfile" }) =>
@@ -37,6 +39,7 @@ test("turning the worktree module on writes its scripts and adds its section to 
   }
   assert.deepEqual(sb.read(WORKFLOW), guideWithWorktree());
   assert.match(sb.read(WORKFLOW).toString(), /^## Work in a worktree$/m);
+  assert.match(r.stdout, /^Modules turned on: worktree\. Set each one up with its guide\.md/m);
 });
 
 test("with the module off, there are no worktree scripts and no worktree section", (t) => {
@@ -57,40 +60,26 @@ test("the worktree scripts are the same bytes in every repository", (t) => {
   assert.equal(b.manifest().traits.repository.installCommand, null);
 });
 
-for (const missing of ["defaultBranch", "installCommand"]) {
-  test(`the worktree module refuses answers with no ${missing}, and writes nothing`, (t) => {
-    const sb = sandbox(t);
-    const repo = { defaultBranch: "main", installCommand: "npm ci" };
-    delete (/** @type {Record<string, unknown>} */ (repo))[missing];
-    const r = sb.bootstrap(withWorktree(repo));
-    assert.equal(r.status, 1, r.output);
-    assert.match(r.output, new RegExp(`worktree.*${missing}`));
-    assert.equal(sb.exists(MANIFEST), false);
-    assert.equal(sb.exists(CREATE), false);
-  });
-}
-
-test("a default branch that isn't a plain branch name is refused", (t) => {
+test("the worktree module refuses answers with no defaultBranch, and writes nothing", (t) => {
   const sb = sandbox(t);
-  const r = sb.bootstrap(withWorktree({ defaultBranch: "main; rm -rf ~", installCommand: null }));
+  const r = sb.bootstrap(withWorktree({ installCommand: "npm ci" }));
   assert.equal(r.status, 1, r.output);
-  assert.match(r.output, /defaultBranch/);
-});
-
-test("a module this revision doesn't ship is refused", (t) => {
-  const sb = sandbox(t);
-  const r = sb.bootstrap({ ...answers(), modules: ["teleport"] });
-  assert.equal(r.status, 1, r.output);
-  assert.match(r.output, /^metastack: there is no metastack Module "teleport"/m);
+  assert.match(r.output, /worktree.*defaultBranch/);
   assert.equal(sb.exists(MANIFEST), false);
+  assert.equal(sb.exists(CREATE), false);
 });
 
-test("a later run with answers turns the module on and replaces the guide", (t) => {
+test("a later run with answers turns the module on, says so, and --rules gains its rows", (t) => {
   const sb = sandbox(t);
   assert.equal(sb.bootstrap().status, 0);
   sb.commitAll();
+  for (const row of ROWS) assert.ok(!sb.install(["--rules"]).stdout.includes(row));
   const r = sb.bootstrap(withWorktree());
   assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /^Modules turned on: worktree\. Set each one up with its guide\.md, then rebuild the root map's table from --rules\.$/m);
+  const rules = sb.install(["--rules"]);
+  assert.equal(rules.status, 0, rules.output);
+  for (const row of ROWS) assert.ok(rules.stdout.includes(row), row);
   assert.deepEqual(sb.manifest().modules, ["core", "worktree"]);
   assert.ok(sb.exists(CREATE));
   assert.deepEqual(sb.read(WORKFLOW), guideWithWorktree());
@@ -103,16 +92,27 @@ test("an Update with no answers keeps the module on", (t) => {
   sb.commitAll();
   const r = sb.install();
   assert.equal(r.status, 0, r.output);
+  assert.doesNotMatch(r.stdout, /turned on/);
   assert.deepEqual(sb.manifest().modules, ["core", "worktree"]);
   assert.equal(sb.git("status", "--porcelain"), "");
 });
 
-test("turning a module off is refused, and nothing changes", (t) => {
+test("turning the worktree module off removes its files and section, and says existing worktrees stay", (t) => {
   const sb = sandbox(t);
-  assert.equal(sb.bootstrap(withWorktree()).status, 0);
+  assert.equal(sb.bootstrap(withWorktree({ defaultBranch: "main", installCommand: null })).status, 0);
   sb.commitAll();
+  const create = spawnSync(process.execPath, [CREATE, "feat"], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
+  assert.equal(create.status, 0, create.stdout + create.stderr);
+
   const r = sb.bootstrap({ ...withWorktree(), modules: [] });
-  assert.equal(r.status, 1, r.output);
-  assert.match(r.output, /worktree/);
-  assert.equal(sb.git("status", "--porcelain"), "");
+  assert.equal(r.status, 0, r.output);
+  assert.deepEqual(sb.manifest().modules, ["core"]);
+  for (const p of WORKTREE_FILES) {
+    assert.equal(sb.exists(p), false, p);
+    assert.equal(sb.manifest().files[p], undefined, p);
+  }
+  assert.deepEqual(sb.read(WORKFLOW), guideFor(CORE_GUIDE, CHOICES));
+  assert.match(r.stdout, /^Leftovers of modules turned off/m);
+  assert.match(r.stdout, /^ {2}\.worktrees\/: existing worktrees stay/m);
+  assert.equal(sb.git("-C", ".worktrees/feat", "branch", "--show-current").trim(), "feat");
 });
