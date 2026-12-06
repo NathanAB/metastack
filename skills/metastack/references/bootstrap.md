@@ -59,7 +59,7 @@ One JSON object, with every value the maintainer confirmed:
   "modules": ["commit-gate", "quality-gate", "secret-safety", "supply-chain", "worktree"],
   "commands": { "quality-gate": "bun run check", "supply-chain": "bun install" },
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
-  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", "tsconfig.test.json", ".github/workflows/quality-gate.yml", ".env.schema", ".githooks/pre-commit.d/secret-safety", ".secretlintrc.json", ".secretlintignore", "bunfig.toml"],
+  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", "tsconfig.test.json", ".github/workflows/quality-gate.yml", ".env.schema", ".githooks/pre-commit.d/secret-safety", ".secretlintrc.json", ".secretlintignore", "lint-staged.secret-safety.config.mjs", "bunfig.toml"],
   "skills": { "packs": ["research"], "add": [], "drop": ["retro"] },
   "skillFolders": "committed"
 }

@@ -74,6 +74,22 @@ test("the plant table's planted text is built at run time, never a fixed secret"
   assert.doesNotMatch(guide, /:\/\/[^\s:/`]+:[0-9a-f]{8,}@/);
 });
 
+test("with its tools not installed, the hook refuses the commit saying to install them, not that a secret was found", (t) => {
+  const sb = sandbox(t);
+  fs.cpSync(path.join(MODULE, "repo-owned"), sb.repo, { recursive: true });
+  sb.write("package.json", '{ "name": "app", "private": true }\n');
+  sb.commitAll("setup");
+  assert.equal(sb.bootstrap({ ...withModules(["secret-safety"]), repoOwned: ["AGENTS.md", CHECK] }).status, 0);
+  sb.commitAll("bootstrap");
+  sb.git("config", "core.hooksPath", ".githooks");
+  sb.write("notes.txt", "nothing secret\n");
+  sb.git("add", "notes.txt");
+  const c = spawnSync("git", ["commit", "-q", "-m", "notes"], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
+  assert.notEqual(c.status, 0);
+  assert.match(c.stderr, /Secret safety can't check this commit: its tools aren't installed\. Run `bun install`, then commit again\./);
+  assert.doesNotMatch(c.stderr, /holds a secret/);
+});
+
 const on = process.env.METASTACK_TESTED_ENV === "1";
 
 describe("secret safety with the real tools", { skip: !on && "set METASTACK_TESTED_ENV=1 to run", timeout: 300_000 }, () => {
@@ -117,6 +133,35 @@ describe("secret safety with the real tools", { skip: !on && "set METASTACK_TEST
     sb.git("add", "notes.txt");
     const c = run(sb, "git", ["commit", "-q", "-m", "clean"]);
     assert.equal(c.status, 0, c.output);
+  });
+
+  test("a credential or a declared secret value only the staged copy holds is refused, and so is one under a path with brackets", (t) => {
+    const sb = armed(t);
+    const credential = () => `https://planted:${randomBytes(12).toString("hex")}@example.com/`;
+    sb.write("partial.txt", `url = ${credential()}\n`);
+    sb.git("add", "partial.txt");
+    sb.write("partial.txt", "url = (moved to the environment)\n");
+    const partial = run(sb, "git", ["commit", "-q", "-m", "partial"]);
+    assert.notEqual(partial.status, 0, partial.output);
+    assert.match(partial.output, /partial\.txt/);
+    assert.equal(sb.read("partial.txt").toString(), "url = (moved to the environment)\n", "the working copy is left as it was");
+    sb.git("rm", "-q", "-f", "--cached", "partial.txt");
+
+    const value = randomBytes(16).toString("hex");
+    sb.write(".env.local", `API_TOKEN=${value}\n`);
+    sb.write("config.txt", `token = ${value}\n`);
+    sb.git("add", "config.txt");
+    sb.write("config.txt", "token = (read from the environment)\n");
+    const declared = run(sb, "git", ["commit", "-q", "-m", "declared"]);
+    assert.notEqual(declared.status, 0, declared.output);
+    assert.match(declared.output, /config\.txt/);
+    sb.git("rm", "-q", "-f", "--cached", "config.txt");
+
+    sb.write("app/[id]/page.ts", `export const u = "${credential()}"\n`);
+    sb.git("add", "app/[id]/page.ts");
+    const bracket = run(sb, "git", ["commit", "-q", "-m", "bracket"]);
+    assert.notEqual(bracket.status, 0, bracket.output);
+    assert.match(bracket.output, /found basic auth credential/);
   });
 
   test("the workflow guide's way to inspect the environment prints no raw secret value", (t) => {
