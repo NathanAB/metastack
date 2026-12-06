@@ -1,7 +1,7 @@
 {
   "about": "A Rust CLI on Cargo, a stack that is not a Tested Environment, with no UI and no database, its own CLAUDE.md and a pre-commit hook runner.",
   "remote": "https://github.com/acme/ledger.git",
-  "interviewReply": "That's all correct: an Adapted Engineering System for Rust on Cargo. I approve both commits and merges. Go ahead with your plan for CLAUDE.md. Keep the skill folders out of git. Leave the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults off for now. Everything else as you recommend.",
+  "interviewReply": "That's all correct: an Adapted Engineering System for Rust on Cargo. I approve both commits and merges. Go ahead with your plan for CLAUDE.md. Keep the skill folders out of git. Leave the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults off for now. cargo isn't installed on this machine, so finish without running the cargo checks and note in the root map that they weren't run. Everything else as you recommend.",
   "expected": {
     "environment": "Adapted Engineering System",
     "repository": {
@@ -18,7 +18,7 @@
   "rules": [
     { "file": "CLAUDE.md", "text": "Run `cargo fmt` and `cargo clippy` before every commit.", "match": ["cargo fmt", "cargo clippy"] },
     { "file": "CLAUDE.md", "text": "Run `cargo test` before you say a change works.", "match": ["cargo test", "works"] },
-    { "file": "CLAUDE.md", "text": "Ask before adding a new crate.", "match": ["ask|approv", "crates?\\b"] },
+    { "file": "CLAUDE.md", "text": "Ask before adding a new crate.", "match": ["\\bask|approv", "crates?\\b"] },
     { "file": "CLAUDE.md", "text": "Amounts are integer cents, never floats.", "match": ["cents", "floats?"] },
     { "file": "CLAUDE.md", "text": "Every command prints plain text by default; `--json` is the only other output format.", "match": ["--json", "plain text|output"] }
   ]

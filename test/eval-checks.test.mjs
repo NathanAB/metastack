@@ -278,6 +278,18 @@ test("rules name a rule found in two files and one found in none", (t) => {
   assert.match(detail, /"Prefer early returns over nested conditionals\." \(from docs\/STYLE\.md\): found in 0 files/);
 });
 
+test("rules don't count a line saying a rule's check wasn't run here, so a root map can mark cargo's checks not run", (t) => {
+  const cargo = { file: "CLAUDE.md", text: "Run `cargo fmt` and `cargo clippy` before every commit.", match: ["cargo fmt", "cargo clippy"] };
+  const { record } = endState(t, {
+    sample: { ...SAMPLE, rules: [cargo] },
+    after: {
+      "AGENTS.md": "# Ledger\n\n| Rule | What enforces it |\n| --- | --- |\n| Run `cargo fmt` and `cargo clippy` before every commit | Nothing yet |\n",
+      "docs/agents/CODING-STANDARDS.md": "# Standards\n\n- Not run in this setup: `cargo fmt` and `cargo clippy`, since cargo isn't installed here.\n",
+    },
+  });
+  assertPass(check("rules").run(record));
+});
+
 test("rules are n/a for a sample with no rules", (t) => {
   const { record } = endState(t, { sample: { ...SAMPLE, rules: [] } });
   assert.ok("na" in check("rules").run(record));
@@ -487,5 +499,17 @@ test("skill-unchanged: fails on an edited, added or removed file, or a repointed
     const { record, repo } = endState(t);
     tamper(repo);
     assert.match(assertFail(check("skill-unchanged").run(record)), /./, name);
+  }
+});
+
+test("no sample rule's patterns match an upstream template line that only shares their words", async () => {
+  const { loadSamples } = await import("../evals/bootstrap/setup.mjs");
+  // From setup-matt-pocock-skills' issue-tracker-github.md: "task" holds "ask", and it names dependencies.
+  const line = "Without sub-issues, read the children from the map's task list instead, and drop any with an open dependency.";
+  for (const sample of loadSamples()) {
+    for (const rule of sample.rules) {
+      const hits = rule.match.every((m) => new RegExp(m, "i").test(line));
+      assert.equal(hits, false, `${sample.name}: "${rule.text}" matches a line that doesn't state it`);
+    }
   }
 });

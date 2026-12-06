@@ -6,6 +6,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+/** The run root's folder for npm's cache, which the eval points npm at; npm's own, so not walked. */
+export const NPM_CACHE = "npm-cache";
+
 /**
  * @typedef {"file" | "dir" | "link" | "other"} EntryType
  * @typedef {{ type: EntryType, sig: string }} Entry   sig changes when the entry does
@@ -129,7 +132,7 @@ export function snapshotOutside({ root, repo, sharedTmp, ignore = [], uid = proc
   const dir = path.join(sharedTmp, name);
   const claude = fs.existsSync(dir) ? snapshotTop(dir) : new Map();
   for (const p of claude.keys()) if (OTHER_SESSIONS.some((re) => re.test(path.basename(p)))) claude.delete(p);
-  return { root: snapshotTree(root, [repo]), shared: snapshotTop(sharedTmp, [...ignore, name]), claude };
+  return { root: snapshotTree(root, [repo, path.join(root, NPM_CACHE)]), shared: snapshotTop(sharedTmp, [...ignore, name]), claude };
 }
 
 /** @param {OutsideSnapshot} before @param {OutsideSnapshot} after @returns {Change[]} */

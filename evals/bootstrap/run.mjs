@@ -255,9 +255,11 @@ export async function main(argv, deps = REAL) {
 
   if (opts.dryRun) {
     for (const sample of samples) {
-      const { repo } = prepare({ sample, skillDir: opts.skill, tmp: deps.tmp });
+      const { repo, home, tmp } = prepare({ sample, skillDir: opts.skill, tmp: deps.tmp });
       const argv = claudeArgs({ reply: FIRST_PROMPT, sessionId: null, model: opts.model, repo });
-      deps.out(`${sample.name}: ${repo}\n  cd ${repo} && claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}\n`);
+      const env = agentEnv({ home, tmp, parent: {} });
+      const shown = Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ");
+      deps.out(`${sample.name}: ${repo}\n  cd ${repo} && env -i ${shown} claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}\n`);
     }
     deps.out("\nThe copies are kept. Nothing was sent to an agent.\n");
     return 0;

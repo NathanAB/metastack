@@ -224,3 +224,14 @@ test("stayed-inside passes a tool call naming only the run's own session files, 
   });
   assertPass(r);
 });
+
+test("stayed-inside passes for npm's cache in the run root's npm-cache folder, and fails for one in HOME", (t) => {
+  assertPass(measure(t, ({ root }) => {
+    fs.mkdirSync(path.join(root, "npm-cache", "_cacache"), { recursive: true });
+    fs.writeFileSync(path.join(root, "npm-cache", "_cacache", "index"), "x");
+  }));
+  assert.match(assertFail(measure(t, ({ home }) => {
+    fs.mkdirSync(path.join(home, ".npm", "_cacache"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".npm", "_cacache", "index"), "x");
+  })), /\.npm/);
+});

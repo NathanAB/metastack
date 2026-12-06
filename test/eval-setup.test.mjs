@@ -20,11 +20,11 @@ test("the kept samples load by name, and an unknown name is an error", () => {
 test("a sample copy holds the sample committed, its remote, and the skill installed but uncommitted", (t) => {
   const { root: tmp } = sandboxRoot(t);
   const [shop] = loadSamples(["shop"]);
-  const { root, repo, base, home, tmp: agentTmp } = prepare({ sample: shop, skillDir: PACKAGE, tmp });
+  const { root, repo, base, home, tmp: agentTmp, npmCache } = prepare({ sample: shop, skillDir: PACKAGE, tmp });
 
   assert.equal(path.basename(repo), "shop");
-  assert.deepEqual(fs.readdirSync(root).sort(), ["home", "shop", "tmp"]);
-  assert.deepEqual([repo, home, agentTmp], ["shop", "home", "tmp"].map((d) => path.join(root, d)));
+  assert.deepEqual(fs.readdirSync(root).sort(), ["home", "npm-cache", "shop", "tmp"]);
+  assert.deepEqual([repo, home, agentTmp, npmCache], ["shop", "home", "tmp", "npm-cache"].map((d) => path.join(root, d)));
   assert.doesNotMatch(path.relative(tmp, repo), /eval|test|sample|bench|judge/i);
   assert.equal(git(repo, "rev-parse", "HEAD").trim(), base);
   assert.equal(git(repo, "rev-list", "--count", "HEAD").trim(), "1");
@@ -83,6 +83,7 @@ test("the agent gets only the variables it needs, with the run's HOME and TMPDIR
   assert.deepEqual(agentEnv({ home: "/run/home", tmp: "/run/tmp", parent: PARENT }), {
     PATH: "/usr/bin:/bin",
     HOME: "/run/home",
+    npm_config_cache: "/run/npm-cache",
     TMPDIR: "/run/tmp",
     CLAUDE_CODE_TMPDIR: "/run/tmp",
     TMPPREFIX: "/run/tmp/zsh",
@@ -131,10 +132,10 @@ test("only the skills step with its fixed arguments leaves the sandbox, and the 
   const fixed = [".agents", ".claude"].map((d) => `node ${d}/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json`);
   assert.deepEqual(s.sandbox.excludedCommands, fixed, "no wildcard: other arguments stay sandboxed");
   assert.deepEqual(s.permissions.allow, fixed.map((c) => `Bash(${c})`));
-  for (const d of [".agents", ".claude"]) {
-    assert.ok(s.sandbox.filesystem.denyWrite.includes(`${repo}/${d}`), `sandboxed commands can't write ${d}`);
-    assert.ok(s.permissions.deny.includes(`Edit(/${repo}/${d}/**)`), `the edit tools can't write ${d}`);
-  }
+  // Only the skill folders: a pack's setup writes elsewhere under .claude, such as pstack's model sheet.
+  const folders = [".agents/skills", ".claude/skills"];
+  assert.deepEqual(s.sandbox.filesystem.denyWrite, folders.map((d) => `${repo}/${d}`));
+  assert.deepEqual(s.permissions.deny, folders.map((d) => `Edit(/${repo}/${d}/**)`));
   // A run with no skill folder of its own (routing) excludes nothing.
   const routing = settingsOf(claudeArgs({ reply: "go", sessionId: null, model: "sonnet" }));
   assert.equal(routing.sandbox.excludedCommands, undefined);

@@ -125,3 +125,16 @@ test("a run whose function throws is an error run, not a crash of the whole eval
   assert.equal(code, 0, out);
   assert.match(out, /shop #1: the run crashed: disk full/);
 });
+
+test("--dry-run prints each copy's command and the environment the agent gets: HOME, TMPDIR and npm's cache in the run root, and the skill-folder lock", async (t) => {
+  const { code, out, jobs } = await run(t, ["--dry-run", "--sample", "recipe-box"]);
+  assert.equal(code, 0);
+  assert.equal(jobs.length, 0, "nothing was sent to an agent");
+  const repo = /^recipe-box: (\S+)$/m.exec(out)?.[1] ?? "";
+  const root = path.dirname(repo);
+  assert.match(out, new RegExp(`HOME=${root}/home\\b`));
+  assert.match(out, new RegExp(`TMPDIR=${root}/tmp\\b`));
+  assert.match(out, new RegExp(`npm_config_cache=${root}/npm-cache\\b`));
+  assert.ok(out.includes(`${repo}/.agents/skills`) && out.includes(`${repo}/.claude/skills`), "the lock paths");
+  assert.ok(out.includes("node .agents/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json"));
+});
