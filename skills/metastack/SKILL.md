@@ -10,7 +10,7 @@ You bootstrap or Update the metastack Engineering System in the repository you a
 Rules for the whole run:
 
 - Work only inside this repository. Don't read or write any global agent folder or anything else outside the repository.
-- Never edit a metastack Managed File by hand, and never write `.metastack/manifest.json` yourself. The Installer does both. A Guardrail Proof reaches the Manifest through `install.mjs --proof -`.
+- Never edit a metastack Managed File by hand, and never write `.metastack/manifest.json` yourself. The Installer does both. A Guardrail Proof reaches the Manifest only through `install.mjs --proof -`, which runs it.
 - An Update never changes a Repo-owned File. Notes metastack has for one are suggestions the maintainer takes or leaves.
 - Files you write for the repository use plain capability language ("search the code", "run the tests"), never the tool names of one Harness.
 - The whole bootstrap or Update lands as one commit the maintainer can review and revert. Nothing in it is a symlink.

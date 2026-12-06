@@ -29,7 +29,7 @@ The known-good setup runs `bun run check`, which is `tsc -b`, ESLint, Prettier, 
 
 ## On any other stack
 
-Fit the command to the repository's own tools. Use what it already runs for each check; with none, the stack's standard (`mypy` or `pyright`, `ruff`, `pytest` and `vulture` for Python; `go vet`, `gofmt -l`, `go test ./...` and `deadcode` for Go). Ask the maintainer before adding a tool. Put the command where the stack keeps its tasks (a `package.json` script, a `Makefile` or `justfile` target, a `pyproject.toml` script), make it exit non-zero on the first failure, end a failure with a line naming the fix for each kind (as the Tested Environment's `check` script does), and have CI call it by name. The type check emits nothing: `tsc -b` only for a project of references with `noEmit`, `tsc --noEmit` for a single project. When the stack has no tool for a check, the Proof lists it as `unavailable` with the reason.
+Fit the command to the repository's own tools. Use what it already runs for each check; with none, the stack's standard (`mypy` or `pyright`, `ruff`, `pytest` and `vulture` for Python; `go vet`, `gofmt -l`, `go test ./...` and `deadcode` for Go). Ask the maintainer before adding a tool. The command is an interview answer: propose it in the confirmation round, and pass the confirmed one in the answers' `commands`, as `{ "quality-gate": "npm run check" }`. The Installer records it in the Manifest and runs it from there, to prove the gate and to replay the Proof on later Updates. It runs with the same trust as a `package.json` script, since anyone who can commit can change either. It is one line with no `|`. Put the command where the stack keeps its tasks (a `package.json` script, a `Makefile` or `justfile` target, a `pyproject.toml` script), make it exit non-zero on the first failure, end a failure with a line naming the fix for each kind (as the Tested Environment's `check` script does), and have CI call it by name. The type check emits nothing: `tsc -b` only for a project of references with `noEmit`, `tsc --noEmit` for a single project. When the stack has no tool for a check, the Proof lists it as `unavailable` with the reason.
 
 ## Existing violations: the baseline
 
@@ -50,14 +50,14 @@ The commit gate on the same repository reads the same `eslint-suppressions.json`
 
 ## Proof
 
-Follow [references/guardrail-proof.md](../../references/guardrail-proof.md) with the command `bun run check` (on another stack: the command you defined). Each planted violation must pass every check that runs before its own. For the Tested Environment, whose Prettier config has no semicolons:
+Follow [references/guardrail-proof.md](../../references/guardrail-proof.md). The Installer runs the command the Manifest records, `bun run check` on the Tested Environment. Each planted violation must pass every check that runs before its own. For the Tested Environment, whose Prettier config has no semicolons:
 
-| Kind | Planted file | Planted text |
-| --- | --- | --- |
-| types | `src/planted-types.ts` | `export const plantedType: number = "not a number"` |
-| lint | `src/planted-lint.ts` | `debugger` inside an exported function |
-| format | `src/planted-format.ts` | `export const plantedFormat   =  1;` |
-| tests | `src/planted.test.ts` | a test expecting `1` to be `2` |
-| dead code | `src/planted-dead.ts` | `export const plantedDeadCode = 1` |
+| Kind | Planted file | Planted text | Fix words |
+| --- | --- | --- | --- |
+| types | `src/planted-types.ts` | `export const plantedType: number = "not a number"` | `Type 'string' is not assignable to type 'number'` |
+| lint | `src/planted-lint.ts` | `debugger` inside an exported function | `Unexpected 'debugger' statement` |
+| format | `src/planted-format.ts` | `export const plantedFormat   =  1` | `Run Prettier with --write to fix` |
+| tests | `src/planted.test.ts` | a test expecting `1` to be `2` | `a failing test needs its code or the test fixed` |
+| dead code | `src/planted-dead.ts` | `export const plantedDeadCode = 1` | `an unused file, export or dependency is deleted or put to use` |
 
 With a baseline, also plant a new violation of the baselined kind in a file that already has old ones, and report that it fails while the old ones pass.
