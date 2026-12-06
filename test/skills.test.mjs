@@ -781,8 +781,17 @@ test("the script's apply reads answers from a file in the repository and deletes
   fs.writeFileSync(outside, JSON.stringify(withSkills({})));
   const o = spawnSync(process.execPath, [SCRIPT, "apply", "--catalog", "catalog.json", "--answers", outside], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
   assert.equal(o.status, 1);
-  assert.match(o.stderr, /outside the repository/);
+  assert.match(o.stderr, /\.metastack\/answers\.json/);
   assert.ok(fs.existsSync(outside), "a file outside is left alone");
+
+  // Any other path in the repository, git's own files included, is refused and kept.
+  for (const given of [".git/HEAD", "catalog.json"]) {
+    const before = fs.readFileSync(path.join(sb.repo, given), "utf8");
+    const g = spawnSync(process.execPath, [SCRIPT, "apply", "--catalog", "catalog.json", "--answers", given], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
+    assert.equal(g.status, 1, g.stdout + g.stderr);
+    assert.match(g.stderr, /\.metastack\/answers\.json/);
+    assert.equal(fs.readFileSync(path.join(sb.repo, given), "utf8"), before, `${given} is kept`);
+  }
 });
 
 // --- Check -----------------------------------------------------------------
