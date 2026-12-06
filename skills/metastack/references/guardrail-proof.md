@@ -8,12 +8,12 @@ A Guardrail's module guide names what to plant and the command that must refuse 
 
 For each kind, in turn:
 
-1. **Plant** the smallest violation of that kind and nothing else, in a new file whose name starts with `planted-` (a test file: `planted.test.ts` or the stack's equivalent). It must pass every check the command runs before the one it targets: a lint violation the type checker would also catch proves the type check, not the linter.
+1. **Plant** the smallest violation of that kind and nothing else, in a new file whose name starts with `planted` (`planted-lint.ts`; a test file: `planted.test.ts` or the stack's equivalent). Write it in the repository's own style (semicolons, quotes, indentation), so it passes every check the command runs before the one it targets: a lint violation the type checker would also catch proves the type check, not the linter.
 2. **Run** the module guide's command exactly as a maintainer or CI would. For the commit gate that is a real `git commit` with only the planted file staged.
 3. **Capture** the exit code and the lines the check printed about the planted violation. From those lines, pick `fix`: the words that tell the reader what to change, quoted exactly.
 4. **Remove** the planted file, and unstage it if you staged it. When the command let the violation through, the Proof has failed: undo what it did first (a commit that went through: `git reset --soft HEAD~1`), then remove the file.
 
-Done when every kind in `kinds` has been planted, run and removed, and `git status` shows no `planted-` file.
+Done when every kind in `kinds` has been planted, run and removed, and `git status` shows no `planted` file.
 
 ## 2. Record it
 
@@ -28,14 +28,14 @@ node <skill folder>/scripts/install.mjs --proof - <<'EOF'
     { "kind": "types", "file": "src/planted-types.ts", "planted": "export const plantedType: number = \"not a number\"", "exitCode": 2, "message": "src/planted-types.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.", "fix": "Type 'string' is not assignable to type 'number'" }
   ],
   "unavailable": [ { "kind": "dead-code", "reason": "no dead-code tool exists for this stack" } ],
-  "baseline": { "file": "eslint-suppressions.json", "note": "12 existing lint violations recorded" }
+  "baselines": [ { "file": "eslint-suppressions.json", "note": "12 existing lint violations recorded" } ]
 }
 EOF
 ```
 
 - `planted` is the exact text you planted. The Installer refuses the Proof while that text is still in the file or staged.
-- `unavailable` is only for a kind the repository's stack has no tool for, or one left out of the gate with the maintainer's agreement (a type checker with no baseline on a repository that has type errors). Give the reason in words the maintainer will recognise.
-- `baseline` is only for a Guardrail started from a baseline; name the file that holds it.
+- `unavailable` is for a kind the repository's stack has no tool for, a kind left out of the gate with the maintainer's agreement (a type checker with no baseline on a repository that has type errors), and an optional kind the maintainer turned off. Give the reason in words the maintainer will recognise.
+- `baselines` is only for a Guardrail started from a baseline: one entry for each file that holds one.
 
 Exit 0 means the Proof is recorded. Exit 1 means it isn't: the Installer says why. Fix the cause and prove the Guardrail again, or leave it unproven.
 

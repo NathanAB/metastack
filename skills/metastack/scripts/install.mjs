@@ -38,7 +38,7 @@ const USAGE = "usage: install.mjs [--answers -] [--take <path>]... [--keep <path
  * @typedef {{ language: string, runtime: string | null, ui: null | { bundler?: string, components?: string, [key: string]: unknown }, [key: string]: unknown }} Package
  * @typedef {{ repository: { remote: string | null, [key: string]: unknown }, packages: Record<string, Package> }} Traits
  * @typedef {{ kind: string, file: string, planted: string, exitCode: number, message: string, fix: string }} Violation
- * @typedef {{ revision: string, command: string, violations: Violation[], unavailable?: { kind: string, reason: string }[], baseline?: { file: string, note?: string } }} Proof
+ * @typedef {{ revision: string, command: string, violations: Violation[], unavailable?: { kind: string, reason: string }[], baselines?: { file: string, note?: string }[] }} Proof
  * @typedef {{ name: string, question: string, default: string, kinds: string[], optionalKinds: string[] }} GuardrailDef
  * @typedef {{ schema: 1, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, files: Record<string, Entry>, proofs?: Record<string, Proof>, [key: string]: unknown }} Manifest
  * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[], modules: string[] | null }} Answers
@@ -258,9 +258,9 @@ function render(/** @type {Buffer} */ source, /** @type {ChoiceDefs} */ defs, /*
 
 /**
  * Checks each Repo-owned path the answers name and records it.
- * @param {string} repo @param {string[]} paths @param {Desired[]} desired @param {Record<string, Entry>} files
+ * @param {string} repo @param {string} pkg @param {string[]} modules @param {string[]} paths @param {Desired[]} desired @param {Record<string, Entry>} files
  */
-function recordRepoOwned(repo, paths, desired, files) {
+function recordRepoOwned(repo, pkg, modules, paths, desired, files) {
   for (const raw of paths) {
     const p = raw.replaceAll("\\", "/");
     if (path.posix.isAbsolute(p) || path.win32.isAbsolute(raw) || p.split("/").includes("..")) {
@@ -271,7 +271,7 @@ function recordRepoOwned(repo, paths, desired, files) {
     const shipped = desired.find((d) => d.path === rel);
     if (shipped) throw new Exit(1, `${rel} can't be Repo-owned: module "${shipped.module}" ships it.`);
     if (files[rel]?.kind === "managed") throw new Exit(1, `${rel} can't be Repo-owned: the Manifest records it as managed.`);
-    files[rel] ??= { kind: "repo-owned", module: "core" };
+    files[rel] ??= { kind: "repo-owned", module: modules.find((m) => fs.existsSync(path.join(pkg, "modules", m, "repo-owned", rel))) ?? "core" };
   }
 }
 
@@ -610,14 +610,14 @@ function proveGuardrail(repo, pkg, manifest, raw) {
     }
   }
 
-  /** @type {Proof["baseline"]} */
-  let baseline;
-  if (p.baseline !== undefined) {
-    const b = p.baseline;
-    const { rel, problem } = isObject(b) ? proofPath(repo, b.file, "baseline.file") : { rel: null, problem: "baseline must be { file, note }." };
+  /** @type {NonNullable<Proof["baselines"]>} */
+  const baselines = [];
+  if (p.baselines !== undefined && !Array.isArray(p.baselines)) problems.push("baselines must be a list of { file, note }.");
+  for (const [i, b] of (Array.isArray(p.baselines) ? p.baselines : []).entries()) {
+    const { rel, problem } = isObject(b) ? proofPath(repo, b.file, `baselines[${i}].file`) : { rel: null, problem: `baselines[${i}] must be { file, note }.` };
     if (problem) problems.push(problem);
-    else if (rel && !fs.existsSync(path.join(repo, rel))) problems.push(`baseline.file ${rel} isn't in the repository.`);
-    else if (rel && isObject(b)) baseline = { file: rel, ...(typeof b.note === "string" ? { note: b.note } : {}) };
+    else if (rel && !fs.existsSync(path.join(repo, rel))) problems.push(`baselines[${i}].file ${rel} isn't in the repository.`);
+    else if (rel && isObject(b)) baselines.push({ file: rel, ...(typeof b.note === "string" ? { note: b.note } : {}) });
   }
 
   if (problems.length > 0) refuse(problems);
@@ -625,7 +625,7 @@ function proveGuardrail(repo, pkg, manifest, raw) {
   /** @type {Proof} */
   const proof = { revision: manifest.revision, command: /** @type {string} */ (p.command), violations: recorded };
   if (excused.length > 0) proof.unavailable = excused;
-  if (baseline) proof.baseline = baseline;
+  if (baselines.length > 0) proof.baselines = baselines;
   fs.writeFileSync(path.join(repo, MANIFEST), manifestText({ ...manifest, proofs: { ...proofs, [g]: proof } }));
   console.log(`${name} is proven: ${recorded.length} planted violations were each refused. Recorded in ${MANIFEST}.`);
   for (const u of excused) console.log(`${name} does not check ${u.kind}: ${u.reason}.`);
@@ -710,7 +710,7 @@ function main() {
   const defs = readChoiceDefs(pkg, modules);
   const { choices, notes } = resolveChoices(defs, manifest?.choices ?? {}, answers?.choices ?? {});
   const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices) }));
-  recordRepoOwned(repo, answers?.repoOwned ?? [], desired, files);
+  recordRepoOwned(repo, pkg, modules, answers?.repoOwned ?? [], desired, files);
 
   const dirty = dirtyPaths(repo, path.basename(pkg));
   if (dirty.length > 0) {

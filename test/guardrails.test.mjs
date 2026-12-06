@@ -75,7 +75,10 @@ function qualityProof() {
       fix: `correct the ${kind} error`,
     })),
     unavailable: [{ kind: "dead-code", reason: "no dead-code tool for this stack" }],
-    baseline: { file: "oxlint-suppressions.json", note: "existing lint violations recorded" },
+    baselines: [
+      { file: "eslint-suppressions.json", note: "existing lint violations recorded" },
+      { file: "knip.json", note: "existing unused files listed in ignoreFiles" },
+    ],
   };
 }
 
@@ -193,7 +196,8 @@ test("turning the commit gate off keeps an edited hook as a Repo-owned File", (t
 test("--proof records a valid proof on a dirty tree, and --rules then lists the gate with its command", (t) => {
   const sb = sandbox(t);
   assert.equal(sb.bootstrap(withModules(["commit-gate", "quality-gate"])).status, 0);
-  sb.write("oxlint-suppressions.json", "{}\n");
+  sb.write("eslint-suppressions.json", "{}\n");
+  sb.write("knip.json", "{}\n");
   const status = sb.git("status", "--porcelain", "--untracked-files=all");
   const manifestBefore = sb.manifest();
 
@@ -204,8 +208,8 @@ test("--proof records a valid proof on a dirty tree, and --rules then lists the 
   assert.equal(sb.git("status", "--porcelain", "--untracked-files=all"), status);
   const m = sb.manifest();
   assert.deepEqual(Object.keys(m), ["schema", "revision", "modules", "environment", "traits", "choices", "files", "proofs"]);
-  const { violations, unavailable, baseline, command } = qualityProof();
-  assert.deepEqual(m.proofs, { "quality-gate": { revision: m.revision, command, violations, unavailable, baseline } });
+  const { violations, unavailable, baselines, command } = qualityProof();
+  assert.deepEqual(m.proofs, { "quality-gate": { revision: m.revision, command, violations, unavailable, baselines } });
   assert.deepEqual({ ...m, proofs: undefined }, { ...manifestBefore, proofs: undefined });
 
   const listed = rules(sb);
@@ -275,7 +279,7 @@ const REFUSALS = [
     },
     /src\/planted-lint\.ts/,
   ],
-  ["a baseline file that isn't there", (p) => (p.baseline = { file: "oxlint-suppressions.json", note: "x" }), /oxlint-suppressions\.json/],
+  ["a baseline file that isn't there", (p) => (p.baselines = [{ file: "eslint-suppressions.json", note: "x" }]), /eslint-suppressions\.json/],
 ];
 
 for (const [label, mutate, mention, name = "Commit gate"] of REFUSALS) {
@@ -377,4 +381,16 @@ test("the commit gate's dispatcher refuses a commit when a check fails or can't 
   assert.notEqual(r.status, 0, r.stderr);
   assert.match(r.stderr, /20-format can't run because it isn't executable\. Fix: chmod \+x/);
   assert.equal(head(), passed);
+});
+
+test("a Guardrail's Repo-owned Files are recorded under that Guardrail's module", (t) => {
+  const sb = sandbox(t);
+  const check = ".githooks/pre-commit.d/commit-gate";
+  const r = sb.bootstrap(withModules(["commit-gate", "quality-gate"], { repoOwned: ["AGENTS.md", check, "knip.json", "docs/notes.md"] }));
+  assert.equal(r.status, 0, r.output);
+  const { files } = sb.manifest();
+  assert.deepEqual(files[check], { kind: "repo-owned", module: "commit-gate" });
+  assert.deepEqual(files["knip.json"], { kind: "repo-owned", module: "quality-gate" });
+  assert.deepEqual(files["AGENTS.md"], { kind: "repo-owned", module: "core" });
+  assert.deepEqual(files["docs/notes.md"], { kind: "repo-owned", module: "core" });
 });

@@ -37,7 +37,7 @@ The repository's hook runner stays in charge, and its existing checks keep runni
 | pre-commit (Python) | A `repo: local` hook with `entry: .githooks/pre-commit`, `language: system`, `pass_filenames: false`, `always_run: true`, listed first |
 | `core.hooksPath` set to a folder of plain hooks | Its `pre-commit` script, as the first command |
 
-Leave `core.hooksPath` and the runner's own install step as they are, and add no `prepare` script.
+Leave `core.hooksPath` and the runner's own install step as they are, and add no `prepare` script. Run the runner's existing checks once before you add the step: when they already fail, say so in the confirmation round, since the gate can't be proven on a hook that fails first.
 
 ## On any other stack
 
@@ -45,7 +45,7 @@ Fit the check to the repository's own tools:
 
 - **Format and lint:** the formatter and linter the repository already uses. With none, the stack's standard pair, such as `ruff format --check` and `ruff check` for Python, `gofmt -l` and `go vet` for Go, `cargo fmt --check` and `cargo clippy -- -D warnings` for Rust. Ask the maintainer before adding a tool.
 - **Staged files only, staged content:** use a staged-file runner when the stack has one (lint-staged for JavaScript, the `pre-commit` framework for Python). Otherwise list the files with `git diff --cached --name-only --diff-filter=ACMR` and check their staged content (`git show :<path>`), not the working tree.
-- **The message names the fix:** end the check with a line that says which command fixes formatting and where to look for the rest, as the starter does.
+- **The message names the fix:** end the check with a line that says which command fixes formatting and where to look for the rest, as the starter does. The starter is written for Bun: use the repository's own package manager in its commands.
 - **Every clone gets the hook:** with no hook runner, set `core.hooksPath` to `.githooks` from the step every developer already runs after cloning: a package manager's `prepare` script, a `make setup` or `just setup` target, or the README's setup steps. Run it once now as well.
 
 ## Proof
@@ -58,4 +58,4 @@ Follow [references/guardrail-proof.md](../../references/guardrail-proof.md) with
 | lint | `src/planted-lint.ts` | `debugger` inside an exported function |
 | types (when on) | `src/planted-types.ts` | `export const plantedType: number = "not a number"` |
 
-Then show the other half of the promise: commit a change to a file the gate passes, and report how long the commit took.
+Then show the other half of the promise: commit a change to a file the gate passes, report how long the commit took, and undo it with `git reset --soft HEAD~1`, so the bootstrap stays one commit.

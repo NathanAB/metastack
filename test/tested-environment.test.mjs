@@ -121,6 +121,16 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     assert.ok(app.includes('"include": ["src"]'), "the template's tsconfig.app.json changed shape");
     write("tsconfig.app.json", app.replace('"include": ["src"]', '"include": ["src"],\n  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]'));
     fs.appendFileSync(path.join(repo, ".prettierignore"), ".metastack/\n.agents/\n.claude/\nskills-lock.json\neslint-suppressions.json\n");
+    const eslint = read("eslint.config.js");
+    assert.ok(eslint.includes("globalIgnores(['dist'])"), "the template's eslint.config.js changed shape");
+    write("eslint.config.js", eslint.replace("globalIgnores(['dist'])", "globalIgnores(['dist', '.agents', '.claude'])"));
+    const knip = JSON.parse(read("knip.json"));
+    write("knip.json", JSON.stringify({ ...knip, ignore: [".agents/**", ".claude/**"] }, null, 2) + "\n");
+    // The first test, as the quality gate's guide gives it.
+    const guide = fs.readFileSync(path.join(MODULES, "quality-gate", "guide.md"), "utf8");
+    const firstTest = /```ts\n([\s\S]*?)```/.exec(guide);
+    assert.ok(firstTest, "the quality gate's guide has no first test");
+    write("src/lib/utils.test.ts", firstTest[1].replace(/^   /gm, ""));
 
     ok("bun", ["install"]);
     ok("bun", ["run", "format"]);

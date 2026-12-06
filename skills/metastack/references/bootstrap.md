@@ -50,7 +50,7 @@ One JSON object, with every value the maintainer confirmed:
   },
   "modules": ["commit-gate", "quality-gate"],
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
-  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml"]
+  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", "tsconfig.test.json", ".github/workflows/quality-gate.yml"]
 }
 ```
 
@@ -83,5 +83,7 @@ The step is done when every rule in the inventory is found in exactly one file a
 ## 5. Set up and prove each Guardrail
 
 Run this after the Installer exits 0, before you write the root map's table. For each module the Manifest enables that has a `guardrail.json`, follow its `guide.md` to write the fitted check, then prove it with [guardrail-proof.md](guardrail-proof.md).
+
+Every tool a gate runs skips `.metastack/`, `skills-lock.json` and the skill folders (`.agents/` and the like): add them to each tool's ignore list (the formatter's, the linter's, the test runner's, the dead-code tool's). Run the repository's checks before and after: a check that passed before metastack was installed passes after. Format every file you wrote, the root map included, with the repository's formatter.
 
 The step is done when `install.mjs --rules` prints a row for every enabled Guardrail, or names each one that is not enforced and you have told the maintainer why. A Guardrail that is not enforced keeps its files, so the maintainer can fix it and prove it again.

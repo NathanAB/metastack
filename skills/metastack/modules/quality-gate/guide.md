@@ -9,16 +9,27 @@
 The known-good setup runs `bun run check`, which is `tsc -b`, ESLint, Prettier, `bun test` and [knip](https://knip.dev), stopping at the first failure. ESLint and Prettier are the ones shadcn's Vite template ships.
 
 1. Merge `package-fragment.json` into `package.json`: add each dev dependency, and each script, replacing one of the same name. The template's `typecheck` script is `tsc --noEmit`, which checks nothing in a project of TypeScript references; `tsc -b` checks every referenced project.
-2. Copy `repo-owned/knip.json`. Its `ignoreIssues` and `ignoreDependencies` cover what shadcn adds ahead of use: the exports of `src/components/ui/` and the theme provider, `src/App.tsx`'s two exports, and `lucide-react`. When the skill folders are committed, list each in `"ignore"`, such as `".agents/**"`.
+2. Copy `repo-owned/knip.json`. Its `ignoreIssues` and `ignoreDependencies` cover what shadcn adds ahead of use: the exports of `src/components/ui/` and the theme provider, `src/App.tsx`'s two exports, and `lucide-react`. List each skill folder in `"ignore"`, such as `".agents/**"`; `ignoreFiles` is for baselined files.
 3. Copy `repo-owned/tsconfig.test.json`, add `{ "path": "./tsconfig.test.json" }` to `references` in `tsconfig.json`, and add `"exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]` to `tsconfig.app.json`. Tests are type-checked with Bun's types, and app code keeps the browser's.
-4. When the repository has no test yet, copy `repo-owned/src/lib/utils.test.ts`, a test of shadcn's `cn` helper. `tsc -b` refuses a test config with no test files, and the gate's test step needs something to run.
-5. Add the same lines to `.prettierignore` as the commit gate does: `.metastack/`, `skills-lock.json`, `eslint-suppressions.json` and each skill folder.
+4. When the repository has no test yet, write `src/lib/utils.test.ts`, a test of shadcn's `cn` helper. `tsc -b` refuses a test config with no test files, and the gate's test step needs something to run:
+
+   ```ts
+   import { expect, test } from "bun:test"
+
+   import { cn } from "./utils"
+
+   test("cn keeps the last of two conflicting Tailwind classes", () => {
+     expect(cn("px-2 py-1", "px-4")).toBe("py-1 px-4")
+   })
+   ```
+
+5. Add the same lines to `.prettierignore` as the commit gate does: `.metastack/`, `skills-lock.json`, `eslint-suppressions.json` and each skill folder. Add each skill folder to ESLint's `globalIgnores` too: the skill ships scripts the repository's rules weren't written for.
 6. **CI:** with no CI, copy `repo-owned/.github/workflows/quality-gate.yml`. With CI already, add `bun install --frozen-lockfile` and `bun run check` as steps of the job that runs on pull requests, and pin any action you add to a full commit SHA with its version in a comment.
-7. Run `bun install`, then `bun run format` once, so the template's own files start formatted. Then `bun run check` passes.
+7. Run `bun install`, then `bun run check`. On a fresh scaffold only formatting fails, in the template's own files and the ones you wrote: run `bun run format` once and check again. On a repository with code of its own, handle what fails as "Existing violations" says.
 
 ## On any other stack
 
-Fit the command to the repository's own tools. Use what it already runs for each check; with none, the stack's standard (`mypy` or `pyright`, `ruff`, `pytest` and `vulture` for Python; `go vet`, `gofmt -l`, `go test ./...` and `deadcode` for Go). Ask the maintainer before adding a tool. Put the command where the stack keeps its tasks (a `package.json` script, a `Makefile` or `justfile` target, a `pyproject.toml` script), make it exit non-zero on the first failure, and have CI call it by name. When the stack has no tool for a check, the Proof lists it as `unavailable` with the reason.
+Fit the command to the repository's own tools. Use what it already runs for each check; with none, the stack's standard (`mypy` or `pyright`, `ruff`, `pytest` and `vulture` for Python; `go vet`, `gofmt -l`, `go test ./...` and `deadcode` for Go). Ask the maintainer before adding a tool. Put the command where the stack keeps its tasks (a `package.json` script, a `Makefile` or `justfile` target, a `pyproject.toml` script), make it exit non-zero on the first failure, end a failure with a line naming the fix for each kind (as the Tested Environment's `check` script does), and have CI call it by name. The type check emits nothing: `tsc -b` only for a project of references with `noEmit`, `tsc --noEmit` for a single project. When the stack has no tool for a check, the Proof lists it as `unavailable` with the reason.
 
 ## Existing violations: the baseline
 
@@ -31,13 +42,13 @@ Run the command once before proving it. When it fails on code already in the rep
 | dead code | Baseline: list each existing finding in `knip.json`, with `ignoreFiles`, `ignoreIssues` or `ignoreDependencies`. | [knip configuration](https://knip.dev/reference/configuration) |
 | types, tests | Fix them in this bootstrap when they are few. Otherwise leave that check out of the command until they are fixed, and the Proof lists it as `unavailable` with the count. `tsc` and `bun test` have no baseline. | |
 
-A baseline is a Repo-owned File; record its path in the Proof's `baseline`. Add a rule to the coding standards: a new violation is fixed, never added to the baseline, and fixing an old one prunes it (`bunx eslint . --prune-suppressions`).
+A baseline is a Repo-owned File; record each one's path in the Proof's `baselines`. Add a rule to the coding standards: a new violation is fixed, never added to the baseline, and fixing an old one prunes it (`bunx eslint . --prune-suppressions`).
 
 The commit gate on the same repository reads the same `eslint-suppressions.json`, so a staged file with an old violation passes there too.
 
 ## Proof
 
-Follow [references/guardrail-proof.md](../../references/guardrail-proof.md) with the command `bun run check` (on another stack: the command you defined). Each planted violation must pass every check that runs before its own. For the Tested Environment:
+Follow [references/guardrail-proof.md](../../references/guardrail-proof.md) with the command `bun run check` (on another stack: the command you defined). Each planted violation must pass every check that runs before its own. For the Tested Environment, whose Prettier config has no semicolons:
 
 | Kind | Planted file | Planted text |
 | --- | --- | --- |
