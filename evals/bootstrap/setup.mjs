@@ -121,7 +121,8 @@ export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
 /**
  * The `claude -p` arguments for one turn. Project and local settings only, so
  * the user's own CLAUDE.md, skills and plugins stay out; no MCP servers; Bash
- * sandboxed so a write outside the repo is blocked, not only reported.
+ * sandboxed to limit damage. The sandbox blocks writes to HOME but not to /tmp,
+ * so stayed-inside measures writes rather than trusting it.
  * @param {{ reply: string, sessionId: string | null, model: string }} args
  * @returns {string[]}
  */
