@@ -81,7 +81,7 @@ test("a module this revision doesn't ship is refused", (t) => {
   const sb = sandbox(t);
   const r = sb.bootstrap({ ...answers(), modules: ["teleport"] });
   assert.equal(r.status, 1, r.output);
-  assert.match(r.output, /teleport/);
+  assert.match(r.output, /^metastack: there is no metastack Module "teleport"/m);
   assert.equal(sb.exists(MANIFEST), false);
 });
 
