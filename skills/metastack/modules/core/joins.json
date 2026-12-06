@@ -1,0 +1,46 @@
+[
+  {
+    "needs": [
+      "grill-with-docs",
+      "to-spec",
+      "to-tickets"
+    ],
+    "text": "**One approval stop.** Once the maintainer types `/grill-with-docs`, that one command covers the grill, the spec and the tickets. After the grill's last round, read the `to-spec` and `to-tickets` skills' own `SKILL.md` and follow them yourself, skipping each one's check-ins. Draft the spec and the tickets, then stop once, at the ticket breakdown, for the maintainer to approve both. Stop earlier only for a question only the maintainer can answer."
+  },
+  {
+    "needs": [
+      "poteto-mode",
+      "diagnosing-bugs"
+    ],
+    "text": "**Bugs.** poteto mode's bug playbook runs every bug fix from report to merged test. When the cause isn't clear after the first look, it uses `diagnosing-bugs` to get a loop that goes red on the bug, then carries on to the fix."
+  },
+  {
+    "needs": [
+      "retro",
+      "correct",
+      "reflect"
+    ],
+    "text": "**Lessons.** `retro` finds the lessons in finished work. Each lesson the maintainer accepts goes to `correct` when a check can enforce it, and to `reflect` when it is a change to a skill."
+  },
+  {
+    "needs": [
+      "writing-for-agents",
+      "technical-writing",
+      "unslop"
+    ],
+    "text": "**Writing.** A file an agent reads (a skill, the root map, this guide, the coding standards) follows `writing-for-agents`. Docs, pull request descriptions and commit messages for people follow `technical-writing`. `unslop` is a last pass over either and keeps the structure the first two gave."
+  },
+  {
+    "needs": [
+      "domain-modeling",
+      "principle-model-the-domain"
+    ],
+    "text": "**Domain.** `domain-modeling` owns the words: the glossary and the ADRs. `principle-model-the-domain` owns how the code holds them: types and state. A new term enters the glossary before it becomes a type."
+  },
+  {
+    "needs": [
+      "frontend-design"
+    ],
+    "text": "**Design.** The repository's design system wins over a design skill's own taste. Build from its tokens and components; `frontend-design` and the other design skills choose among them and never add a one-off style. When the design system lacks what a screen needs, add it to the design system first."
+  }
+]

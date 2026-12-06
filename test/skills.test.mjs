@@ -800,3 +800,32 @@ test("a repository renamed only in case still passes", async () => {
   const r = await check(validateCatalog(catalog()), fakeGitHub({ repos: { "acme/ops": { fullName: "Acme/Ops", defaultBranch: "main" } } }), fakeInstall());
   assert.equal(r.failed, false, r.lines.join("\n"));
 });
+
+/** A SKILL.md with this frontmatter line, or none. */
+const skillMd = (/** @type {string} */ name, line = "") => `---\nname: ${name}\ndescription: Does ${name}.\n${line ? line + "\n" : ""}---\n\n# ${name}\n`;
+
+test("check fails on a skill the Catalog marks user-only when its pin lets the agent start it, and the reverse", async () => {
+  const c = catalog();
+  Object.assign(c.sources[0].skills[2], { userOnly: true, suggest: "when issues wait." });
+  const md = (/** @type {Record<string, string>} */ lines) => (/** @type {any} */ e) => ({
+    ...fakeInstall()(e),
+    skillMd: Object.fromEntries(e.skills.map((/** @type {any} */ s) => [s.name, skillMd(s.name, lines[s.name])])),
+  });
+  const agrees = await check(validateCatalog(c), fakeGitHub(), md({ triage: "disable-model-invocation: true" }));
+  assert.equal(agrees.failed, false, agrees.lines.join("\n"));
+  const notAtPin = await check(validateCatalog(c), fakeGitHub(), md({}));
+  assert.match(notAtPin.lines.join("\n"), /^FAIL matt: skill triage isn't user-only at its pin/m);
+  const unmarked = await check(validateCatalog(c), fakeGitHub(), md({ triage: "disable-model-invocation: true", grilling: "disable-model-invocation: true" }));
+  assert.match(unmarked.lines.join("\n"), /^FAIL matt: skill grilling is user-only at its pin/m);
+});
+
+for (const [label, over] of /** @type {const} */ ([
+  ["userOnly with no suggest", { userOnly: true }],
+  ["a suggest on a skill the agent can start", { suggest: "when issues wait." }],
+])) {
+  test(`the Catalog is refused with ${label}`, () => {
+    const c = catalog();
+    Object.assign(c.sources[0].skills[2], over);
+    assert.throws(() => validateCatalog(c), /triage|userOnly/);
+  });
+}

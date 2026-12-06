@@ -42,7 +42,7 @@ const DEFAULT_AGENTS = ["universal", "claude-code"];
 /**
  * @typedef {{ ui: null | { components?: unknown, [key: string]: unknown }, language?: unknown, database?: unknown, [key: string]: unknown }} Package
  * @typedef {{ repository: { infrastructure?: unknown, [key: string]: unknown }, packages: Record<string, Package> }} Traits
- * @typedef {{ name: string, path: string, computedHash: string, why: string }} Skill
+ * @typedef {{ name: string, path: string, computedHash: string, why: string, userOnly?: true, suggest?: string }} Skill   userOnly: its SKILL.md sets disable-model-invocation, so only a person starts it
  * @typedef {Skill} Excluded
  * @typedef {{ id: string, pack: string, source: string, revision: string, when: string, origin?: string, fallback?: string, setup?: string, skills: Skill[], excluded: Excluded[] }} Entry
  * @typedef {{ schema: 1, cli: string, packs: Record<string, { title: string, summary: string }>, sources: Entry[], declined?: { source: string, why: string }[] }} Catalog
@@ -160,6 +160,9 @@ export function validateCatalog(raw) {
         if (!HASH.test(s.computedHash)) fail(`${at}.${list}[${j}].computedHash must be the skills CLI's 64-hex-digit hash.`);
         if (own.has(s.name)) fail(`${at} lists the skill ${s.name} twice.`);
         own.add(s.name);
+        if (list === "skills" && (s.userOnly === true) !== isText(s.suggest)) {
+          fail(`${at}.${list}[${j}] (${s.name}): a skill only a person can start needs userOnly: true and a suggest saying when to suggest it; any other skill has neither.`);
+        }
         if (list === "skills") {
           const other = chosen.get(s.name);
           if (other) fail(`the skill ${s.name} is chosen in both "${other}" and "${e.id}"; a chosen name must be unique.`);
@@ -377,7 +380,7 @@ function choiceOf(/** @type {unknown} */ raw) {
  * longer has, with a note for each one forgotten.
  * @param {Catalog} c @param {unknown} recorded
  */
-function recordedChoice(c, recorded) {
+export function recordedChoice(c, recorded) {
   const { packs, add, drop } = choiceOf(recorded);
   const names = new Set(allNames(c));
   /** @type {string[]} */
@@ -596,7 +599,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
  * or on a skill the skills CLI can't install at its pin from its path with the
  * computedHash the Catalog reviewed.
  * @param {Catalog} c @param {GitHub} gh
- * @param {(e: Entry) => { status: number | null, output: string, lock: Record<string, LockEntry> }} install
+ * @param {(e: Entry) => { status: number | null, output: string, lock: Record<string, LockEntry>, skillMd?: Record<string, string> }} install
  *   installs every skill the entry names into a throwaway repository with the skills CLI
  */
 export async function check(c, gh, install) {
@@ -624,6 +627,9 @@ export async function check(c, gh, install) {
           if (!got) problems.push(`skill ${s.name} not found at its pin`);
           else if (got.skillPath !== `${s.path}/SKILL.md`) problems.push(`skill ${s.name} is at ${got.skillPath}, not ${s.path}/SKILL.md`);
           else if (got.computedHash !== s.computedHash) problems.push(`skill ${s.name} has computedHash ${got.computedHash} at its pin, not the reviewed one; review it, then record that hash`);
+          else if (r.skillMd?.[s.name] !== undefined && userOnlyIn(r.skillMd[s.name]) !== (s.userOnly === true)) {
+            problems.push(`skill ${s.name} ${userOnlyIn(r.skillMd[s.name]) ? "is" : "isn't"} user-only at its pin (disable-model-invocation), but the Catalog says it ${s.userOnly ? "is" : "isn't"}; fix userOnly and suggest`);
+          }
         }
       }
       note = ahead > 0 ? `moved ahead by ${ahead} commits on ${repo.defaultBranch}` : `at the tip of ${repo.defaultBranch}`;
@@ -635,6 +641,9 @@ export async function check(c, gh, install) {
   return { lines, failed };
 }
 
+/** Whether a SKILL.md's frontmatter keeps the skill from the agent, so only a person can start it. */
+export const userOnlyIn = (/** @type {string} */ skillMd) => /^disable-model-invocation:\s*true\s*$/m.test(skillMd.split(/^---\s*$/m)[1] ?? "");
+
 /** Installs every skill an entry names, chosen or left out, into a throwaway repository and returns its lock. */
 function throwawayInstall(/** @type {string} */ cli) {
   return (/** @type {Entry} */ e) => {
@@ -643,7 +652,13 @@ function throwawayInstall(/** @type {string} */ cli) {
       spawnSync("git", ["init", "-q"], { cwd: dir });
       const names = [...e.skills, ...e.excluded].map((s) => s.name);
       const r = runCommand("npx", ["-y", cli, "add", "-y", "--copy", "-a", "universal", "--skill", ...names, "--", `${e.source}#${e.revision}`], { cwd: dir });
-      return { status: r.status, output: r.output, lock: readLock(dir) };
+      const skillMd = Object.fromEntries(
+        names.flatMap((n) => {
+          const f = path.join(dir, ".agents", "skills", n, "SKILL.md");
+          return fs.existsSync(f) ? [[n, fs.readFileSync(f, "utf8")]] : [];
+        }),
+      );
+      return { status: r.status, output: r.output, lock: readLock(dir), skillMd };
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
