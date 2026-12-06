@@ -1,0 +1,10 @@
+{
+  "visual-restraint": {
+    "question": "Add the visual-restraint rules to the workflow guide? Each fact is shown once on a screen, and no decorative chrome.",
+    "default": "off",
+    "values": {
+      "off": "",
+      "on": "\n\n**Visual restraint.** Each fact is shown once on a screen: a value appears in one place, not again in a heading, a badge and a tooltip. No decorative chrome: a border, shadow, gradient, icon or divider stays only when it separates, groups or explains something."
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "pricing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Price helpers for the shop's checkout.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

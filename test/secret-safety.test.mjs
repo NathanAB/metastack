@@ -50,7 +50,7 @@ test("secret safety is refused when the repository shows no environment secrets"
   const sb = sandbox(t);
   const r = sb.bootstrap(withModules(["secret-safety"], { ...REPOSITORY, envSecrets: null }));
   assert.equal(r.status, 1, r.output);
-  assert.match(r.stderr, /module "secret-safety" needs the repository trait "envSecrets"/);
+  assert.match(r.stderr, /module "secret-safety" needs the trait "envSecrets"/);
   assert.equal(sb.exists(MANIFEST), false);
 });
 

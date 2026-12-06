@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { guideBlocks } from "../skills/metastack/scripts/guide.mjs";
 
 export const CHECKOUT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const PACKAGE = path.join(CHECKOUT, "skills", "metastack");
@@ -168,17 +169,20 @@ export function snapshot(dir, exclude) {
 }
 
 /**
- * The workflow guide a maintainer should get: the module's source with each
- * `{{metastack:<choice>}}` replaced by the text core's choices.json gives the
- * chosen value.
- * @param {Buffer} source @param {Record<string, string>} choices
+ * The workflow guide a maintainer should get: the module's source with no
+ * module sections, guide.mjs's blocks for these traits and the recommended
+ * skills, and each `{{metastack:<choice>}}` replaced by the text core's
+ * choices.json gives the chosen value.
+ * @param {Buffer} source @param {Record<string, string>} choices @param {object} [traits]
  */
-export function guideFor(source, choices) {
+export function guideFor(source, choices, traits = answers().traits) {
   const defs = JSON.parse(fs.readFileSync(path.join(PACKAGE, "modules", "core", "choices.json"), "utf8"));
+  /** @type {Record<string, string>} */
+  const blocks = { sections: "", ...guideBlocks({ pkg: PACKAGE, traits, skills: {} }) };
   return Buffer.from(
     source
       .toString()
-      .replace("{{metastack:sections}}\n\n", "")
-      .replace(/\{\{metastack:([a-z0-9-]+)\}\}/g, (_, name) => defs[name].values[choices[name]]),
+      .replace(/^\{\{metastack:([a-z-]+)\}\}\n\n/gm, (_, name) => blocks[name])
+      .replace(/\{\{metastack:([a-z0-9-]+)\}\}/g, (_, name) => blocks[name] ?? defs[name].values[choices[name]]),
   );
 }
