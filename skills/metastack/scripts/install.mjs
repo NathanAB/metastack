@@ -129,6 +129,12 @@ function validateTraits(traits) {
     if (pkg.ui !== null && !isObject(pkg.ui)) {
       throw new Exit(1, `traits.packages[${JSON.stringify(p)}].ui must be null or an object.`);
     }
+    // The label below matches these by exact spelling.
+    pkg.language = pkg.language.trim().toLowerCase();
+    if (typeof pkg.runtime === "string") pkg.runtime = pkg.runtime.trim().toLowerCase();
+    for (const key of ["bundler", "components"]) {
+      if (isObject(pkg.ui) && typeof pkg.ui[key] === "string") pkg.ui[key] = pkg.ui[key].trim().toLowerCase();
+    }
   }
   return /** @type {Traits} */ (traits);
 }
@@ -181,18 +187,32 @@ function readChoiceDefs(/** @type {string} */ pkg, /** @type {string[]} */ modul
 
 /**
  * The stored choices, overlaid by the answers', with every missing choice at its default.
+ * A bad answer is an error. A stored choice this revision retired is dropped, and a stored
+ * value it no longer offers falls back to the default, each with a note for the output.
  * @param {ChoiceDefs} defs @param {Record<string, string>} stored @param {Record<string, string>} given
  */
 function resolveChoices(defs, stored, given) {
-  const merged = { ...stored, ...given };
-  for (const [name, value] of Object.entries(merged)) {
+  for (const [name, value] of Object.entries(given)) {
     const def = defs.get(name);
     if (!def) throw new Exit(1, `there is no choice named "${name}"; the choices are ${[...defs.keys()].join(", ")}.`);
     if (!Object.hasOwn(def.values, value)) {
       throw new Exit(1, `the choice "${name}" has no value "${value}"; it offers ${Object.keys(def.values).join(", ")}.`);
     }
   }
-  return Object.fromEntries([...defs].map(([name, def]) => [name, merged[name] ?? def.default]));
+  /** @type {string[]} */
+  const notes = [];
+  /** @type {Record<string, string>} */
+  const kept = {};
+  for (const [name, value] of Object.entries(stored)) {
+    const def = defs.get(name);
+    if (!def) notes.push(`Dropped the recorded choice "${name}": this metastack revision no longer has it.`);
+    else if (!Object.hasOwn(def.values, value)) {
+      notes.push(`The recorded choice "${name}" was "${value}", which this revision no longer offers; it is now "${def.default}", the default.`);
+    } else kept[name] = value;
+  }
+  const merged = { ...kept, ...given };
+  const choices = Object.fromEntries([...defs].map(([name, def]) => [name, merged[name] ?? def.default]));
+  return { choices, notes };
 }
 
 /** A module source with each {{metastack:<name>}} replaced by the recorded choice's text. */
@@ -392,7 +412,7 @@ function main() {
   const files = { ...(manifest?.files ?? {}) };
   const sources = desiredFiles(pkg, modules);
   const defs = readChoiceDefs(pkg, modules);
-  const choices = resolveChoices(defs, manifest?.choices ?? {}, answers?.choices ?? {});
+  const { choices, notes } = resolveChoices(defs, manifest?.choices ?? {}, answers?.choices ?? {});
   const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices) }));
   recordRepoOwned(repo, answers?.repoOwned ?? [], desired, files);
 
@@ -463,6 +483,7 @@ function main() {
   };
   console.log(`metastack ${revision} applied.`);
   console.log(`Engineering System: ${environment}`);
+  for (const note of notes) console.log(note);
   for (const s of steps) console.log(`  ${s.path}: ${labels[s.action]}`);
   const suggestions = changes.flatMap((s) => s.suggestions);
   if (suggestions.length > 0) {

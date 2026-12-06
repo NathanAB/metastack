@@ -150,3 +150,42 @@ test("everything metastack ships for a repository uses capability language, not 
     assert.doesNotMatch(fs.readFileSync(file, "utf8"), banned, rel);
   }
 });
+
+/** Bootstraps, then edits the recorded choices as an older revision might have left them. */
+function storedChoices(/** @type {import("node:test").TestContext} */ t, /** @type {Record<string, string>} */ extra) {
+  const sb = sandbox(t);
+  assert.equal(sb.bootstrap().status, 0);
+  const m = sb.manifest();
+  Object.assign(m.choices, extra);
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  sb.commitAll();
+  return sb;
+}
+
+test("an Update drops a recorded choice no enabled module defines any more, and says so", (t) => {
+  const sb = storedChoices(t, { "old-choice": "x" });
+  const r = sb.install();
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /old-choice/);
+  assert.deepEqual(sb.manifest().choices, { "commit-approval": "maintainer", "merge-approval": "maintainer" });
+});
+
+test("an Update moves a recorded value a choice no longer offers to its default, and says so", (t) => {
+  const sb = storedChoices(t, { "merge-approval": "robot" });
+  const r = sb.install();
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /merge-approval/);
+  assert.match(r.stdout, /robot/);
+  assert.equal(sb.manifest().choices["merge-approval"], "maintainer");
+  assert.ok(sb.read(WORKFLOW).toString().includes(CHOICES["merge-approval"].values.maintainer));
+});
+
+test("trait spellings are trimmed and lowercased before the label is worked out, and recorded that way", (t) => {
+  const sb = sandbox(t);
+  const spelled = { ...TESTED_PACKAGE, language: " TypeScript", runtime: "Bun ", ui: { framework: "react", bundler: "Vite", components: "shadcn " } };
+  const r = sb.bootstrap(answers({ packages: { ".": spelled } }));
+  assert.equal(r.status, 0, r.output);
+  const m = sb.manifest();
+  assert.equal(m.environment, "Tested Environment");
+  assert.deepEqual(m.traits.packages["."], TESTED_PACKAGE);
+});

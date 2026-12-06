@@ -136,6 +136,11 @@ test("a pre-existing unrecorded file at a Managed File's path stops the bootstra
   assert.equal(r.status, 3, r.output);
   assert.equal(sb.read(WORKFLOW).toString(), "# Our workflow\n");
   assert.equal(sb.exists(MANIFEST), false);
+
+  // Nothing was recorded, so the rerun passes the answers again with the choice.
+  const take = sb.bootstrap(answers(), ["--take", WORKFLOW]);
+  assert.equal(take.status, 0, take.output);
+  assert.equal(sb.manifest().files[WORKFLOW].kind, "managed");
 });
 
 test("a package outside the repository is refused", (t) => {

@@ -31,7 +31,7 @@ Rules for the whole run:
 4. Act on its exit code:
    - **0, done.** Relay the summary, including any "What changed since" section and the `Engineering System:` line, then go on.
    - **2, uncommitted changes.** Relay the message and the paths it lists. Stop. The maintainer commits or stashes their work, then runs this skill again.
-   - **3, edited files need a choice.** For each file it lists, show the maintainer the difference it printed and ask which they want: take metastack's new version, or keep theirs. Keeping theirs makes it a Repo-owned File, and later Updates leave it alone. Run the Installer again with `--take <path>` or `--keep <path>` for each file, then act on the new exit code.
+   - **3, edited files need a choice.** For each file it lists, show the maintainer the difference it printed and ask which they want: take metastack's new version, or keep theirs. Keeping theirs makes it a Repo-owned File, and later Updates leave it alone. Run the Installer again with `--take <path>` or `--keep <path>` for each file, then act on the new exit code. On a bootstrap, pass the same `--answers -` again too: a run that stops on a conflict writes no Manifest, so the answers aren't recorded yet.
    - **1, error.** Relay the message and stop. When it names a problem in the answers, fix the answers and run step 3 again.
 5. **Bootstrap only:** follow [references/bootstrap.md](references/bootstrap.md) step 4 to write the Repo-owned Files.
 6. **Update only:** when the Installer printed "Suggestions for Repo-owned Files", show each one to the maintainer as a suggestion and ask which to apply. Apply only those they pick.
