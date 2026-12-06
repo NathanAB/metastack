@@ -120,7 +120,7 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     assert.ok(eslint.includes("globalIgnores(['dist'])"), "the template's eslint.config.js changed shape");
     write("eslint.config.js", eslint.replace("globalIgnores(['dist'])", "globalIgnores(['dist', '.agents', '.claude'])"));
     const knip = JSON.parse(read("knip.json"));
-    write("knip.json", JSON.stringify({ ...knip, ignore: [".agents/**", ".claude/**"] }, null, 2) + "\n");
+    write("knip.json", JSON.stringify({ ...knip, ignore: [...knip.ignore, ".agents/**", ".claude/**"] }, null, 2) + "\n");
     const guide = fs.readFileSync(path.join(MODULES, "quality-gate", "guide.md"), "utf8");
     const firstTest = /```ts\n([\s\S]*?)```/.exec(guide);
     assert.ok(firstTest, "the quality gate's guide has no first test");
@@ -244,5 +244,24 @@ describe("Tested Environment: commit gate and quality gate", { skip: !on && "set
     assert.match(r.output, /Quality gate still blocks every planted violation/);
     const proofs = JSON.parse(read(".metastack/manifest.json")).proofs;
     assert.deepEqual(Object.keys(proofs), ["quality-gate"]);
+    ok("git", ["commit", "-q", "--no-verify", "-am", "replayed"]);
+  });
+
+  test("with debugger only a warning and no --max-warnings=0 in check, replaying drops the quality gate's lint Proof", () => {
+    const eslint = read("eslint.config.js");
+    const warns = eslint.replace(/(["'])react-refresh\/only-export-components\1: \1off\1,/, "$&\n      $1no-debugger$1: $1warn$1,");
+    assert.notEqual(warns, eslint, "the template's eslint.config.js changed shape");
+    write("eslint.config.js", warns);
+    const pkg = JSON.parse(read("package.json"));
+    assert.ok(pkg.scripts.check.includes("eslint . --max-warnings=0 &&"));
+    pkg.scripts.check = pkg.scripts.check.replace("eslint . --max-warnings=0 &&", "eslint . &&");
+    write("package.json", JSON.stringify(pkg, null, 2) + "\n");
+    ok("bunx", ["eslint", ".", "--prune-suppressions"]);
+    ok("bun", ["run", "check"]);
+    ok("git", ["commit", "-q", "--no-verify", "-am", "debugger only warns"]);
+    const r = installer(["--proof"]);
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.output, /Quality gate no longer blocks lint: bun run check let it through/);
+    assert.equal("proofs" in JSON.parse(read(".metastack/manifest.json")), false);
   });
 });

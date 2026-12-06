@@ -10,7 +10,7 @@ Start from the module guide's plant table. For each kind in `kinds`, and each op
 
 - `file`: a new path whose name starts with `planted` (`src/planted-lint.ts`; a test: `src/planted.test.ts` or the stack's equivalent). It must not exist yet.
 - `planted`: the whole text of that file. Make it the smallest violation of that kind and nothing else, in the repository's own style (semicolons, quotes, indentation), so it passes every check the Guardrail runs before the one it targets: a lint violation the type checker would also catch proves the type check, not the linter.
-- `fix`: words the Guardrail's output must contain, naming what to change. The plant table gives them for the Tested Environment; on another stack, take them from the tool's own message for that violation.
+- `fix`: words the Guardrail's output must contain, naming what to change: at least 8 characters of the refusing tool's own message for that violation, not part of the planted path, and never a line the Guardrail prints on every failure. The plant table gives them for the Tested Environment.
 
 ## 2. Hand it to the Installer
 
@@ -34,7 +34,7 @@ EOF
 - `unavailable` is for a kind the repository's stack has no tool for, a kind left out of the gate with the maintainer's agreement (a type checker with no baseline on a repository that has type errors), and an optional kind the maintainer turned off. Give the reason in words the maintainer will recognise, on one line with no `|`.
 - `baselines` is only for a Guardrail started from a baseline: one entry for each file that holds one, with `count`, the number of existing violations it holds. A reviewer compares a later count against this one, since rerunning the baseline's command can grow it.
 
-The Installer removes each planted file, unstages it and undoes any commit it made, after a Ctrl-C too. A run killed outright is finished by the next Installer run.
+The Installer removes each planted file, unstages it and undoes any commit it made. Ctrl-C or a `kill` stops the Guardrail run too, cleans up, and exits non-zero with nothing recorded. Each run gets 600 seconds; for a slower Guardrail, set `METASTACK_PROOF_TIMEOUT` to more seconds. A run killed outright is finished by the next Installer run other than `--rules`, once the Guardrail run it started has ended.
 
 ## 3. Report it
 
@@ -44,4 +44,4 @@ After every Guardrail is proven, run `node <skill folder>/scripts/install.mjs --
 - for each Guardrail that is not enforced: that it is not enforced, and why;
 - each kind a Guardrail does not check, and why.
 
-A Proof goes stale when its Guardrail changes. `install.mjs --proof` with nothing on stdin replays every recorded Proof and drops each one that no longer blocks, and every Update does the same at its end. `--rules` leaves out a Guardrail whose files the Manifest records are gone.
+A Proof goes stale when its Guardrail changes. `install.mjs --proof` with nothing on stdin replays every recorded Proof and drops each one that no longer blocks, and every Update does the same at its end. `--rules` leaves out a Guardrail whose files the Manifest records are gone. Both check the Manifest's recorded command and Proofs as a fresh one is checked, and treat a record that fails as no Proof.

@@ -9,7 +9,7 @@
 The known-good setup runs `bun run check`, which is `tsc -b`, ESLint, Prettier, `bun test` and [knip](https://knip.dev), stopping at the first failure. ESLint and Prettier are the ones shadcn's Vite template ships.
 
 1. Merge `package-fragment.json` into `package.json`: add each dev dependency, and each script, replacing one of the same name. The template's `typecheck` script is `tsc --noEmit`, which checks nothing in a project of TypeScript references; `tsc -b` checks every referenced project.
-2. Copy `repo-owned/knip.json`. Its `ignoreIssues` and `ignoreDependencies` cover what shadcn adds ahead of use: the exports of `src/components/ui/` and the theme provider, `src/App.tsx`'s two exports, and `lucide-react`. When the repository commits its skill folders, list each in `"ignore"`, such as `".agents/**"`; `ignoreFiles` is for baselined files.
+2. Copy `repo-owned/knip.json`. Its `ignoreIssues` and `ignoreDependencies` cover what shadcn adds ahead of use: the exports of `src/components/ui/` and the theme provider, `src/App.tsx`'s two exports, and `lucide-react`. Its `"ignore"` holds every planted file but the dead-code one, so a planted lint violation the linter only warns about is let through rather than refused by knip as an unused file. When the repository commits its skill folders, add each to `"ignore"`, such as `".agents/**"`; `ignoreFiles` is for baselined files.
 3. Copy `repo-owned/tsconfig.test.json`, add `{ "path": "./tsconfig.test.json" }` to `references` in `tsconfig.json`, and add `"exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]` to `tsconfig.app.json`. Tests are type-checked with Bun's types, and app code keeps the browser's.
 4. When the repository has no test yet, write `src/lib/utils.test.ts`, a test of shadcn's `cn` helper. `tsc -b` refuses a test config with no test files, and the gate's test step needs something to run:
 
@@ -57,7 +57,9 @@ Follow [references/guardrail-proof.md](../../references/guardrail-proof.md). The
 | types | `src/planted-types.ts` | `export const plantedType: number = "not a number"` | `Type 'string' is not assignable to type 'number'` |
 | lint | `src/planted-lint.ts` | `debugger` inside an exported function | `Unexpected 'debugger' statement` |
 | format | `src/planted-format.ts` | `export const plantedFormat   =  1` | `Run Prettier with --write to fix` |
-| tests | `src/planted.test.ts` | a test expecting `1` to be `2` | `a failing test needs its code or the test fixed` |
-| dead code | `src/planted-dead.ts` | `export const plantedDeadCode = 1` | `an unused file, export or dependency is deleted or put to use` |
+| tests | `src/planted.test.ts` | a test named `planted` expecting `1` to be `2` | `(fail) planted` |
+| dead code | `src/planted-dead.ts` | `export const plantedDeadCode = 1` | `Unused files` |
 
-With a baseline, also plant a new violation of the baselined kind in a file that already has old ones, and report that it fails while the old ones pass.
+Take the fix words from the tool that refuses the violation, never from the `check` script's closing line, which prints on every failure.
+
+With a baseline, the Installer still plants each violation in a new file, so the Proof shows a new violation failing while the baseline holds old ones. It plants nothing into a file the baseline lists; say so in the bootstrap summary.

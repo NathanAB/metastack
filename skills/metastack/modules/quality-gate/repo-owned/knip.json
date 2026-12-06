@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": ["**/planted-!(dead).*"],
   "ignoreIssues": {
     "src/components/ui/**": ["exports"],
     "src/components/theme-provider.tsx": ["exports"],
