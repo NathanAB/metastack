@@ -474,12 +474,17 @@ function readGuardrail(/** @type {string} */ pkg, /** @type {string} */ module) 
   return def?.guardrail ? { name: def.name, ...def.guardrail } : null;
 }
 
-/** @param {string} pkg @param {string[]} modules @param {Traits} traits */
+/**
+ * A module's `requires` names traits of the repository, or of a package (such as "ui"),
+ * which then holds when any package has it.
+ * @param {string} pkg @param {string[]} modules @param {Traits} traits
+ */
 function checkRequires(pkg, modules, traits) {
+  const has = (/** @type {string} */ key) => traits.repository[key] != null || Object.values(traits.packages).some((p) => p[key] != null);
   for (const m of modules) {
-    const missing = (readModuleDef(pkg, m)?.requires ?? []).filter((key) => traits.repository[key] == null);
+    const missing = (readModuleDef(pkg, m)?.requires ?? []).filter((key) => !has(key));
     if (missing.length > 0) {
-      throw new Exit(1, `module "${m}" needs the repository trait ${missing.map((k) => JSON.stringify(k)).join(", ")}, which the traits leave out or set to null. Turn the module off, or give the trait.`);
+      throw new Exit(1, `module "${m}" needs the trait ${missing.map((k) => JSON.stringify(k)).join(", ")}, which neither the repository nor any package has in the traits. Turn the module off, or give the trait.`);
     }
   }
 }
