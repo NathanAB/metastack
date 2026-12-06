@@ -1,0 +1,14 @@
+#!/bin/sh
+# This is a metastack Managed File: an Update replaces it. The checks it runs are Repo-owned.
+dir="$(dirname "$0")/pre-commit.d"
+for check in "$dir"/*; do
+  [ -e "$check" ] || continue
+  if [ ! -x "$check" ]; then
+    echo "metastack: commit refused. $check can't run because it isn't executable. Fix: chmod +x $check" >&2
+    exit 1
+  fi
+  if ! "$check"; then
+    echo "metastack: commit refused by the $(basename "$check") check. Fix what it names above, stage the fix, and commit again." >&2
+    exit 1
+  fi
+done
