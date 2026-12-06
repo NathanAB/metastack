@@ -11,6 +11,33 @@ export const CHECKOUT = path.resolve(fileURLToPath(new URL("..", import.meta.url
 export const PACKAGE = path.join(CHECKOUT, "skills", "metastack");
 export const WORKFLOW = "docs/agents/WORKFLOW.md";
 export const MANIFEST = ".metastack/manifest.json";
+export const ROOT_MAP = "AGENTS.md";
+export const STANDARDS = "docs/agents/CODING-STANDARDS.md";
+
+/** A package's traits on the Tested Environment: TypeScript + Bun + Vite + shadcn. */
+export const TESTED_PACKAGE = Object.freeze({
+  language: "typescript",
+  runtime: "bun",
+  packageManager: "bun",
+  ui: { framework: "react", bundler: "vite", components: "shadcn" },
+  database: null,
+});
+
+/**
+ * What the Bootstrap Skill hands the Installer after the interview, for a
+ * single-package repository on the Tested Environment.
+ * @param {{ packages?: Record<string, object>, choices?: Record<string, string>, repository?: object, repoOwned?: string[] }} [over]
+ */
+export function answers(over = {}) {
+  return {
+    traits: {
+      repository: over.repository ?? { ci: null, remote: null, instructionFiles: [], hookRunner: null, monorepo: null },
+      packages: over.packages ?? { ".": TESTED_PACKAGE },
+    },
+    choices: over.choices ?? { "commit-approval": "maintainer", "merge-approval": "maintainer" },
+    repoOwned: over.repoOwned ?? [ROOT_MAP, STANDARDS],
+  };
+}
 
 /** @param {Buffer | string} bytes */
 export const fingerprint = (bytes) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
@@ -72,14 +99,22 @@ export function sandbox(t, { install = true } = {}) {
       sb.git("commit", "-q", "-m", msg);
     },
     /**
-     * Runs an install.mjs with cwd inside the repo.
+     * Runs an install.mjs with cwd inside the repo. With `answers`, passes
+     * `--answers -` and the answers as JSON on stdin.
      * @param {string[]} [args]
-     * @param {{ script?: string, cwd?: string }} [opts]
+     * @param {{ script?: string, cwd?: string, answers?: object }} [opts]
      */
-    install: (args = [], { script = path.join(sb.pkg, "scripts", "install.mjs"), cwd = repo } = {}) => {
-      const r = spawnSync(process.execPath, [script, ...args], { cwd, env, encoding: "utf8" });
+    install: (args = [], { script = path.join(sb.pkg, "scripts", "install.mjs"), cwd = repo, answers } = {}) => {
+      const argv = answers ? [script, "--answers", "-", ...args] : [script, ...args];
+      const input = answers ? JSON.stringify(answers) : "";
+      const r = spawnSync(process.execPath, argv, { cwd, env, encoding: "utf8", input });
       return { status: r.status, stdout: r.stdout, stderr: r.stderr, output: r.stdout + r.stderr };
     },
+    /**
+     * A first run as the Bootstrap Skill makes it: with the interview's answers.
+     * @param {object} [a] @param {string[]} [args]
+     */
+    bootstrap: (a = answers(), args = []) => sb.install(args, { answers: a }),
     /**
      * Turns the package copy into a newer metastack revision: a new CHANGELOG
      * section on top and a changed workflow guide source. Returns the new source.
@@ -129,4 +164,17 @@ export function snapshot(dir, exclude) {
   };
   walk(dir);
   return out;
+}
+
+/**
+ * The workflow guide a maintainer should get: the module's source with each
+ * `{{metastack:<choice>}}` replaced by the text core's choices.json gives the
+ * chosen value.
+ * @param {Buffer} source @param {Record<string, string>} choices
+ */
+export function guideFor(source, choices) {
+  const defs = JSON.parse(fs.readFileSync(path.join(PACKAGE, "modules", "core", "choices.json"), "utf8"));
+  return Buffer.from(
+    source.toString().replace(/\{\{metastack:([a-z0-9-]+)\}\}/g, (_, name) => defs[name].values[choices[name]]),
+  );
 }

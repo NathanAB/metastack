@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { CHECKOUT, WORKFLOW, sandboxRoot } from "./helpers.mjs";
+import { CHECKOUT, WORKFLOW, answers, sandboxRoot } from "./helpers.mjs";
 
 const SKILLS = "skills@1.10.1";
 
@@ -18,9 +18,9 @@ test("npx skills add installs metastack and its Installer bootstraps the repo", 
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
   const runEnv = { ...env, npm_config_cache: path.join(root, "npm-cache"), CI: "1" };
-  /** @param {string} cmd @param {string[]} args */
-  const run = (cmd, args) => {
-    const r = spawnSync(cmd, args, { cwd: repo, env: runEnv, encoding: "utf8" });
+  /** @param {string} cmd @param {string[]} args @param {string} [input] */
+  const run = (cmd, args, input) => {
+    const r = spawnSync(cmd, args, { cwd: repo, env: runEnv, encoding: "utf8", input });
     return { status: r.status, output: (r.stdout ?? "") + (r.stderr ?? "") + (r.error?.message ?? "") };
   };
 
@@ -34,7 +34,8 @@ test("npx skills add installs metastack and its Installer bootstraps the repo", 
   assert.equal(list.status, 0, list.output);
   assert.match(list.output, /metastack/);
 
-  const install = run(process.execPath, [".agents/skills/metastack/scripts/install.mjs"]);
+  const script = ".agents/skills/metastack/scripts/install.mjs";
+  const install = run(process.execPath, [script, "--answers", "-"], JSON.stringify(answers()));
   assert.equal(install.status, 0, install.output);
   assert.ok(fs.existsSync(path.join(repo, WORKFLOW)), install.output);
 });

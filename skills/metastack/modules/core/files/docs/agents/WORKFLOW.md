@@ -7,7 +7,12 @@ This file is a metastack Managed File. An Update replaces it, so don't edit it h
 1. **Plan** what to build and why before writing code. Settle open questions with the maintainer first.
 2. **Build** in small steps, each ending in a check that passes.
 3. **Review** the whole change before asking a person to.
-4. **Merge** once the change has the approval this repository asks for.
+4. **Merge** once the change has the approval named below.
+
+## Who approves what
+
+- **Commits.** {{metastack:commit-approval}}
+- **Merges.** {{metastack:merge-approval}}
 
 ## Size the ceremony to the risk
 
