@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "cli": "skills@1.10.1",
+  "packs": {
+    "planning": {
+      "title": "Planning",
+      "summary": "Grill a plan and triage issues."
+    }
+  },
+  "sources": [
+    {
+      "id": "mattpocock-skills",
+      "pack": "planning",
+      "source": "mattpocock/skills",
+      "revision": "7739eaed7f8f3915437a8def198a6d0d7206dbc7",
+      "when": "always",
+      "skills": [
+        {
+          "name": "grilling",
+          "path": "skills/productivity/grilling",
+          "why": "Grill a plan before building it."
+        },
+        {
+          "name": "triage",
+          "path": "skills/engineering/triage",
+          "why": "Triage incoming issues."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "grill-me",
+          "why": "Left for the network test's maintainer to install by hand."
+        }
+      ]
+    }
+  ]
+}
