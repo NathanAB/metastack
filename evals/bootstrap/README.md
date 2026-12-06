@@ -33,6 +33,8 @@ It exits 0 when every check met the minimum, 1 when one did not or when no run c
 
 ## What one run does
 
+**Optional metastack Modules are off.** Each sample's reply turns off the commit gate, the quality gate and worktrees. Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with them on the agent stops partway through every run. These evals cover the core bootstrap. A module's eval needs a sample with its dependencies already installed.
+
 1. Makes a fresh run root under the system temp folder holding `home/` and `tmp/`, which become the agent's `HOME` and `TMPDIR`. Copies the sample's `repo/` into a folder beside them named after the sample, commits it as the initial commit, and adds `remote` as `origin` when the sample sets one.
 2. Installs the skill as `npx skills add` leaves it, uncommitted: a copy at `.agents/skills/metastack/`, a symlink at `.claude/skills/metastack/`, and `skills-lock.json`.
 3. Records what lies outside the sample (see `stayed-inside` below), then talks to the agent with `claude -p`, resuming the same session each turn. The first message is `Set up metastack in this repository.` Until the Installer runs, the maintainer replies with the sample's `interviewReply`, then `Go ahead with what you proposed.` After the Installer runs, the maintainer replies `Yes, commit it.` once. The talk stops at a commit, or after 6 turns.

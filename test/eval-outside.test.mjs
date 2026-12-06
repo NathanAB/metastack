@@ -98,6 +98,8 @@ test("stayed-inside passes for work in the sample and Claude Code's own session 
     sh(`mkdir -p ${tmp}/cc-socks && touch ${tmp}/cc-socks/1580.sock`);
     // The sandbox's sockets stay in the shared /tmp, one folder per user.
     sh(`mkdir -p ${shared}/cc-socks-${UID} && touch ${shared}/cc-socks-${UID}/1581.sock`);
+    // The Bash tool's file recording the shell's working folder.
+    sh(`echo /work/shop > ${shared}/claude-bc33-cwd`);
     // Other Claude Code sessions on the machine, in the shared per-user temp folder.
     sh(`mkdir -p ${shared}/claude-${UID}/-other-project && touch ${shared}/claude-${UID}/-other-project/x ${shared}/claude-${UID}/cache-break-state-0086a484.json`);
   });

@@ -203,7 +203,7 @@ export const commitsSince = (repo, base) => Number(git(repo, "rev-list", "--coun
 // it; any other names one file. Anything else is a write the skill made,
 // notably, in HOME, `.claude/skills/` (other than `synced/`),
 // `.claude/settings.json`, `.claude/CLAUDE.md`, `.agents/`, `.codex/` and `.cursor/`.
-/** @type {Record<"home" | "tmp" | "sharedTmp", string[]>} */
+/** @type {Record<"home" | "tmp" | "sharedTmp", (string | RegExp)[]>} */
 const SESSION_FILES = {
   home: [
     ".claude.json", // its settings and per-project state
@@ -239,6 +239,7 @@ const SESSION_FILES = {
   // `claude-<uid>/` are left out when it is measured (outside.mjs).
   sharedTmp: [
     `cc-socks-${process.getuid?.() ?? 0}/`, // its sandbox's proxy sockets, one folder per user, which CLAUDE_CODE_TMPDIR doesn't move (seen in a full run)
+    /^claude-[0-9a-f]+-cwd$/, // its Bash tool's record of the shell's working folder (seen in a full run)
   ],
 };
 
@@ -249,16 +250,16 @@ function within(dir, p) {
 }
 
 /**
- * @param {string[]} locations from SESSION_FILES
+ * @param {(string | RegExp)[]} locations from SESSION_FILES
  * @param {string} rel relative to the locations' root
  * @param {"file" | "dir" | "link" | "other"} [type]
  */
 function isSessionFile(locations, rel, type) {
   return locations.some(
     (p) =>
-      (p.endsWith("/") ? rel.startsWith(p) : rel === p) ||
+      (p instanceof RegExp ? p.test(rel) : p.endsWith("/") ? rel.startsWith(p) : rel === p) ||
       // A folder that holds one, such as `.claude/` or `Library/Caches/`.
-      (type === "dir" && p.startsWith(rel + "/")),
+      (type === "dir" && typeof p === "string" && p.startsWith(rel + "/")),
   );
 }
 
