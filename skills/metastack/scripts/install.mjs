@@ -8,7 +8,8 @@
 //   node <skill folder>/scripts/install.mjs [--answers -] [--take <path>]... [--keep <path>]...
 //
 // --answers - reads the Bootstrap Skill's interview answers as one JSON object
-// on stdin: { traits: { repository, packages }, choices?, repoOwned? }.
+// on stdin: { traits: { repository, packages }, choices?, repoOwned?, modules? }.
+// `modules` lists the opt-in metastack Modules to switch on; core is always on.
 //
 // Exit codes: 0 done, 1 error, 2 uncommitted changes, 3 edited files need a choice.
 
@@ -20,13 +21,15 @@ import { fileURLToPath } from "node:url";
 
 const MANIFEST = ".metastack/manifest.json";
 const DEFAULT_MODULES = ["core"];
+// The core guide's marker for the enabled modules' sections, each from modules/<m>/workflow.md.
+const SECTIONS = "sections";
 
 /**
  * @typedef {{ kind: "managed", module: string, fingerprint: string } | { kind: "repo-owned", module: string }} Entry
  * @typedef {{ language: string, runtime: string | null, ui: null | { bundler?: string, components?: string, [key: string]: unknown }, [key: string]: unknown }} Package
  * @typedef {{ repository: { remote: string | null, [key: string]: unknown }, packages: Record<string, Package> }} Traits
  * @typedef {{ schema: 1, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, files: Record<string, Entry>, [key: string]: unknown }} Manifest
- * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[] }} Answers
+ * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[], modules: string[] | null }} Answers
  * @typedef {Map<string, { module: string, default: string, values: Record<string, string> }>} ChoiceDefs
  * @typedef {{ path: string, module: string, source: string }} Source   one file a module ships
  * @typedef {Source & { bytes: Buffer }} Desired   that file rendered from the recorded choices
@@ -115,6 +118,12 @@ function validateTraits(traits) {
   const { repository, packages } = traits;
   if (!isObject(repository)) throw new Exit(1, "traits.repository must be an object.");
   const remote = repository.remote;
+  if (Object.hasOwn(repository, "defaultBranch") && (typeof repository.defaultBranch !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(repository.defaultBranch) || repository.defaultBranch.includes(".."))) {
+    throw new Exit(1, "traits.repository.defaultBranch must be a plain branch name, such as main.");
+  }
+  if (Object.hasOwn(repository, "installCommand") && repository.installCommand !== null && (typeof repository.installCommand !== "string" || !repository.installCommand.trim())) {
+    throw new Exit(1, "traits.repository.installCommand must be the command that installs the locked dependencies, or null.");
+  }
   if (remote !== null && (typeof remote !== "string" || !/^[^\s:@/]+(\/[^\s:@/]+)+$/.test(remote))) {
     throw new Exit(1, "traits.repository.remote must be null or host/owner/name, with no scheme, credentials, \":\" or spaces.");
   }
@@ -156,7 +165,11 @@ function parseAnswers(/** @type {string} */ raw) {
   if (!Array.isArray(repoOwned) || repoOwned.some((p) => typeof p !== "string" || !p)) {
     throw new Exit(1, "repoOwned must be a list of repository paths.");
   }
-  return /** @type {Answers} */ ({ traits: validateTraits(a.traits), choices, repoOwned });
+  const modules = a.modules ?? null;
+  if (modules !== null && (!Array.isArray(modules) || modules.some((m) => typeof m !== "string" || !m))) {
+    throw new Exit(1, "modules must be a list of metastack Module names.");
+  }
+  return /** @type {Answers} */ ({ traits: validateTraits(a.traits), choices, repoOwned, modules });
 }
 
 /** @param {Traits} traits */
@@ -179,6 +192,7 @@ function readChoiceDefs(/** @type {string} */ pkg, /** @type {string[]} */ modul
     for (const [name, def] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")))) {
       const other = defs.get(name);
       if (other) throw new Exit(1, `modules "${other.module}" and "${module}" both define the choice "${name}".`);
+      if (name === SECTIONS) throw new Exit(1, `module "${module}" defines the choice "${SECTIONS}", a name the Installer keeps for module sections.`);
       defs.set(name, { module, default: def.default, values: def.values });
     }
   }
@@ -215,12 +229,16 @@ function resolveChoices(defs, stored, given) {
   return { choices, notes };
 }
 
-/** A module source with each {{metastack:<name>}} replaced by the recorded choice's text. */
-function render(/** @type {Buffer} */ source, /** @type {ChoiceDefs} */ defs, /** @type {Record<string, string>} */ choices) {
+/**
+ * A module source with its {{metastack:sections}} line replaced by the enabled modules' sections,
+ * then each {{metastack:<name>}} replaced by the recorded choice's text.
+ * @param {Buffer} source @param {ChoiceDefs} defs @param {Record<string, string>} choices @param {string} sections
+ */
+function render(source, defs, choices, sections) {
   const text = source.toString("utf8");
   if (!text.includes("{{metastack:")) return source;
   return Buffer.from(
-    text.replace(/\{\{metastack:([^}]*)\}\}/g, (_, name) => {
+    text.replace(`{{metastack:${SECTIONS}}}\n\n`, sections).replace(/\{\{metastack:([^}]*)\}\}/g, (_, name) => {
       const def = defs.get(name);
       if (!def) throw new Exit(1, `a Managed File names the choice "${name}", which no enabled module defines.`);
       return def.values[choices[name]];
@@ -303,6 +321,47 @@ function assertInside(repo, rel) {
       `${rel} resolves to ${real ?? "a broken symlink"}, outside the repository ${repo}.\n` +
         "metastack writes only inside the repository. Replace the symlink with a real folder or file, then run again.",
     );
+  }
+}
+
+/** The workflow guide sections of the enabled modules, in Manifest order, each ending in a blank line. */
+function moduleSections(/** @type {string} */ pkg, /** @type {string[]} */ modules) {
+  return modules
+    .map((m) => path.join(pkg, "modules", m, "workflow.md"))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, "utf8").trimEnd() + "\n\n")
+    .join("");
+}
+
+/**
+ * The modules to enable: core, then the answers' opt-in modules in their order, or the Manifest's
+ * when the answers name none. Every module must ship here, and none may be switched off.
+ * @param {string} pkg @param {string[] | null} given @param {string[] | null} recorded
+ */
+function resolveModules(pkg, given, recorded) {
+  const modules = given ? [...new Set(["core", ...given])] : (recorded ?? DEFAULT_MODULES);
+  for (const m of modules) {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(m) || !fs.existsSync(path.join(pkg, "modules", m, "files"))) {
+      throw new Exit(1, `there is no metastack Module ${JSON.stringify(m)} in this revision.`);
+    }
+  }
+  const dropped = (recorded ?? []).filter((m) => !modules.includes(m));
+  if (dropped.length > 0) {
+    throw new Exit(1, `the answers switch off ${dropped.join(", ")}, and this Installer can't switch a module off yet. List every enabled module in "modules".`);
+  }
+  return modules;
+}
+
+/** Each repository trait an enabled module reads, from its optional requires.json, must be recorded. */
+function checkRequires(/** @type {string} */ pkg, /** @type {string[]} */ modules, /** @type {Traits} */ traits) {
+  for (const m of modules) {
+    const file = path.join(pkg, "modules", m, "requires.json");
+    if (!fs.existsSync(file)) continue;
+    for (const key of JSON.parse(fs.readFileSync(file, "utf8"))) {
+      if (!Object.hasOwn(traits.repository, key)) {
+        throw new Exit(1, `the ${m} module needs traits.repository.${key}; add it to the answers.`);
+      }
+    }
   }
 }
 
@@ -408,12 +467,14 @@ function main() {
   }
   const traits = answers?.traits ?? validateTraits(manifest?.traits);
   const environment = environmentOf(traits);
-  const modules = manifest?.modules ?? DEFAULT_MODULES;
+  const modules = resolveModules(pkg, answers?.modules ?? null, manifest?.modules ?? null);
+  checkRequires(pkg, modules, traits);
   const files = { ...(manifest?.files ?? {}) };
   const sources = desiredFiles(pkg, modules);
   const defs = readChoiceDefs(pkg, modules);
   const { choices, notes } = resolveChoices(defs, manifest?.choices ?? {}, answers?.choices ?? {});
-  const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices) }));
+  const sections = moduleSections(pkg, modules);
+  const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices, sections) }));
   recordRepoOwned(repo, answers?.repoOwned ?? [], desired, files);
 
   const dirty = dirtyPaths(repo, path.basename(pkg));
