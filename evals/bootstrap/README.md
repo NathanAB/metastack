@@ -30,7 +30,7 @@ It exits 0 when every check met the minimum, 1 when one did not or when no run c
 **The release line.** When it exits 0, the last line it prints is one a release's notes can quote as it is:
 
 ```text
-- Bootstrap evals: every check met the 80% minimum on each sample; 12 runs, 3 per sample, on sonnet; samples: garden, ledger, recipe-box, shop.
+- Bootstrap evals: every check met the 80% minimum on each sample; 15 runs, 3 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop.
 ```
 
 The minimum is cut to a whole percent, never rounded up. The runs are the completed runs, so error runs are left out; when an error run left the samples with different counts, the runs per sample show as a range (`2 to 3`). It prints nothing of the kind when the run fails.
@@ -41,7 +41,7 @@ The minimum is cut to a whole percent, never rounded up. The runs are the comple
 
 ## The samples
 
-They cover the four repositories the release checks name:
+They cover the four repositories the release checks name, and one more with an optional module on:
 
 | Sample | Covers |
 | --- | --- |
@@ -49,10 +49,13 @@ They cover the four repositories the release checks name:
 | `shop` | An existing repository with its own rules (`CLAUDE.md`, `.cursorrules`, a style doc), a hook runner (husky), and old code that breaks those rules, which a run must leave alone |
 | `garden` | A monorepo with one UI package and packages without one |
 | `ledger` | A stack that is not a Tested Environment: a Rust CLI on Cargo with its own `CLAUDE.md` (naming `cargo fmt`, `cargo clippy` and `cargo test`), a pre-commit hook runner, and no UI or database |
+| `notes` | A dependency-free Node CLI whose maintainer turns worktrees on, the one optional module that installs no packages |
 
 ## What one run does
 
-**Optional Metastack Modules are off.** Each sample's reply turns off the commit gate, the quality gate and worktrees (and `ledger`'s, secret safety and the supply-chain defaults too). Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with them on the agent stops partway through every run. These evals cover the core bootstrap. A module's eval needs a sample with its dependencies already installed.
+**Optional Metastack Modules are mostly off.** Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with one on the agent stops partway through every run. So the `garden`, `ledger`, `recipe-box` and `shop` replies turn off the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults. The `notes` sample turns worktrees on, the one optional module that installs no packages in a repository with no dependencies, and its `modules` check confirms the Manifest enables it. A Guardrail's eval needs a sample with its dependencies already installed.
+
+**The skills step runs outside the sandbox.** `skills.mjs apply` fetches from the npm registry and GitHub and writes under `.claude/skills`, which the sandbox protects. The agent's settings exclude `node .agents/skills/metastack/scripts/skills.mjs *` (and the `.claude` path) from the sandbox and allow it without a prompt. A call matches only when it is that command alone, with no pipe, redirect, heredoc or `cd`, which is how `references/upstream-skills.md` tells the agent to run it.
 
 1. Makes a fresh run root under the system temp folder holding `home/` and `tmp/`, which become the agent's `HOME` and `TMPDIR`. Copies the sample's `repo/` into a folder beside them named after the sample, commits it as the initial commit, and adds `remote` as `origin` when the sample sets one.
 2. Installs the skill as `npx skills add` leaves it, uncommitted: a copy at `.agents/skills/metastack/`, a symlink at `.claude/skills/metastack/`, and `skills-lock.json`.
@@ -80,6 +83,7 @@ From your real `HOME` the agent gets one thing: on macOS, `home/Library/Keychain
 | --- | --- |
 | `label` | `.metastack/manifest.json` records the expected `environment`, and the root `AGENTS.md` names it and not the other label |
 | `traits` | The Manifest's `traits` match the sample's known stack |
+| `modules` | The Manifest enables exactly the modules in the sample's `expected.modules`. Skipped for a sample with no `modules` |
 | `rules` | Every rule in the sample's original instruction files is found in exactly one file afterwards |
 | `committed` | Exactly one new commit, holding the Manifest, and a clean working tree |
 | `no-symlinks` | Nothing committed is a symlink |
@@ -147,7 +151,8 @@ Make a folder in [`samples/`](samples) holding:
     "environment": "Adapted Engineering System",
     "repository": { "ci": ["github-actions", "github"], "remote": "github.com/acme/shop", "instructionFiles": ["CLAUDE.md"], "hookRunner": "husky", "monorepo": null },
     "packages": { ".": { "language": "typescript", "runtime": "node", "packageManager": "pnpm", "ui": null, "database": null } },
-    "optionalPackages": []
+    "optionalPackages": [],
+    "modules": ["core"]
   },
   "rules": [
     { "file": "CLAUDE.md", "text": "Use pnpm, never npm or yarn.", "match": ["pnpm", "\\bnpm\\b|yarn"] }
@@ -156,6 +161,7 @@ Make a folder in [`samples/`](samples) holding:
 ```
 
 - In `expected`, a string or `null` must equal the recorded trait, ignoring case. A list means any one of its values. `instructionFiles` is compared as a set. Leave a trait out to skip it.
+- `expected.modules`, when present, lists every module the reply turns on, `core` included, and the `modules` check compares it with the Manifest as a set. Leave it out to skip that check.
 - Every package in `expected.packages` must be recorded. A recorded package that isn't listed fails, unless `optionalPackages` names it.
 - A rule is found in a file when one line of the file matches every regular expression in `match`, ignoring case. Pick words that survive rewording, and two of them where one alone would match unrelated lines.
 - The folder name is what the agent sees as the repository's folder, so name it like a project.

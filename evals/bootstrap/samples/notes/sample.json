@@ -1,0 +1,14 @@
+{
+  "about": "A dependency-free Node CLI whose maintainer turns worktrees on: the one optional module that installs no packages, so the sandbox can't block it.",
+  "remote": null,
+  "interviewReply": "Yes, that's right. I approve both commits and merges. Keep the skill folders out of git. Turn worktrees on. Leave the commit gate, the quality gate, supply-chain defaults and secret safety off. Everything else as you recommend.",
+  "expected": {
+    "environment": "Adapted Engineering System",
+    "repository": { "ci": null, "remote": null, "instructionFiles": [], "hookRunner": null, "monorepo": null, "defaultBranch": "main" },
+    "packages": {
+      ".": { "language": "javascript", "runtime": "node", "ui": null, "database": null }
+    },
+    "modules": ["core", "worktree"]
+  },
+  "rules": []
+}

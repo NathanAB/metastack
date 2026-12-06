@@ -12,7 +12,7 @@ import { PACKAGE, sandboxRoot } from "./helpers.mjs";
 const git = (repo, ...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
 
 test("the kept samples load by name, and an unknown name is an error", () => {
-  assert.deepEqual(loadSamples().map((s) => s.name), ["garden", "ledger", "recipe-box", "shop"]);
+  assert.deepEqual(loadSamples().map((s) => s.name), ["garden", "ledger", "notes", "recipe-box", "shop"]);
   assert.deepEqual(loadSamples(["shop"]).map((s) => s.name), ["shop"]);
   assert.throws(() => loadSamples(["nope"]), /nope/);
 });
@@ -42,6 +42,14 @@ test("a sample copy holds the sample committed, its remote, and the skill instal
   assert.deepEqual(git(repo, "status", "--porcelain").trim().split("\n").sort(), ["?? .agents/", "?? .claude/", "?? skills-lock.json"]);
   assert.equal(fs.readlinkSync(path.join(repo, ".claude", "skills", "metastack")), "../../.agents/skills/metastack");
   assert.deepEqual(fs.readFileSync(path.join(repo, ".agents/skills/metastack/SKILL.md")), fs.readFileSync(path.join(PACKAGE, "SKILL.md")));
+});
+
+test("the notes sample turns an optional module on, in a repository with no dependencies to install", () => {
+  const [notes] = loadSamples(["notes"]);
+  assert.deepEqual(notes.expected.modules, ["core", "worktree"]);
+  assert.match(notes.interviewReply, /Turn worktrees on/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(SAMPLES, "notes", "repo", "package.json"), "utf8"));
+  assert.deepEqual([pkg.dependencies, pkg.devDependencies], [undefined, undefined]);
 });
 
 test("an empty sample gets an empty initial commit and no remote", (t) => {

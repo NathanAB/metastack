@@ -155,6 +155,7 @@ const BAD = [
   ["a source that starts like an option", (c) => (c.sources[0].source = "-x/y"), /"matt".*source/s],
   ["a skill path that climbs out", (c) => (c.sources[0].skills[1].path = "skills/../../x"), /"matt".*skills\[1\]\.path/s],
   ["a skill with no computedHash", (c) => delete c.sources[0].skills[1].computedHash, /"matt".*skills\[1\].*computedHash/s],
+  ["a skill whose note is empty", (c) => (c.sources[3].skills[0].note = " "), /"shadcn".*skills\[0\].*note/s],
   ["an excluded skill with a malformed computedHash", (c) => (c.sources[1].excluded[0].computedHash = "abc"), /"pstack".*excluded\[0\]\.computedHash/s],
 ];
 for (const [label, mutate, message] of BAD) {
@@ -232,6 +233,26 @@ test("the offer has one line per pack whose trait holds, and names the packs on 
   assert.match(lines[2], /^UI: shadcn\/ui, acme\/design, 2 skills\..*Offered because .*shadcn.*UI/i);
   assert.equal(lines[3], "On request, by the id to name in skills.packs: docs (Docs, 3 skills).");
   assert.doesNotMatch(out, /Infrastructure|grilling/);
+});
+
+test("a skill's note shows under its pack's line whenever the skill is offered, with or without --full", () => {
+  const raw = catalog();
+  raw.sources[3].skills[0].note = "runs the vendor's CLI unpinned.";
+  raw.sources[6].skills[0].note = "only for the docs pack.";
+  for (const full of [false, true]) {
+    const out = offerText(validateCatalog(raw), TESTED, { full });
+    assert.ok(out.includes("  Note on shadcn-ui: runs the vendor's CLI unpinned.\n"), out);
+    assert.ok(out.indexOf("Note on shadcn-ui") > out.indexOf("UI:"), "the note follows its pack's line");
+    assert.equal(out.includes("only for the docs pack"), full, "an on-request skill's note shows with its skills, under --full");
+  }
+  assert.doesNotMatch(offerText(validateCatalog(raw), PLAIN, { full: true }), /Note on shadcn-ui/);
+});
+
+test("the real Catalog notes the skills that reach past the repository", { skip: NO_REAL_CATALOG }, () => {
+  const c = validateCatalog(JSON.parse(fs.readFileSync(REAL_CATALOG, "utf8")));
+  const out = offerText(c, TESTED, { full: false });
+  assert.match(out, /^  Note on shadcn: .*shadcn@latest/m);
+  assert.match(out, /^  Note on security-audit: .*home folder/m);
 });
 
 test("the offer counts one skill as 1 skill", () => {

@@ -46,6 +46,22 @@ test("with the commit gate on too, the gate owns the hook; turning the gate off 
   assert.doesNotMatch(leftovers, /core\.hooksPath/);
 });
 
+test("with the commit gate owning the shared hook, emptying it takes secret safety's row out of --rules too", (t) => {
+  const sb = sandbox(t);
+  assert.equal(sb.bootstrap(withModules(["commit-gate", "secret-safety"])).status, 0);
+  sb.git("config", "core.hooksPath", ".githooks");
+  const m = sb.manifest();
+  const fix = "move the value into .env.local";
+  m.proofs = { "secret-safety": { revision: m.revision, violations: [{ kind: "staged-secret", file: "planted-secret.txt", planted: "x", fix, exitCode: 1, output: fix }] } };
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  const rules = () => sb.install(["--rules"]).stdout;
+  assert.match(rules(), /^\| No commit holds a credential/m);
+
+  sb.write(HOOK, "");
+  assert.doesNotMatch(rules(), /^\| No commit holds a credential/m);
+  assert.match(rules(), /Not enforced: Secret safety, because \.githooks\/pre-commit changed since Metastack wrote it/);
+});
+
 test("secret safety is refused when the repository shows no environment secrets", (t) => {
   const sb = sandbox(t);
   const r = sb.bootstrap(withModules(["secret-safety"], { ...REPOSITORY, envSecrets: null }));

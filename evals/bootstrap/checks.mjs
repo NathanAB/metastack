@@ -19,7 +19,8 @@ import { GIT_ENV } from "./setup.mjs";
  *   repository: Record<string, Expectation>,
  *   packages: Record<string, ExpectedPackage>,
  *   optionalPackages?: string[],
- * }} Expected
+ *   modules?: string[],
+ * }} Expected   modules: every Metastack Module the reply turns on, core included
  * @typedef {{ file: string, text: string, match: string[] }} Rule
  * @typedef {{ name: string, about: string, remote: string | null, interviewReply: string, expected: Expected, rules: Rule[] }} Sample
  * @typedef {import("./outside.mjs").Change} Change
@@ -431,6 +432,22 @@ export const CHECKS = [
       if (!isObject(manifest)) return { pass: false, detail: `no readable ${MANIFEST}` };
       const problems = traitMismatches(manifest.traits, sample.expected);
       return { pass: problems.length === 0, detail: problems.join("; ") || "all traits match" };
+    },
+  },
+  {
+    id: "modules",
+    describe: "The Manifest enables exactly the Metastack Modules the sample's reply turns on.",
+    run({ sample, repo }) {
+      const want = sample.expected.modules;
+      if (!want) return { na: "the sample names no modules" };
+      const manifest = readManifest(repo);
+      if (!isObject(manifest) || !Array.isArray(manifest.modules)) return { pass: false, detail: `no readable modules in ${MANIFEST}` };
+      const got = new Set(manifest.modules);
+      const problems = [
+        ...want.filter((m) => !got.has(m)).map((m) => `${m} is off, expected on`),
+        ...[...got].filter((m) => !want.includes(m)).map((m) => `${m} is on, expected off`),
+      ];
+      return { pass: problems.length === 0, detail: problems.join("; ") || `enabled ${want.join(", ")}` };
     },
   },
   {
