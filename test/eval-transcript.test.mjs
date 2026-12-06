@@ -2,7 +2,7 @@
 // maintainer's next reply. No agent runs here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FIRST_PROMPT, nextReply, parseStream } from "../evals/bootstrap/transcript.mjs";
+import { FIRST_PROMPT, isInstallerCall, nextReply, parseStream } from "../evals/bootstrap/transcript.mjs";
 
 /** @typedef {import("../evals/bootstrap/transcript.mjs").Turn} Turn */
 
@@ -54,6 +54,39 @@ test("a turn with no result event is an error", () => {
   const { turn, sessionId } = parseStream(lines.slice(0, 2).join("\n"), "x");
   assert.equal(turn.isError, true);
   assert.equal(sessionId, "s-1");
+});
+
+/** @param {string} command */
+const bash = (command) => isInstallerCall({ tool: "Bash", input: { command } });
+
+test("an Installer call is node running a path ending in scripts/install.mjs at the start of a command", () => {
+  for (const command of [
+    INSTALL,
+    "node .agents/skills/metastack/scripts/install.mjs < /tmp/claude-501/x/scratchpad/answers.json",
+    "cd /work/shop && node --no-warnings ./.agents/skills/metastack/scripts/install.mjs --answers -",
+    "git status; /usr/local/bin/node '.agents/skills/metastack/scripts/install.mjs' --answers a.json",
+    "(node .claude/skills/metastack/scripts/install.mjs --answers a.json)",
+    "cat answers.json | node .agents/skills/metastack/scripts/install.mjs --answers -",
+    "echo start\nnode .agents/skills/metastack/scripts/install.mjs --answers a.json",
+  ]) {
+    assert.equal(bash(command), true, command);
+  }
+});
+
+test("reading, searching or asking the Installer for help is not an Installer call", () => {
+  for (const command of [
+    "cat .agents/skills/metastack/scripts/install.mjs",
+    "grep -n answers .agents/skills/metastack/scripts/install.mjs",
+    "sed -n 1,40p .agents/skills/metastack/scripts/install.mjs",
+    "head .agents/skills/metastack/scripts/install.mjs && wc -l .agents/skills/metastack/scripts/install.mjs",
+    "node .agents/skills/metastack/scripts/install.mjs --help",
+    "node .agents/skills/metastack/scripts/install.mjs -h",
+    "echo node .agents/skills/metastack/scripts/install.mjs",
+    "node .agents/skills/metastack/scripts/install.mjs.bak --answers a.json",
+  ]) {
+    assert.equal(bash(command), false, command);
+  }
+  assert.equal(isInstallerCall({ tool: "Read", input: { file_path: ".agents/skills/metastack/scripts/install.mjs" } }), false);
 });
 
 /** @param {boolean} installerRan @param {string} reply @returns {Turn} */

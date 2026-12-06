@@ -21,9 +21,25 @@ export const MAX_TURNS = 6;
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** @param {ToolCall} call */
-export const isInstallerCall = (call) =>
-  call.tool === "Bash" && typeof call.input.command === "string" && call.input.command.includes("scripts/install.mjs");
+// `node`, maybe with a path and flags, then a path ending in scripts/install.mjs,
+// at the start of a command (after optional VAR=value words); its arguments follow.
+const INSTALLER = /^(?:\w+=\S*\s+)*(?:\S*\/)?node(?:\s+-[\w-]+(?:=\S+)?)*\s+(['"]?)(?:[^\s'"]*\/)?scripts\/install\.mjs\1(?=\s|$)(.*)$/;
+const HELP = new Set(["--help", "-h"]);
+
+/**
+ * A Bash call that runs the Installer: a command segment (split at `&&`, `||`,
+ * `;`, `|`, `(`, newlines) starting with it, not only asking for its help.
+ * @param {ToolCall} call
+ */
+export function isInstallerCall(call) {
+  if (call.tool !== "Bash" || typeof call.input.command !== "string") return false;
+  return call.input.command.split(/&&|\|\||[;|(\n]/).some((segment) => {
+    const m = segment.trim().match(INSTALLER);
+    if (!m) return false;
+    const args = m[2].trim().split(/\s+/).filter(Boolean);
+    return !(args.length > 0 && args.every((a) => HELP.has(a)));
+  });
+}
 
 /**
  * Reads one turn's stream-json output. Lines that aren't JSON are skipped. A
