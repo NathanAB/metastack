@@ -906,7 +906,8 @@
           "name": "shadcn",
           "path": "skills/shadcn",
           "computedHash": "4dee4ec2edcaf15a52f1a9288e35695376dfebc601a942277a96fa4eb40f1ef9",
-          "why": "The vendor's own rules for adding, composing and theming shadcn components."
+          "why": "The vendor's own rules for adding, composing and theming shadcn components.",
+          "note": "it runs npx shadcn@latest, unpinned, as soon as it loads and for every command it gives, so each run can fetch a newer shadcn CLI than the one last used."
         }
       ],
       "excluded": [
@@ -929,7 +930,8 @@
           "name": "security-audit",
           "path": "skills/security-audit",
           "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5",
-          "why": "A whole-repository audit with a coverage ledger; pstack's reviews cover a diff, not the standing code."
+          "why": "A whole-repository audit with a coverage ledger; pstack's reviews cover a diff, not the standing code.",
+          "note": "a full audit writes its working files to ~/security-audit-skill/<repo>/ in your home folder unless you name another output folder."
         }
       ],
       "excluded": []

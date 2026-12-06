@@ -42,7 +42,7 @@ const DEFAULT_AGENTS = ["universal", "claude-code"];
 /**
  * @typedef {{ ui: null | { components?: unknown, [key: string]: unknown }, language?: unknown, database?: unknown, [key: string]: unknown }} Package
  * @typedef {{ repository: { infrastructure?: unknown, [key: string]: unknown }, packages: Record<string, Package> }} Traits
- * @typedef {{ name: string, path: string, computedHash: string, why: string, userOnly?: true, suggest?: string }} Skill   userOnly: its SKILL.md sets disable-model-invocation, so only a person starts it
+ * @typedef {{ name: string, path: string, computedHash: string, why: string, userOnly?: true, suggest?: string, note?: string }} Skill   userOnly: its SKILL.md sets disable-model-invocation, so only a person starts it; note: what it does beyond the repository, shown whenever it is offered
  * @typedef {Skill} Excluded
  * @typedef {{ id: string, pack: string, source: string, revision: string, when: string, origin?: string, fallback?: string, setup?: string, skills: Skill[], excluded: Excluded[] }} Entry
  * @typedef {{ schema: 1, cli: string, packs: Record<string, { title: string, summary: string }>, sources: Entry[], declined?: { source: string, why: string }[] }} Catalog
@@ -158,6 +158,7 @@ export function validateCatalog(raw) {
         if (!isName(s.name)) fail(`${at}.${list}[${j}].name ${JSON.stringify(s.name)} must be lowercase letters, digits, ".", "_" or "-", starting with a letter or digit.`);
         if (!SKILL_PATH.test(s.path)) fail(`${at}.${list}[${j}].path ${JSON.stringify(s.path)} must be a relative path inside the repository.`);
         if (!HASH.test(s.computedHash)) fail(`${at}.${list}[${j}].computedHash must be the skills CLI's 64-hex-digit hash.`);
+        if (s.note !== undefined && !isText(s.note)) fail(`${at}.${list}[${j}] (${s.name}): note must be text saying what the skill does beyond the repository.`);
         if (own.has(s.name)) fail(`${at} lists the skill ${s.name} twice.`);
         own.add(s.name);
         if (list === "skills" && (s.userOnly === true) !== isText(s.suggest)) {
@@ -243,9 +244,12 @@ const skillLines = (/** @type {Entry[]} */ entries) => [
   ...new Set(entries.flatMap((e) => [...e.skills.map((s) => `  ${s.name}: ${s.why}`), ...e.excluded.map((s) => `  left out: ${s.name}: ${s.why}`)])),
 ];
 
+/** The note of each chosen skill of these entries that has one, once. */
+const noteLines = (/** @type {Entry[]} */ entries) => [...new Set(entries.flatMap((e) => e.skills.filter((s) => s.note).map((s) => `  Note on ${s.name}: ${s.note}`)))];
+
 /**
  * What the Bootstrap Skill shows the maintainer: one line per pack whose trait
- * holds, then the packs available on request. `full` adds each skill and why.
+ * holds, each followed by its skills' notes, then the packs available on request. `full` adds each skill and why.
  * @param {Catalog} c @param {Traits} traits @param {{ full: boolean }} opts
  */
 export function offerText(c, traits, { full }) {
@@ -261,13 +265,14 @@ export function offerText(c, traits, { full }) {
     const because = [...new Set(entries.map((e) => TRAITS[e.when].because))].join("; ");
     out.push(`${pack.title}: ${sources}, ${skillCount(entries)}. ${pack.summary} Offered because ${because}.`);
     if (full) out.push(...skillLines(entries));
+    out.push(...noteLines(entries));
   }
   const onRequest = Object.keys(c.packs).filter((id) => c.sources.some((e) => e.pack === id && e.when === "on-request"));
   if (onRequest.length > 0) {
     const entriesOf = (/** @type {string} */ id) => c.sources.filter((e) => e.pack === id);
     const packs = onRequest.map((id) => `${id} (${c.packs[id].title}, ${skillCount(entriesOf(id))})`);
     out.push(`On request, by the id to name in skills.packs: ${packs.join(", ")}.`);
-    if (full) for (const id of onRequest) out.push(...skillLines(entriesOf(id)));
+    if (full) for (const id of onRequest) out.push(...skillLines(entriesOf(id)), ...noteLines(entriesOf(id)));
   }
   return out.join("\n") + "\n";
 }
