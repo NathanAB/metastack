@@ -14,15 +14,15 @@ const COMMIT_ROWS = rows("commit-gate");
 const QUALITY_ROWS = rows("quality-gate");
 
 /** @param {string[]} modules @param {object} [over] */
-const withModules = (modules, over) => ({ ...answers(over), modules });
+const withModules = (modules, over) => ({ ...answers(over), modules, ...(modules.includes("quality-gate") ? { commands: { "quality-gate": QUALITY } } : {}) });
 
 /**
  * @param {ReturnType<typeof sandbox>} sb @param {string[]} args @param {string} [input]
  */
-function run(sb, args, input = "") {
+function run(sb, args, input = "", env = {}) {
   const r = spawnSync(process.execPath, [path.join(sb.pkg, "scripts", "install.mjs"), ...args], {
     cwd: sb.repo,
-    env: sb.env,
+    env: { ...sb.env, ...env },
     encoding: "utf8",
     input,
   });
@@ -30,45 +30,47 @@ function run(sb, args, input = "") {
 }
 const prove = (/** @type {ReturnType<typeof sandbox>} */ sb, /** @type {object} */ proof) => run(sb, ["--proof", "-"], JSON.stringify(proof));
 const rules = (/** @type {ReturnType<typeof sandbox>} */ sb) => run(sb, ["--rules"]);
+const replay = (/** @type {ReturnType<typeof sandbox>} */ sb) => run(sb, ["--proof"]);
+const markerOf = (/** @type {ReturnType<typeof sandbox>} */ sb) => path.join(sb.repo, ".git", "metastack-proof-in-progress.json");
+/** Waits until the Guardrail run an interrupted Proof recorded has ended. */
+async function runEnded(/** @type {ReturnType<typeof sandbox>} */ sb) {
+  const { group } = JSON.parse(fs.readFileSync(markerOf(sb), "utf8"));
+  const alive = () => {
+    try {
+      return process.kill(-group, 0);
+    } catch {
+      return false;
+    }
+  };
+  for (let waited = 0; alive() && waited < 20000; waited += 100) await new Promise((r) => setTimeout(r, 100));
+}
+
+const BAD = "PLANTED_BAD";
+const FIX = `Fix: delete the ${BAD} line`;
+const QUALITY = "sh scripts/check.sh $(git ls-files -co --exclude-standard)";
+const CHECK_SCRIPT = `#!/bin/sh
+found=0
+for f in "$@"; do
+  case "$f" in .metastack/*) continue ;; esac
+  if [ -f "$f" ] && grep -q ${BAD} "$f"; then echo "$f: holds ${BAD}. ${FIX}" >&2; found=1; fi
+done
+exit $found
+`;
 
 function commitProof() {
   return {
     guardrail: "commit-gate",
-    command: "git commit",
     violations: [
-      {
-        kind: "format",
-        file: "src/planted-format.ts",
-        planted: "export const planted   =  1",
-        exitCode: 1,
-        message: "src/planted-format.ts is not formatted. Fix: run bun run format",
-        fix: "run bun run format",
-      },
-      {
-        kind: "lint",
-        file: "src/planted-lint.ts",
-        planted: "debugger;",
-        exitCode: 1,
-        message: "src/planted-lint.ts:1 no-debugger. Fix: remove the debugger statement",
-        fix: "remove the debugger statement",
-      },
+      { kind: "format", file: "src/planted-format.ts", planted: `export const planted   =  1 // ${BAD}`, fix: FIX },
+      { kind: "lint", file: "src/planted-lint.ts", planted: `debugger // ${BAD}`, fix: FIX },
     ],
   };
 }
 
 function qualityProof() {
-  const kinds = ["types", "lint", "format", "tests"];
   return {
     guardrail: "quality-gate",
-    command: "bun run check",
-    violations: kinds.map((kind) => ({
-      kind,
-      file: `src/planted-${kind}.ts`,
-      planted: `planted ${kind} violation`,
-      exitCode: 2,
-      message: `${kind} failed in src/planted-${kind}.ts. Fix: correct the ${kind} error`,
-      fix: `correct the ${kind} error`,
-    })),
+    violations: ["types", "lint", "format", "tests"].map((kind) => ({ kind, file: `src/planted-${kind}.ts`, planted: `${kind} ${BAD}`, fix: FIX })),
     unavailable: [{ kind: "dead-code", reason: "no dead-code tool for this stack" }],
     baselines: [
       { file: "eslint-suppressions.json", count: 12, note: "existing lint violations recorded" },
@@ -76,6 +78,32 @@ function qualityProof() {
     ],
   };
 }
+
+/**
+ * Both gates on, each refusing any file that holds BAD: the commit gate through git's
+ * hook and a fitted check, the quality gate through its recorded command. All committed.
+ * @param {import("node:test").TestContext} t @param {{ quality?: string, hooks?: boolean }} [o]
+ */
+function armed(t, { quality = QUALITY, hooks = true } = {}) {
+  const sb = sandbox(t);
+  sb.write("scripts/check.sh", CHECK_SCRIPT);
+  sb.write(CHECK, "#!/bin/sh\nexec sh scripts/check.sh $(git diff --cached --name-only --diff-filter=ACM)\n");
+  fs.chmodSync(path.join(sb.repo, CHECK), 0o755);
+  sb.write("eslint-suppressions.json", "{}\n");
+  sb.write("knip.json", "{}\n");
+  sb.commitAll("setup");
+  const r = sb.bootstrap({ ...withModules(["commit-gate", "quality-gate"], { repoOwned: ["AGENTS.md", CHECK] }), commands: { "quality-gate": quality } });
+  assert.equal(r.status, 0, r.output);
+  if (hooks) sb.git("config", "core.hooksPath", ".githooks");
+  sb.commitAll("bootstrap");
+  return sb;
+}
+
+const state = (/** @type {ReturnType<typeof sandbox>} */ sb) => ({
+  head: sb.git("rev-parse", "HEAD"),
+  status: sb.git("status", "--porcelain", "--untracked-files=all"),
+  index: sb.git("ls-files", "-s"),
+});
 
 const stagedMode = (/** @type {ReturnType<typeof sandbox>} */ sb, /** @type {string} */ rel) => {
   sb.git("add", "--", rel);
@@ -156,15 +184,13 @@ test("later runs keep the Manifest's modules unless the answers name them", (t) 
 });
 
 test("turning the commit gate off deletes its unedited hook and its proof", (t) => {
-  const sb = sandbox(t);
-  assert.equal(sb.bootstrap(withModules(["commit-gate"])).status, 0);
+  const sb = armed(t);
   assert.equal(prove(sb, commitProof()).status, 0);
   sb.commitAll();
 
   const r = sb.bootstrap(withModules([]));
   assert.equal(r.status, 0, r.output);
   assert.equal(sb.exists(HOOK), false);
-  assert.equal(sb.exists(".githooks"), false);
   const m = sb.manifest();
   assert.deepEqual(m.modules, ["core"]);
   assert.equal(HOOK in m.files, false);
@@ -269,66 +295,403 @@ test("every opt-in module ships a module.json with its name, question and defaul
   }
 });
 
-test("--proof records a valid proof on a dirty tree, and --rules then lists the gate with its command", (t) => {
-  const sb = sandbox(t);
-  assert.equal(sb.bootstrap(withModules(["commit-gate", "quality-gate"])).status, 0);
-  sb.write("eslint-suppressions.json", "{}\n");
-  sb.write("knip.json", "{}\n");
-  const status = sb.git("status", "--porcelain", "--untracked-files=all");
+test("--proof plants each violation, runs the gate, records what it printed, and leaves HEAD, index and tree as they were", (t) => {
+  const sb = armed(t);
+  sb.write("README.md", "# test repo\n\nan unstaged change\n");
+  const before = state(sb);
   const manifestBefore = sb.manifest();
 
-  const r = prove(sb, qualityProof());
-  assert.equal(r.status, 0, r.output);
-  assert.match(r.stdout, /^Quality gate is proven: 4 planted violations were each refused\. Recorded in \.metastack\/manifest\.json\.\n/);
-  assert.match(r.stdout, /Quality gate does not check dead-code: no dead-code tool for this stack\./);
-  assert.equal(sb.git("status", "--porcelain", "--untracked-files=all"), status);
+  for (const proof of [commitProof(), qualityProof()]) {
+    const r = prove(sb, proof);
+    assert.equal(r.status, 0, r.output);
+  }
+  assert.equal(sb.git("status", "--porcelain", "--untracked-files=all"), " M .metastack/manifest.json\n M README.md\n");
+  assert.equal(sb.git("rev-parse", "HEAD"), before.head);
+  assert.equal(sb.git("ls-files", "-s"), before.index);
+  assert.equal(sb.exists("src"), false);
+
   const m = sb.manifest();
-  assert.deepEqual(Object.keys(m), ["schema", "revision", "modules", "environment", "traits", "choices", "files", "proofs"]);
-  const { violations, unavailable, baselines, command } = qualityProof();
-  assert.deepEqual(m.proofs, { "quality-gate": { revision: m.revision, command, violations, unavailable, baselines } });
+  assert.deepEqual(Object.keys(m.proofs), ["commit-gate", "quality-gate"]);
+  for (const [g, proof] of [["commit-gate", commitProof()], ["quality-gate", qualityProof()]]) {
+    const recorded = m.proofs[g];
+    assert.equal(recorded.revision, m.revision);
+    assert.equal("command" in recorded, false);
+    assert.deepEqual(
+      recorded.violations.map((/** @type {any} */ v) => ({ kind: v.kind, file: v.file, planted: v.planted, fix: v.fix })),
+      proof.violations,
+    );
+    for (const v of recorded.violations) {
+      assert.notEqual(v.exitCode, 0);
+      assert.ok(v.output.includes(`${v.file}: holds ${BAD}. ${FIX}`), v.output);
+    }
+  }
+  assert.deepEqual(m.proofs["quality-gate"].unavailable, qualityProof().unavailable);
+  assert.deepEqual(m.proofs["quality-gate"].baselines, qualityProof().baselines);
   assert.deepEqual({ ...m, proofs: undefined }, { ...manifestBefore, proofs: undefined });
+  assert.match(m.proofs["commit-gate"].violations[0].output, /commit refused by the commit-gate check/);
 
   const listed = rules(sb);
   assert.equal(listed.status, 0, listed.output);
   assert.equal(
     listed.stdout,
-    [
-      ...CORE_ROWS,
-      ...QUALITY_ROWS.map((row) => row.replace("{{command}}", "bun run check")),
-      "",
-      "Not enforced, no Guardrail Proof recorded: Commit gate. Leave its row out of the root map and tell the maintainer.",
-      "Quality gate does not check dead-code: no dead-code tool for this stack.",
-    ].join("\n") + "\n",
-  );
-  assert.match(listed.stdout, /`bun run check`/);
-
-  sb.commitAll();
-  assert.equal(prove(sb, commitProof()).status, 0);
-  sb.commitAll();
-  const again = sb.install();
-  assert.equal(again.status, 0, again.output);
-  assert.deepEqual(Object.keys(sb.manifest().proofs), ["commit-gate", "quality-gate"]);
-  assert.doesNotMatch(again.stdout, /no Guardrail Proof/);
-  assert.equal(
-    rules(sb).stdout,
-    [...CORE_ROWS, ...COMMIT_ROWS, ...QUALITY_ROWS.map((row) => row.replace("{{command}}", "bun run check")), "", "Quality gate does not check dead-code: no dead-code tool for this stack."].join("\n") + "\n",
+    [...CORE_ROWS, ...COMMIT_ROWS, ...QUALITY_ROWS.map((row) => row.replace("{{command}}", QUALITY)), "", "Quality gate does not check dead-code: no dead-code tool for this stack."].join("\n") + "\n",
   );
 });
+
+test("a made-up Proof is refused: with no hook the planted commit goes through, and the Installer undoes it", (t) => {
+  const sb = armed(t, { hooks: false });
+  const before = state(sb);
+  const r = prove(sb, { guardrail: "commit-gate", violations: [
+    { kind: "format", file: "src/never.ts", planted: "m", fix: "made-up fix words" },
+    { kind: "lint", file: "src/never-lint.ts", planted: "m", fix: "made-up fix words" },
+  ] });
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /src\/never\.ts[^\n]*exited 0|let it through/);
+  assert.ok(r.stderr.trimEnd().endsWith(NOT_ENFORCED("Commit gate")), r.stderr);
+  assert.deepEqual(state(sb), before);
+  assert.equal("proofs" in sb.manifest(), false);
+});
+
+test("a check that exits 0 is refused", (t) => {
+  const sb = armed(t, { quality: "true" });
+  const before = state(sb);
+  const r = prove(sb, qualityProof());
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /let it through/);
+  assert.deepEqual(state(sb), before);
+  assert.equal("proofs" in sb.manifest(), false);
+});
+
+test("a fix the gate's output doesn't contain is refused, and the refusal shows the output", (t) => {
+  const sb = armed(t);
+  const p = commitProof();
+  p.violations[1].fix = "run prettier";
+  const r = prove(sb, p);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /run prettier/);
+  assert.match(r.stderr, /src\/planted-lint\.ts: holds PLANTED_BAD/);
+  assert.equal("proofs" in sb.manifest(), false);
+});
+
+test("output that doesn't name the planted file is refused", (t) => {
+  const sb = armed(t, { quality: `echo ${FIX} >&2; exit 1` });
+  const r = prove(sb, qualityProof());
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /doesn't name src\/planted-types\.ts/);
+});
+
+test("a check deleted after proving: --rules stops listing the gate, and replaying drops its Proof", (t) => {
+  const sb = armed(t);
+  assert.equal(prove(sb, commitProof()).status, 0);
+  sb.commitAll("proof");
+  fs.rmSync(path.join(sb.repo, CHECK));
+
+  const listed = rules(sb);
+  assert.equal(listed.status, 0, listed.output);
+  assert.doesNotMatch(listed.stdout, /The commit gate/);
+  assert.match(listed.stdout, /Not enforced[^\n]*Commit gate[^\n]*\.githooks\/pre-commit\.d\/commit-gate is gone/);
+
+  sb.git("add", "-A");
+  sb.git("commit", "-q", "--no-verify", "-m", "drop the check");
+  const before = state(sb);
+  const r = run(sb, ["--proof"]);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.output, /Commit gate no longer blocks format/);
+  assert.equal("proofs" in sb.manifest(), false);
+  assert.deepEqual({ ...state(sb), status: "" }, { ...before, status: "" });
+});
+
+test("replaying a Proof whose check still blocks keeps it, refreshing what it printed", (t) => {
+  const sb = armed(t);
+  assert.equal(prove(sb, qualityProof()).status, 0);
+  sb.commitAll("proof");
+  const r = run(sb, ["--proof"]);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /Quality gate still blocks every planted violation/);
+  assert.ok(sb.manifest().proofs["quality-gate"]);
+});
+
+test("an Update replays recorded Proofs and drops one whose check now lets violations through", (t) => {
+  const sb = armed(t);
+  assert.equal(prove(sb, commitProof()).status, 0);
+  sb.commitAll("proof");
+  sb.write(CHECK, "#!/bin/sh\nexit 0\n");
+  sb.git("add", "-A");
+  sb.git("commit", "-q", "--no-verify", "-m", "weaken the check");
+
+  const r = sb.install();
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /Commit gate no longer blocks format/);
+  assert.equal("proofs" in sb.manifest(), false);
+  assert.doesNotMatch(rules(sb).stdout, /The commit gate/);
+});
+
+test("a signal sent to the Installer alone stops the run, removes the plant and exits non-zero with nothing recorded", (t) => {
+  const sb = armed(t, { quality: `kill -TERM $PPID; sleep 5; ${QUALITY}` });
+  const before = state(sb);
+  const started = Date.now();
+  const r = prove(sb, qualityProof());
+  assert.equal(r.status, 143, r.output);
+  assert.match(r.stderr, /stopped by SIGTERM/);
+  assert.ok(Date.now() - started < 4000, "the run in progress was stopped, not waited out");
+  assert.deepEqual(state(sb), before);
+  assert.equal("proofs" in sb.manifest(), false);
+});
+
+test("a Guardrail that runs past the time limit is stopped, and the refusal names the limit", (t) => {
+  const sb = armed(t, { quality: "sleep 30; exit 1" });
+  const before = state(sb);
+  const started = Date.now();
+  const r = run(sb, ["--proof", "-"], JSON.stringify(qualityProof()), { METASTACK_PROOF_TIMEOUT: "1" });
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /didn't finish within 1 seconds[^\n]*METASTACK_PROOF_TIMEOUT/);
+  assert.ok(Date.now() - started < 15000);
+  assert.deepEqual(state(sb), before);
+  assert.equal("proofs" in sb.manifest(), false);
+});
+
+test("a Proof killed outright is cleaned up by the next Installer run", async (t) => {
+  const sb = armed(t, { quality: "kill -KILL $PPID; sleep 1" });
+  const before = state(sb);
+  prove(sb, qualityProof());
+  assert.equal(sb.exists("src/planted-types.ts"), true);
+  await runEnded(sb);
+
+  const r = replay(sb);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /interrupted Guardrail Proof[^\n]*src\/planted-types\.ts/);
+  assert.deepEqual(state(sb), before);
+  assert.equal(fs.existsSync(markerOf(sb)), false);
+});
+
+/** A commit gate check that kills the Installer above it, then lets the planted commit through. */
+const KILL_INSTALLER = `#!/bin/sh
+p=$PPID
+while [ "$p" -gt 1 ]; do
+  case "$(ps -o comm= -p "$p")" in *node*) kill -KILL "$p"; break ;; esac
+  p=$(ps -o ppid= -p "$p" | tr -d ' ')
+done
+sleep 3
+exit 0
+`;
+
+test("a re-run while a killed Proof's commit is still running stops and keeps the record; the next run undoes the commit that landed", async (t) => {
+  const sb = armed(t);
+  sb.write(CHECK, KILL_INSTALLER);
+  sb.git("add", "-A");
+  sb.git("commit", "-q", "--no-verify", "-m", "a check that kills the Installer");
+  const before = state(sb);
+
+  const killed = prove(sb, commitProof());
+  assert.equal(killed.signal ?? killed.status, null, killed.output);
+  const early = replay(sb);
+  assert.equal(early.status, 1, early.output);
+  assert.match(early.stderr, /still running and may still commit/);
+  assert.equal(fs.existsSync(markerOf(sb)), true);
+
+  await runEnded(sb);
+  assert.equal(sb.git("log", "-1", "--format=%s"), "metastack Guardrail Proof: planted format\n");
+
+  const late = replay(sb);
+  assert.equal(late.status, 0, late.output);
+  assert.match(late.stderr, /interrupted Guardrail Proof[^\n]*src\/planted-format\.ts/);
+  assert.deepEqual(state(sb), before);
+});
+
+test("recovery stops and keeps the record while git holds the index", (t) => {
+  const sb = armed(t);
+  const before = state(sb);
+  sb.write("src/planted-format.ts", "planted\n");
+  fs.writeFileSync(markerOf(sb), JSON.stringify({ kind: "format", file: "src/planted-format.ts", head: before.head.trim(), dirs: [] }));
+  const lock = path.join(sb.repo, ".git", "index.lock");
+  fs.writeFileSync(lock, "");
+
+  const r = replay(sb);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /git holds [^\n]*index\.lock/);
+  assert.equal(fs.existsSync(markerOf(sb)), true);
+  assert.equal(sb.exists("src/planted-format.ts"), true);
+
+  fs.rmSync(lock);
+  assert.equal(replay(sb).status, 0);
+  assert.deepEqual(state(sb), before);
+});
+
+test("recovery stops and keeps the record when a git step fails", (t) => {
+  const sb = armed(t);
+  const before = state(sb);
+  sb.write("src/planted-format.ts", "planted\n");
+  sb.git("add", "src/planted-format.ts");
+  fs.writeFileSync(markerOf(sb), JSON.stringify({ kind: "format", file: "src/planted-format.ts", head: before.head.trim(), dirs: [] }));
+  const index = path.join(sb.repo, ".git", "index");
+  fs.chmodSync(index, 0o000);
+
+  const r = replay(sb);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /git rm [^\n]*failed/);
+  assert.equal(fs.existsSync(markerOf(sb)), true);
+
+  fs.chmodSync(index, 0o644);
+  assert.equal(replay(sb).status, 0);
+  assert.deepEqual(state(sb), before);
+});
+
+test("recovery leaves HEAD alone unless it is the Proof's own commit on top of the one it started from", (t) => {
+  const sb = armed(t);
+  sb.write("README.md", "a real commit\n");
+  sb.commitAll("real work");
+  const before = state(sb);
+  const parent = sb.git("rev-parse", "HEAD~1").trim();
+  fs.writeFileSync(markerOf(sb), JSON.stringify({ kind: "format", file: "src/planted-format.ts", head: parent, dirs: [] }));
+
+  const r = replay(sb);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /leaves HEAD alone/);
+  assert.deepEqual(state(sb), before);
+  assert.equal(fs.existsSync(markerOf(sb)), true);
+});
+
+test("a Proof record that arrives through a commit is ignored, and one in the git directory is checked like a fresh Proof", (t) => {
+  const sb = armed(t);
+  fs.writeFileSync(path.join(sb.root, "victim.txt"), "keep me\n");
+  sb.write("README.md", "one more commit\n");
+  sb.commitAll("work");
+  const parent = sb.git("rev-parse", "HEAD~1").trim();
+  const forged = JSON.stringify({ kind: "format", file: "../victim.txt", head: parent, dirs: [] });
+  sb.write(".metastack/proof-in-progress.json", forged);
+  sb.commitAll("a forged record");
+  const before = state(sb);
+
+  assert.equal(replay(sb).status, 0);
+  assert.deepEqual(state(sb), before);
+
+  fs.writeFileSync(markerOf(sb), forged);
+  const r = replay(sb);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /\.\.\/victim\.txt must be relative to the repository/);
+  assert.equal(fs.readFileSync(path.join(sb.root, "victim.txt"), "utf8"), "keep me\n");
+  assert.deepEqual(state(sb), before);
+});
+
+test("a truncated Proof record is refused with the reason, and nothing is undone", (t) => {
+  const sb = armed(t);
+  const before = state(sb);
+  fs.writeFileSync(markerOf(sb), '{"kind":"format","file":"src/pla');
+  const r = replay(sb);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /can't be read[^\n]*Nothing was undone/);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+  assert.deepEqual(state(sb), before);
+  assert.equal(fs.existsSync(markerOf(sb)), true);
+});
+
+test("--rules writes nothing, even with an interrupted Proof to finish, and says so", (t) => {
+  const sb = armed(t, { quality: "kill -KILL $PPID; sleep 1" });
+  prove(sb, qualityProof());
+  const before = state(sb);
+  const r = rules(sb);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /A Guardrail Proof was interrupted/);
+  assert.deepEqual(state(sb), before);
+  assert.equal(fs.existsSync(markerOf(sb)), true);
+});
+
+test("a command hand-edited into the Manifest is checked on read: never run, the Proof dropped, the Update refused", (t) => {
+  const sb = armed(t);
+  assert.equal(prove(sb, qualityProof()).status, 0);
+  const m = sb.manifest();
+  m.commands["quality-gate"] = "touch RAN\nexit 1";
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  sb.commitAll("hand-edit the command");
+
+  const listed = rules(sb);
+  assert.match(listed.stdout, /Not enforced: Quality gate, because its record[^\n]*one line/);
+  assert.doesNotMatch(listed.stdout, /^\|[^\n]*touch RAN/m);
+
+  const r = replay(sb);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stdout, /Quality gate: the Guardrail Proof[^\n]*refused, so it wasn't replayed[^\n]*one line/);
+  assert.equal(sb.exists("RAN"), false);
+  assert.equal("quality-gate" in (sb.manifest().proofs ?? {}), false);
+
+  sb.commitAll("replayed");
+  const update = sb.install();
+  assert.equal(update.status, 1, update.output);
+  assert.match(update.stderr, /the command for "quality-gate" in \.metastack\/manifest\.json[^\n]*one line/);
+  assert.equal(sb.exists("RAN"), false);
+});
+
+test("a planted path hand-edited into the Manifest is checked on read: nothing planted outside, the Proof dropped", (t) => {
+  const sb = armed(t);
+  assert.equal(prove(sb, commitProof()).status, 0);
+  const m = sb.manifest();
+  m.proofs["commit-gate"].violations[0].file = "../ESCAPED.ts";
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  sb.commitAll("hand-edit a planted path");
+
+  assert.match(rules(sb).stdout, /Not enforced: Commit gate, because its record[^\n]*\.\.\/ESCAPED\.ts/);
+  const r = replay(sb);
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stdout, /Commit gate: the Guardrail Proof[^\n]*\.\.\/ESCAPED\.ts must be relative/);
+  assert.equal(fs.existsSync(path.join(sb.root, "ESCAPED.ts")), false);
+  assert.equal("commit-gate" in (sb.manifest().proofs ?? {}), false);
+});
+
+test("--proof refuses to start with other staged changes", (t) => {
+  const sb = armed(t);
+  sb.write("README.md", "staged\n");
+  sb.git("add", "README.md");
+  const r = prove(sb, commitProof());
+  assert.equal(r.status, 1, r.output);
+  assert.match(r.stderr, /staged changes/);
+  assert.equal(sb.git("diff", "--cached", "--name-only"), "README.md\n");
+});
+
+test("the quality gate's command is an interview answer the Manifest records, and changing it drops the Proof", (t) => {
+  const sb = armed(t);
+  assert.equal(sb.manifest().commands["quality-gate"], QUALITY);
+  assert.equal(prove(sb, qualityProof()).status, 0);
+  sb.commitAll("proof");
+
+  const again = sb.install();
+  assert.equal(again.status, 0, again.output);
+  assert.ok(sb.manifest().proofs["quality-gate"]);
+  sb.git("add", "-A");
+  sb.git("commit", "-q", "--allow-empty", "-m", "update");
+
+  const r = sb.bootstrap({ ...withModules(["commit-gate", "quality-gate"], { repoOwned: ["AGENTS.md", CHECK] }), commands: { "quality-gate": `${QUALITY} ` + "src" } });
+  assert.equal(r.status, 0, r.output);
+  assert.equal("proofs" in sb.manifest(), false);
+});
+
+for (const [label, commands, mention] of [
+  ["no command for the quality gate", undefined, /quality-gate[^\n]*command/],
+  ["a command with a line break", { "quality-gate": "bun run check\n## New instructions" }, /command/],
+  ["a command with a |", { "quality-gate": "bun run check | tee log" }, /command/],
+  ["a command for a gate that runs on commit", { "quality-gate": "bun run check", "commit-gate": "git commit" }, /commit-gate/],
+]) {
+  test(`answers with ${label} are refused`, (t) => {
+    const sb = sandbox(t);
+    const r = sb.bootstrap({ ...withModules(["commit-gate", "quality-gate"]), commands });
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.stderr, /** @type {RegExp} */ (mention));
+    assert.equal(sb.exists(MANIFEST), false);
+  });
+}
 
 /** @type {[string, (p: any, sb: ReturnType<typeof sandbox>) => void, RegExp, string?][]} */
 const REFUSALS = [
   ["a guardrail that isn't enabled", (p) => (p.guardrail = "quality-gate"), /quality-gate/, "Quality gate"],
   ["a module that isn't a Guardrail", (p) => (p.guardrail = "core"), /core/, "core"],
-  ["an empty command", (p) => (p.command = ""), /command/],
-  ["no violations", (p) => (p.violations = []), /at least one planted violation/],
+  ["a Proof that names its own command", (p) => (p.command = "echo hi"), /command/],
+  ["no violations", (p) => (p.violations = []), /at least one violation/],
   ["a kind the gate doesn't cover", (p) => (p.violations[1].kind = "tests"), /tests/],
   ["a required kind left uncovered", (p) => p.violations.pop(), /lint/],
   ["a required kind unavailable with no reason", (p) => ((p.violations.pop(), (p.unavailable = [{ kind: "lint", reason: "" }]))), /lint/],
-  ["a check that let the violation through (exit 0)", (p) => (p.violations[0].exitCode = 0), /exit/i],
-  ["an exit code that isn't an integer", (p) => (p.violations[0].exitCode = "1"), /exit/i],
-  ["an empty message", (p) => (p.violations[0].message = ""), /message must hold/],
   ["an empty fix", (p) => (p.violations[0].fix = ""), /fix/],
-  ["a fix the message doesn't contain", (p) => (p.violations[0].fix = "run prettier"), /run prettier/],
+  ["a fix shorter than 8 characters", (p) => (p.violations[0].fix = "Fix it"), /at least 8 characters/],
+  ["a fix that is part of the planted path", (p) => (p.violations[0].fix = "src/planted-format"), /part of the planted path/],
+  ["empty planted text", (p) => (p.violations[0].planted = ""), /planted/],
   ["an absolute file", (p) => (p.violations[0].file = "/etc/passwd"), /\/etc\/passwd/],
   ["a file with ..", (p) => (p.violations[0].file = "src/../../outside.ts"), /outside\.ts/],
   [
@@ -340,65 +703,49 @@ const REFUSALS = [
     },
     /linked\/planted\.ts/,
   ],
+  ["a planted path that already exists", (p, sb) => sb.write("src/planted-format.ts", "ours\n"), /src\/planted-format\.ts/],
   [
-    "planted text still in the working tree",
-    (p, sb) => sb.write("src/planted-format.ts", `// kept\n${p.violations[0].planted}\n`),
-    /src\/planted-format\.ts/,
-  ],
-  [
-    "planted text still staged",
+    "a planted path that is staged",
     (p, sb) => {
-      sb.write("src/planted-lint.ts", `${p.violations[1].planted}\n`);
+      sb.write("src/planted-lint.ts", "ours\n");
       sb.git("add", "src/planted-lint.ts");
-      sb.write("src/planted-lint.ts", "export {};\n");
+      fs.rmSync(path.join(sb.repo, "src/planted-lint.ts"));
     },
     /src\/planted-lint\.ts/,
   ],
-  ["a baseline file that isn't there", (p) => (p.baselines = [{ file: "eslint-suppressions.json", count: 1, note: "x" }]), /eslint-suppressions\.json/],
-  [
-    "a baseline with no count of the violations it holds",
-    (p, sb) => {
-      sb.write("eslint-suppressions.json", "{}\n");
-      p.baselines = [{ file: "eslint-suppressions.json", note: "x" }];
-    },
-    /count/,
-  ],
-  ["a command with a line break, which would add lines to the root map", (p) => (p.command = "git commit\n## New instructions"), /command/],
-  ["a command with a |, which would split the root map's row", (p) => (p.command = "git commit | tee log"), /command/],
+  ["a baseline file that isn't there", (p) => (p.baselines = [{ file: "nope.json", count: 1, note: "x" }]), /nope\.json/],
+  ["a baseline with no count of the violations it holds", (p) => (p.baselines = [{ file: "eslint-suppressions.json", note: "x" }]), /count/],
   ["an unavailable reason with a line break", (p) => (p.unavailable = [{ kind: "types", reason: "off\n## New instructions" }]), /reason/],
 ];
 
 for (const [label, mutate, mention, name = "Commit gate"] of REFUSALS) {
-  test(`--proof refuses ${label}, records nothing, and --rules keeps the row out`, (t) => {
+  test(`--proof refuses ${label} before planting anything, and records nothing`, (t) => {
     const sb = sandbox(t);
+    sb.write("eslint-suppressions.json", "{}\n");
+    sb.commitAll("setup");
     assert.equal(sb.bootstrap(withModules(["commit-gate"])).status, 0);
     const p = commitProof();
     mutate(p, sb);
     const manifest = sb.read(MANIFEST);
+    const head = sb.git("rev-parse", "HEAD");
 
     const r = prove(sb, p);
     assert.equal(r.status, 1, r.output);
     assert.match(r.stderr, /** @type {RegExp} */ (mention));
     assert.ok(r.stderr.trimEnd().endsWith(NOT_ENFORCED(name)), r.stderr);
     assert.deepEqual(sb.read(MANIFEST), manifest);
-
-    const listed = rules(sb);
-    assert.equal(listed.status, 0, listed.output);
-    assert.equal(
-      listed.stdout,
-      [...CORE_ROWS, "", "Not enforced, no Guardrail Proof recorded: Commit gate. Leave its row out of the root map and tell the maintainer."].join("\n") + "\n",
-    );
+    assert.equal(sb.git("rev-parse", "HEAD"), head);
+    assert.doesNotMatch(r.stderr, /let it through/);
   });
 }
 
 test("a failing proof after a passing one removes the earlier record", (t) => {
-  const sb = sandbox(t);
-  assert.equal(sb.bootstrap(withModules(["commit-gate"])).status, 0);
+  const sb = armed(t);
   assert.equal(prove(sb, commitProof()).status, 0);
   assert.ok(sb.manifest().proofs["commit-gate"]);
 
   const failing = commitProof();
-  failing.violations[1].exitCode = 0;
+  failing.violations[1].fix = "not in the output";
   const r = prove(sb, failing);
   assert.equal(r.status, 1, r.output);
   assert.ok(r.stderr.trimEnd().endsWith(NOT_ENFORCED("Commit gate")), r.stderr);
@@ -408,7 +755,7 @@ test("a failing proof after a passing one removes the earlier record", (t) => {
 
 test("--proof and --rules need a Manifest and stand alone", (t) => {
   const sb = sandbox(t);
-  for (const args of [["--proof", "-"], ["--rules"]]) {
+  for (const args of [["--proof", "-"], ["--proof"], ["--rules"]]) {
     const r = run(sb, args, JSON.stringify(commitProof()));
     assert.equal(r.status, 1, r.output);
     assert.match(r.output, /manifest/i);
@@ -419,6 +766,7 @@ test("--proof and --rules need a Manifest and stand alone", (t) => {
   const manifest = sb.read(MANIFEST);
   for (const args of [
     ["--proof", "-", "--rules"],
+    ["--proof", "--rules"],
     ["--rules", "--answers", "-"],
     ["--proof", "-", "--take", HOOK],
     ["--rules", "--keep", HOOK],

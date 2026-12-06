@@ -51,12 +51,12 @@ Fit the check to the repository's own tools:
 
 ## Proof
 
-Follow [references/guardrail-proof.md](../../references/guardrail-proof.md) with the command `git commit`, run with only the planted file staged. Plant, for the Tested Environment:
+Follow [references/guardrail-proof.md](../../references/guardrail-proof.md). The Installer proves this gate with a real `git commit` of each planted file alone. For the Tested Environment:
 
-| Kind | Planted file | Planted text |
-| --- | --- | --- |
-| format | `src/planted-format.ts` | `export const planted   =  1;` |
-| lint | `src/planted-lint.ts` | `debugger` inside an exported function |
-| types (when on) | `src/planted-types.ts` | `export const plantedType: number = "not a number"` |
+| Kind | Planted file | Planted text | Fix words |
+| --- | --- | --- | --- |
+| format | `src/planted-format.ts` | `export const planted   =  1;` | `Run Prettier with --write to fix` |
+| lint | `src/planted-lint.ts` | `debugger` inside an exported function | `Unexpected 'debugger' statement` |
+| types (when on) | `src/planted-types.ts` | `export const plantedType: number = "not a number"` | `Type 'string' is not assignable to type 'number'` |
 
 Then show the other half of the promise: commit a change to a file the gate passes, report how long the commit took, and undo it with `git reset --soft HEAD~1`, so the bootstrap stays one commit.

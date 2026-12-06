@@ -36,7 +36,7 @@ Send the maintainer one message holding:
 - **The repository's name and one-line description,** for the root map. Propose them from what you found.
 - **The Upstream Skills:** the output of `node <skill folder>/scripts/skills.mjs offer --answers -`, with `{ "traits": <the traits you found> }` on stdin. It summarizes each pack the traits call for and names the packs available on request. Tell the maintainer they can ask for the full skill list (the same command with `--full`), add or drop any skill, or ask for another pack. Skills already installed stay theirs: metastack leaves them as they are and doesn't mark them.
 - **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
-- **The opt-in modules:** each folder under `modules/` with a `module.json`, by its `question`, with its `default` as the recommendation. Offer one whose `requires` names a repository trait only when that trait was found. A module with a `guardrail` key is a Guardrail: say which tools it would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
+- **The opt-in modules:** each folder under `modules/` with a `module.json`, by its `question`, with its `default` as the recommendation. Offer one whose `requires` names a repository trait only when that trait was found. A module with a `guardrail` key is a Guardrail: for one whose `trigger` is `command`, propose its command (its guide says how); say which tools it would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
 - **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
 Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous. When a correction changes a trait, run `offer` again and carry the new packs into the answers without another round.
@@ -55,6 +55,7 @@ One JSON object, with every value the maintainer confirmed:
     }
   },
   "modules": ["commit-gate", "quality-gate", "worktree"],
+  "commands": { "quality-gate": "bun run check" },
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
   "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", "tsconfig.test.json", ".github/workflows/quality-gate.yml"],
   "skills": { "packs": ["research"], "add": [], "drop": ["retro"] },
@@ -66,6 +67,7 @@ One JSON object, with every value the maintainer confirmed:
 - A single-package repository has one package, `"."`.
 - `remote` is `host/owner/name`: no scheme, user name or token.
 - `modules` lists the opt-in modules the maintainer turned on. A declined one is left out, and nothing of it is written.
+- `commands` gives, for each enabled Guardrail whose `trigger` is `command`, the command the maintainer confirmed. The Installer refuses answers without it.
 - `infrastructure` lists the infrastructure tools found, by the lowercase names in step 1 (`terraform`, `docker`, `packer`, `pulumi`, `cdk`), or `[]`.
 - `skills` holds only the maintainer's changes to what `offer` recommended: `packs` they asked for, Catalog skills to `add`, and skills to `drop`. Leave each list empty when they took the recommendation.
 - `skillFolders` is `committed` or `ignored`: the repository's habit, or the maintainer's answer.
