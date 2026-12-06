@@ -9,10 +9,10 @@
 The known-good setup runs `bun run check`, which is `tsc -b`, ESLint, Prettier, `bun test` and [knip](https://knip.dev), stopping at the first failure. ESLint and Prettier are the ones shadcn's Vite template ships.
 
 1. Merge `package-fragment.json` into `package.json`: add each dev dependency, and each script, replacing one of the same name. The template's `typecheck` script is `tsc --noEmit`, which checks nothing in a project of TypeScript references; `tsc -b` checks every referenced project.
-2. Copy `repo-owned/knip.json`. Its `ignoreIssues` and `ignoreDependencies` cover what shadcn adds ahead of use: the exports of `src/components/ui/` and the theme provider, `src/App.tsx`'s two exports, and `lucide-react`. When the skill folders are committed, add `"ignore": [".agents/**", ".claude/**"]`.
+2. Copy `repo-owned/knip.json`. Its `ignoreIssues` and `ignoreDependencies` cover what shadcn adds ahead of use: the exports of `src/components/ui/` and the theme provider, `src/App.tsx`'s two exports, and `lucide-react`. When the skill folders are committed, list each in `"ignore"`, such as `".agents/**"`.
 3. Copy `repo-owned/tsconfig.test.json`, add `{ "path": "./tsconfig.test.json" }` to `references` in `tsconfig.json`, and add `"exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]` to `tsconfig.app.json`. Tests are type-checked with Bun's types, and app code keeps the browser's.
 4. When the repository has no test yet, copy `repo-owned/src/lib/utils.test.ts`, a test of shadcn's `cn` helper. `tsc -b` refuses a test config with no test files, and the gate's test step needs something to run.
-5. Add the same ignore lines to `.prettierignore` as the commit gate does: `.metastack/`, `.agents/`, `.claude/`, `skills-lock.json`, `eslint-suppressions.json`.
+5. Add the same lines to `.prettierignore` as the commit gate does: `.metastack/`, `skills-lock.json`, `eslint-suppressions.json` and each skill folder.
 6. **CI:** with no CI, copy `repo-owned/.github/workflows/quality-gate.yml`. With CI already, add `bun install --frozen-lockfile` and `bun run check` as steps of the job that runs on pull requests, and pin any action you add to a full commit SHA with its version in a comment.
 7. Run `bun install`, then `bun run format` once, so the template's own files start formatted. Then `bun run check` passes.
 

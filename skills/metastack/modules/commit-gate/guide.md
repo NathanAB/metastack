@@ -16,7 +16,7 @@ The known-good setup builds on the tools shadcn's Vite template already ships: P
 
 1. Copy `repo-owned/.githooks/pre-commit.d/commit-gate` and `repo-owned/lint-staged.config.mjs` into the repository as they are.
 2. Merge `package-fragment.json` into `package.json`: add each script and dev dependency it lists. With a hook runner already present, leave out `prepare`.
-3. Add `.metastack/`, `.agents/`, `.claude/`, `skills-lock.json` and `eslint-suppressions.json` to `.prettierignore`, so Prettier skips files metastack and its tools write.
+3. Add `.metastack/`, `skills-lock.json`, `eslint-suppressions.json` and each skill folder the skills CLI wrote (`.agents/` and any other) to `.prettierignore`, so Prettier skips files metastack and its tools write.
 4. **Type check, when the maintainer turned it on:** add this line to `lint-staged.config.mjs`. `tsc -b` checks the whole project, so it runs once per commit, not per file:
 
    ```js
