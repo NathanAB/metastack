@@ -71,11 +71,12 @@ const PARENT = {
   SECRET_TOKEN: "s3cret",
 };
 
-test("the agent gets only the variables it needs, with the run's HOME and TMPDIR and no global git config", () => {
+test("the agent gets only the variables it needs, with the run's HOME and TMPDIR for it and for Claude Code, and no global git config", () => {
   assert.deepEqual(agentEnv({ home: "/run/home", tmp: "/run/tmp", parent: PARENT }), {
     PATH: "/usr/bin:/bin",
     HOME: "/run/home",
     TMPDIR: "/run/tmp",
+    CLAUDE_CODE_TMPDIR: "/run/tmp",
     USER: "real",
     LOGNAME: "real",
     SHELL: "/bin/zsh",

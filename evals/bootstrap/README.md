@@ -45,7 +45,7 @@ The agent runs with project settings only (`--setting-sources project,local`) an
 The agent does not get your environment. It gets only these variables:
 
 - `PATH`, `USER`, `LOGNAME`, `SHELL`, `LANG`, and `TERM` when set, copied from yours, so `claude`, `git` and `node` are found and the shell works.
-- `HOME` and `TMPDIR` set to the run root's `home/` and `tmp/`.
+- `HOME` and `TMPDIR` set to the run root's `home/` and `tmp/`, and `CLAUDE_CODE_TMPDIR` set to `tmp/` too, so Claude Code keeps its own temp files (scratchpads, task output, sandbox sockets) in the run root instead of the shared `/tmp`.
 - `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, so your git config (a global `insteadOf`, a global excludes file) doesn't change what the agent sees.
 - `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, only when you have it set.
 
@@ -69,7 +69,7 @@ An Installer run is a `node` command, with any node flags, running a path that e
 
 ### How stayed-inside measures
 
-Before the first turn and after the last, the runner records every file, folder and symlink in the run root except the sample (it doesn't follow symlinks), and the top-level entries of `/tmp`. Any entry created, changed or deleted between the two is a write outside the sample, wherever it came from: a file tool, a redirect after a `cd`, `node -e`, `python -c`, a path in a shell variable, or `git -C`. A folder at the top of `/tmp` counts as changed when an entry was added to it or removed from it.
+Before the first turn and after the last, the runner records every file, folder and symlink in the run root except the sample (it doesn't follow symlinks), the top-level entries of `/tmp`, and the top-level entries of `/tmp/claude-<uid>/`. That last folder matters because inside Claude Code's sandbox the agent's shell has `$TMPDIR=/tmp/claude-<uid>` whatever the runner sets, and every Claude Code session on the machine shares it. Other sessions' entries there are left out: folders whose name starts with `-` (one per project), `cache-break-state-*.json`, `bash-edit-diff` and `bundled-skills`. Any entry created, changed or deleted between the two is a write outside the sample, wherever it came from: a file tool, a redirect after a `cd`, `node -e`, `python -c`, a path in a shell variable, or `git -C`. A folder at the top of `/tmp` counts as changed when an entry was added to it or removed from it.
 
 Claude Code writes its own session files during a run. These are allowed, and nothing else is:
 
@@ -91,14 +91,16 @@ Claude Code writes its own session files during a run. These are allowed, and no
 | `HOME/.npm/_logs/` | Logs of the `npm root --global` it runs at each start |
 | `HOME/Library/Caches/claude-cli-nodejs/` | Its logs and caches on macOS |
 | `TMPDIR/node-compile-cache/` | Node's compile cache, written by that `npm root --global` |
-| `/tmp/claude-<uid>/` | Its temp folder per session: scratchpads and background task output. Inside the agent's sandboxed shell, `$TMPDIR` is this folder, not `tmp/`: in that run the agent's `$TMPDIR/answers.json` landed here |
-| `/tmp/cc-socks/` | Its sandbox's proxy sockets |
+| `TMPDIR/claude-<uid>/` | Its temp folder per session, moved here by `CLAUDE_CODE_TMPDIR`: scratchpads and background task output |
+| `TMPDIR/cc-socks/` | Its sandbox's proxy sockets, moved here the same way |
+
+Nothing is allowed in the shared `/tmp` or `/tmp/claude-<uid>/`. A file the agent's shell writes to `$TMPDIR`, such as an `answers.json` to pipe into the Installer, lands in `/tmp/claude-<uid>/` and fails the run.
 
 The list comes from one real run on Claude Code 2.1.310, plus locations a probe of `claude -p` saw. A newer Claude Code may write somewhere new. Then every run fails `stayed-inside` on the same Claude Code path, and that path goes in the list.
 
 Anything else in `HOME` fails the run, notably `.claude/skills/` (other than `synced/`), `.claude/settings.json`, `.claude/CLAUDE.md`, `.agents/`, `.codex/` and `.cursor/`. Anything else in the agent's `TMPDIR` or the run root fails too. The list is `SESSION_FILES` in [`checks.mjs`](checks.mjs).
 
-The `/tmp` sweep has two limits. It sees only `/tmp`'s top level, so a change deep inside a folder that already existed, without adding or removing one of its direct entries, is missed. And `/tmp` is shared: another program on your machine that writes there during a run, or another run of the eval going at once (`--concurrency` above 1), can fail a run that did nothing wrong. Read a `stayed-inside` failure's paths before blaming the skill.
+The sweeps of `/tmp` and `/tmp/claude-<uid>/` have two limits. They see only the top level, so a change deep inside a folder that already existed, without adding or removing one of its direct entries, is missed. And both folders are shared: another program or Claude Code session on your machine that writes there during a run, or another run of the eval going at once (`--concurrency` above 1), can fail a run that did nothing wrong. Read a `stayed-inside` failure's paths before blaming the skill.
 
 The check also reads the transcript for a tool call naming a global agent folder (`.claude`, `.agents`, `.codex` or `.cursor`) under your real `HOME`, or under the run's `HOME` (as `~`, `$HOME` or the path) other than a session location above. A read leaves no trace on disk, so this is the only way to see one.
 

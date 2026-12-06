@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { commitsSince, runChecks } from "./checks.mjs";
-import { changes, snapshotTop, snapshotTree, topEntry } from "./outside.mjs";
+import { outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
 import { belowMinimum, formatReport, summarize } from "./report.mjs";
 import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mjs";
@@ -149,7 +149,7 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
     // shared temp folder (Linux), its sweep leaves them out.
     const sharedTmp = fs.realpathSync(SHARED_TMP);
     const own = [workDir, resultsDir].flatMap((p) => topEntry(sharedTmp, fs.realpathSync(p)) ?? []);
-    const snapshot = () => ({ root: snapshotTree(root, [repo]), tmp: snapshotTop(sharedTmp, own) });
+    const snapshot = () => snapshotOutside({ root, repo, sharedTmp, ignore: own });
     const before = snapshot();
 
     /** @type {Turn[]} */
@@ -178,7 +178,7 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
       repo,
       base,
       turns,
-      outside: { home, tmp, sharedTmp, changed: [...changes(before.root, after.root), ...changes(before.tmp, after.tmp)] },
+      outside: { home, tmp, sharedTmp, changed: outsideChanges(before, after) },
     };
     const costUsd = turns.reduce((s, t) => s + t.costUsd, 0);
     const kept = opts.keep ? { kept: repo } : {};

@@ -42,7 +42,7 @@ export function agentEnv({ home, tmp, parent = process.env }) {
     const value = parent[name];
     if (value !== undefined) env[name] = value;
   }
-  return { ...env, HOME: home, TMPDIR: tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  return { ...env, HOME: home, TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 }
 
 /**

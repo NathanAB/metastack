@@ -230,11 +230,13 @@ const SESSION_FILES = {
   ],
   tmp: [
     "node-compile-cache/", // Node's compile cache, from that `npm root --global`
-  ],
-  sharedTmp: [
-    `claude-${process.getuid?.() ?? 0}/`, // its per-session temp folder: scratchpads, task output
+    `claude-${process.getuid?.() ?? 0}/`, // its per-session temp folder (CLAUDE_CODE_TMPDIR): scratchpads, task output
     "cc-socks/", // its sandbox's proxy sockets
   ],
+  // Nothing: with CLAUDE_CODE_TMPDIR set, the run's Claude Code writes nothing
+  // in the shared temp folder, and other sessions' entries are left out when
+  // it is measured (outside.mjs).
+  sharedTmp: [],
 };
 
 /** @param {string} dir @param {string} p @returns {string | null} `p` relative to `dir`, or null when outside it */

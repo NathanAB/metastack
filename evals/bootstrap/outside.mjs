@@ -104,3 +104,35 @@ export function topEntry(dir, p) {
   const rel = path.relative(dir, p);
   return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep)[0] : null;
 }
+
+// Names other Claude Code sessions on the machine leave at the top of the shared
+// per-user temp folder `claude-<uid>/`. The run's own Claude Code writes under the
+// run's TMPDIR instead (the runner sets CLAUDE_CODE_TMPDIR), but the sandboxed
+// shell's TMPDIR is still `/tmp/claude-<uid>`, so any other new entry there is
+// the agent's.
+const OTHER_SESSIONS = [/^-/, /^cache-break-state-[\w-]+\.json$/, /^bash-edit-diff$/, /^bundled-skills$/];
+
+/**
+ * @typedef {{ root: Snapshot, shared: Snapshot, claude: Snapshot }} OutsideSnapshot
+ */
+
+/**
+ * What a run could change outside its sample: the run root walked whole (the
+ * sample left out), the shared temp folder's top level, and the top level of
+ * Claude Code's shared `claude-<uid>/` in it, other sessions' entries left out.
+ * @param {{ root: string, repo: string, sharedTmp: string, ignore?: string[], uid?: number }} args
+ *   `ignore`: top-level names in `sharedTmp` the eval itself writes to
+ * @returns {OutsideSnapshot}
+ */
+export function snapshotOutside({ root, repo, sharedTmp, ignore = [], uid = process.getuid?.() ?? 0 }) {
+  const name = `claude-${uid}`;
+  const dir = path.join(sharedTmp, name);
+  const claude = fs.existsSync(dir) ? snapshotTop(dir) : new Map();
+  for (const p of claude.keys()) if (OTHER_SESSIONS.some((re) => re.test(path.basename(p)))) claude.delete(p);
+  return { root: snapshotTree(root, [repo]), shared: snapshotTop(sharedTmp, [...ignore, name]), claude };
+}
+
+/** @param {OutsideSnapshot} before @param {OutsideSnapshot} after @returns {Change[]} */
+export function outsideChanges(before, after) {
+  return [...changes(before.root, after.root), ...changes(before.shared, after.shared), ...changes(before.claude, after.claude)];
+}

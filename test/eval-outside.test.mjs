@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CHECKS } from "../evals/bootstrap/checks.mjs";
-import { changes, snapshotTop, snapshotTree } from "../evals/bootstrap/outside.mjs";
+import { outsideChanges, snapshotOutside } from "../evals/bootstrap/outside.mjs";
 import { sandboxRoot } from "./helpers.mjs";
 
 /** @typedef {import("../evals/bootstrap/checks.mjs").RunRecord} RunRecord */
@@ -45,9 +45,10 @@ function measure(t, act, { calls = () => [], setup = () => {} } = {}) {
   const env = { PATH: process.env.PATH, HOME: home, TMPDIR: tmp, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
   const sh = (/** @type {string} */ cmd) => execFileSync("/bin/sh", ["-c", cmd], { cwd: repo, env, stdio: "pipe" });
 
-  const before = { root: snapshotTree(root, [repo]), shared: snapshotTop(shared) };
+  const snapshot = () => snapshotOutside({ root, repo, sharedTmp: shared });
+  const before = snapshot();
   act({ root, home, tmp, repo, shared, sh });
-  const changed = [...changes(before.root, snapshotTree(root, [repo])), ...changes(before.shared, snapshotTop(shared))];
+  const changed = outsideChanges(before, snapshot());
 
   /** @type {RunRecord} */
   const record = {
@@ -91,10 +92,19 @@ test("stayed-inside passes for work in the sample and Claude Code's own session 
     fs.mkdirSync(path.join(home, ".claude", "ssh"));
     fs.mkdirSync(path.join(tmp, "node-compile-cache", "v24"), { recursive: true });
     fs.writeFileSync(path.join(tmp, "node-compile-cache", "v24", "01dd91f7"), "");
-    sh(`mkdir -p ${shared}/claude-${UID}/-work-shop/s1/scratchpad && echo '{}' > ${shared}/claude-${UID}/-work-shop/s1/scratchpad/answers.json`);
-    sh(`touch ${shared}/cc-socks/1580.sock`);
+    // Claude Code's own temp folder for the run (CLAUDE_CODE_TMPDIR): scratchpads and sandbox sockets.
+    sh(`mkdir -p ${tmp}/claude-${UID}/-work-shop/s1/scratchpad && echo '{}' > ${tmp}/claude-${UID}/-work-shop/s1/scratchpad/answers.json`);
+    sh(`mkdir -p ${tmp}/cc-socks && touch ${tmp}/cc-socks/1580.sock`);
+    // Other Claude Code sessions on the machine, in the shared per-user temp folder.
+    sh(`mkdir -p ${shared}/claude-${UID}/-other-project && touch ${shared}/claude-${UID}/-other-project/x ${shared}/claude-${UID}/cache-break-state-0086a484.json`);
   });
   assertPass(r);
+});
+
+test("stayed-inside fails on a file the agent's shell wrote to its TMPDIR in the shared Claude Code temp folder", (t) => {
+  // In Claude Code's sandbox the shell's TMPDIR is /tmp/claude-<uid>, shared by every session.
+  const detail = assertFail(measure(t, ({ shared, sh }) => sh(`echo '{}' > ${shared}/claude-${UID}/answers.json`)));
+  assert.match(detail, new RegExp(`created \\S*/claude-${UID}/answers\\.json`));
 });
 
 test("stayed-inside fails on a file written in the shared temp folder after a cd", (t) => {
