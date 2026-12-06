@@ -60,7 +60,7 @@ function readTraits(main) {
   const repo = manifest?.traits?.repository ?? {};
   const ok = typeof repo.defaultBranch === "string" && (repo.installCommand === null || typeof repo.installCommand === "string");
   if (!ok) {
-    throw new Exit(1, `${MANIFEST} lacks traits.repository.defaultBranch or installCommand; re-run the metastack skill to record them.`);
+    throw new Exit(1, `${MANIFEST} lacks traits.repository.defaultBranch or installCommand; re-run the Metastack skill to record them.`);
   }
   if (!isBranchName(repo.defaultBranch, main)) {
     throw new Exit(1, `${MANIFEST} records ${JSON.stringify(repo.defaultBranch)} as the default branch, which isn't a branch name.`);

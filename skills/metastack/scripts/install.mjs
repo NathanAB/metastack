@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The metastack Installer: writes the metastack Managed Files into this
+// The Metastack Installer: writes the Metastack Managed Files into this
 // repository, records them in the Manifest, and on an Update replaces them,
 // but never overwrites a file someone edited. It holds no judgment: the same
 // inputs always produce the same files. It never leaves a commit or a staged
@@ -13,7 +13,7 @@
 // on stdin; --answers <file> reads them from a file inside the repository and
 // deletes it, so it never counts as uncommitted work or lands in the commit: { traits: { repository, packages }, choices?, repoOwned?, modules?, commands? }.
 // commands gives the command of each enabled Guardrail that runs a command, such as the quality gate.
-// modules names the metastack Modules to enable besides core; a module the
+// modules names the Metastack Modules to enable besides core; a module the
 // Manifest records and the answers leave out is turned off.
 //
 // --proof - reads one Guardrail Proof as JSON on stdin: what to plant for each kind.
@@ -208,7 +208,7 @@ function parseAnswers(/** @type {string} */ raw) {
   }
   const modules = a.modules ?? null;
   if (modules !== null && (!Array.isArray(modules) || modules.some((m) => typeof m !== "string"))) {
-    throw new Exit(1, "modules must be a list of metastack Module names.");
+    throw new Exit(1, "modules must be a list of Metastack Module names.");
   }
   const commands = a.commands ?? null;
   if (commands !== null && (!isObject(commands) || Object.values(commands).some((c) => typeof c !== "string"))) {
@@ -263,7 +263,7 @@ function resolveChoices(defs, stored, given) {
   const kept = {};
   for (const [name, value] of Object.entries(stored)) {
     const def = defs.get(name);
-    if (!def) notes.push(`Dropped the recorded choice "${name}": this metastack revision no longer has it.`);
+    if (!def) notes.push(`Dropped the recorded choice "${name}": this Metastack revision no longer has it.`);
     else if (!Object.hasOwn(def.values, value)) {
       notes.push(`The recorded choice "${name}" was "${value}", which this revision no longer offers; it is now "${def.default}", the default.`);
     } else kept[name] = value;
@@ -363,7 +363,7 @@ function assertInside(repo, rel) {
     throw new Exit(
       1,
       `${rel} resolves to ${real ?? "a broken symlink"}, outside the repository ${repo}.\n` +
-        "metastack writes only inside the repository. Replace the symlink with a real folder or file, then run again.",
+        "Metastack writes only inside the repository. Replace the symlink with a real folder or file, then run again.",
     );
   }
 }
@@ -394,7 +394,7 @@ function desiredFiles(/** @type {string} */ pkg, /** @type {string[]} */ modules
     if (!isModule(pkg, module)) {
       throw new Exit(
         1,
-        `the Manifest enables module ${JSON.stringify(module)}, which this metastack revision doesn't ship; it offers ${offeredModules(pkg).join(", ")}.`,
+        `the Manifest enables module ${JSON.stringify(module)}, which this Metastack revision doesn't ship; it offers ${offeredModules(pkg).join(", ")}.`,
       );
     }
     const root = path.join(pkg, "modules", module, "files");
@@ -452,7 +452,7 @@ function resolveModules(pkg, manifest, answers) {
   if (!answers?.modules) return manifest?.modules ?? DEFAULT_MODULES;
   for (const m of answers.modules) {
     if (!isModule(pkg, m)) {
-      throw new Exit(1, `there is no metastack Module named ${JSON.stringify(m)}; the modules on offer are ${offeredModules(pkg).join(", ")}.`);
+      throw new Exit(1, `there is no Metastack Module named ${JSON.stringify(m)}; the modules on offer are ${offeredModules(pkg).join(", ")}.`);
     }
   }
   return ["core", ...[...new Set(answers.modules)].filter((m) => m !== "core").sort()];
@@ -557,7 +557,7 @@ function removeEmptyParents(/** @type {string} */ repo, /** @type {string} */ re
 function leftoversOf(repo, pkg, turnedOff, removals, desired, modules) {
   const out = [];
   for (const r of removals) {
-    if (r.action === "edited") out.push(`  ${r.path}: edited since it was recorded, so metastack kept it (module "${r.module}")`);
+    if (r.action === "edited") out.push(`  ${r.path}: edited since it was recorded, so Metastack kept it (module "${r.module}")`);
     if (r.action === "repo-owned") out.push(`  ${r.path}: a Repo-owned File of module "${r.module}"`);
   }
   const pkgJson = path.join(repo, "package.json");
@@ -592,13 +592,13 @@ function leftoversOf(repo, pkg, turnedOff, removals, desired, modules) {
     const r = git(["grep", "-n", "-I", "-F", "-e", p, "--", ".", `:(exclude)${skillFolder}`, `:(exclude)${MANIFEST}`, ...managed], repo);
     for (const line of r.stdout.split("\n").filter(Boolean)) {
       const [file, n] = line.split(":", 2);
-      out.push(`  ${file}:${n}: runs or names ${p}, which metastack removed`);
+      out.push(`  ${file}:${n}: runs or names ${p}, which Metastack removed`);
     }
   }
   const hooksPath = git(["config", "--get", "core.hooksPath"], repo).stdout.trim().replace(/^\.\//, "").replace(/\/+$/, "");
   const hookGone = gone.find((p) => path.posix.dirname(p) === hooksPath && !desired.some((d) => path.posix.dirname(d.path) === hooksPath));
   if (hookGone) {
-    out.push(`  git config core.hooksPath is ${hooksPath}, the folder of ${hookGone}, which metastack removed: unset it with git config --unset core.hooksPath, and drop the script that sets it`);
+    out.push(`  git config core.hooksPath is ${hooksPath}, the folder of ${hookGone}, which Metastack removed: unset it with git config --unset core.hooksPath, and drop the script that sets it`);
   }
   return out;
 }
@@ -629,7 +629,7 @@ function plan(repo, desired, recorded, opts) {
     const current = fs.readFileSync(disk);
     if (current.equals(d.bytes)) return { ...d, action: "unchanged" };
     if (e?.kind === "managed" && fingerprint(current) === e.fingerprint) return { ...d, action: "replace" };
-    // Edited since recorded, or a file metastack never recorded.
+    // Edited since recorded, or a file Metastack never recorded.
     const choice = opts.take.has(d.path) ? "replace" : opts.keep.has(d.path) ? "keep" : "conflict";
     if (choice !== "conflict") resolved.add(d.path);
     return { ...d, action: choice };
@@ -667,7 +667,7 @@ function serializeManifest(old, next) {
 const UNSAFE_IN_TABLE = /[\u0000-\u001f\u007f|]/;
 /** The record of a Proof in progress. It lives in the git directory, where no commit can bring one. */
 const PLANTING = "metastack-proof-in-progress.json";
-const proofMessage = (/** @type {string} */ kind) => `metastack Guardrail Proof: planted ${kind}`;
+const proofMessage = (/** @type {string} */ kind) => `Metastack Guardrail Proof: planted ${kind}`;
 const FIX_MIN = 8;
 const DEFAULT_TIMEOUT = 600;
 
@@ -1024,7 +1024,7 @@ function recoverInterruptedProof(/** @type {string} */ repo) {
     throw new Exit(
       1,
       `${marker} should record an interrupted Guardrail Proof, but ${problem}. Nothing was undone.\n` +
-        `Look in git status and git log for a planted file and a commit named "metastack Guardrail Proof", undo them, then delete ${marker}.`,
+        `Look in git status and git log for a planted file and a commit named "Metastack Guardrail Proof", undo them, then delete ${marker}.`,
     );
   }
   undoPlant(repo, planting, marker);
@@ -1222,7 +1222,7 @@ async function proveGuardrail(repo, pkg, manifest, raw) {
     throw new Exit(1, `the Guardrail Proof for ${name} was refused:\n${problems.map((x) => `  - ${x}\n`).join("")}${notEnforced(name)}`);
   };
   if (!manifest.modules.includes(g)) {
-    refuse([`"${g}" is not an enabled metastack Module; the Manifest enables ${manifest.modules.join(", ")}.`]);
+    refuse([`"${g}" is not an enabled Metastack Module; the Manifest enables ${manifest.modules.join(", ")}.`]);
   }
   if (!def) refuse([`"${g}" is not a Guardrail module, so it takes no Guardrail Proof.`]);
   const guardrail = /** @type {GuardrailDef} */ (def);
@@ -1312,7 +1312,7 @@ function printRules(/** @type {string} */ repo, /** @type {string} */ pkg, /** @
   const notes = [];
   const proofs = isObject(manifest.proofs) ? manifest.proofs : {};
   for (const module of manifest.modules) {
-    if (!isModule(pkg, module)) throw new Exit(1, `the Manifest enables module ${JSON.stringify(module)}, which this metastack revision doesn't ship.`);
+    if (!isModule(pkg, module)) throw new Exit(1, `the Manifest enables module ${JSON.stringify(module)}, which this Metastack revision doesn't ship.`);
     const def = readGuardrail(pkg, module);
     const proof = def && Object.hasOwn(proofs, module) ? /** @type {Proof} */ (proofs[module]) : null;
     if (def && !proof) continue;
@@ -1363,8 +1363,8 @@ async function main() {
   if (!pkg.startsWith(repo + path.sep)) {
     throw new Exit(
       1,
-      `this copy of metastack is at ${pkg}, outside the repository ${repo}.\n` +
-        "metastack never reads a global agent folder. Install it into this repository from its root with\n" +
+      `this copy of Metastack is at ${pkg}, outside the repository ${repo}.\n` +
+        "Metastack never reads a global agent folder. Install it into this repository from its root with\n" +
         "  npx skills add NathanAB/metastack\n" +
         "(without -g), then run the Installer from that copy.",
     );
@@ -1379,8 +1379,8 @@ async function main() {
   if (manifest && appliedAt === -1) {
     throw new Exit(
       1,
-      `this copy of metastack doesn't know revision ${applied}, which ${MANIFEST} records; ` +
-        "update the metastack skill first: npx skills update metastack",
+      `this copy of Metastack doesn't know revision ${applied}, which ${MANIFEST} records; ` +
+        "update the Metastack skill first: npx skills update metastack",
     );
   }
   if (opts.rules) {
@@ -1424,7 +1424,7 @@ async function main() {
       2,
       "the repository has uncommitted changes:\n" +
         dirty.map((p) => `  ${p}\n`).join("") +
-        "Commit or stash them first, so the metastack change lands as one commit you can review and revert.",
+        "Commit or stash them first, so the Metastack change lands as one commit you can review and revert.",
     );
   }
 
@@ -1441,8 +1441,8 @@ async function main() {
   const conflicts = steps.filter((s) => s.action === "conflict");
   if (conflicts.length > 0) {
     console.log(
-      "Nothing was written. These files were edited since metastack recorded them, or metastack never recorded them.\n" +
-        "Each diff goes from your file to metastack's version:\n",
+      "Nothing was written. These files were edited since Metastack recorded them, or Metastack never recorded them.\n" +
+        "Each diff goes from your file to Metastack's version:\n",
     );
     for (const c of conflicts) {
       const d = git(["diff", "--no-index", "--no-color", "--no-ext-diff", "--", c.path, "-"], repo, c.bytes.toString("utf8"));
@@ -1450,7 +1450,7 @@ async function main() {
     }
     console.log("For each file, run the Installer again with one of:");
     for (const c of conflicts) {
-      console.log(`  --take ${c.path}   take metastack's version`);
+      console.log(`  --take ${c.path}   take Metastack's version`);
       console.log(`  --keep ${c.path}   keep yours; it becomes a Repo-owned File and later Updates leave it alone`);
     }
     return 3;
@@ -1488,7 +1488,7 @@ async function main() {
     "left-alone": "left alone, Repo-owned",
     conflict: "conflict",
   };
-  console.log(`metastack ${revision} applied.`);
+  console.log(`Metastack ${revision} applied.`);
   console.log(`Engineering System: ${environment}`);
   const turnedOn = modules.filter((m) => m !== "core" && !(manifest?.modules ?? []).includes(m));
   if (turnedOn.length > 0) {
@@ -1508,7 +1508,7 @@ async function main() {
     for (const line of leftovers) console.log(line);
   }
   if (suggestions.length > 0) {
-    console.log("\nSuggestions for Repo-owned Files (metastack left these files as they are; apply any you want):");
+    console.log("\nSuggestions for Repo-owned Files (Metastack left these files as they are; apply any you want):");
     for (const line of suggestions) console.log(line);
   }
   const written = readManifest(repo);

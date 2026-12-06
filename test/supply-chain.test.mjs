@@ -203,7 +203,7 @@ test("an unavailable entry may name a setting the module lists, and nothing else
   assert.match(r.stderr, /unavailable\[0\]\.kind "made-up" isn't a kind Supply-chain defaults checks; it checks release-age, install-scripts, update-cooldown, pinned-actions/);
 });
 
-test("every CI action metastack ships is pinned to a full commit, with its version in a comment", () => {
+test("every CI action Metastack ships is pinned to a full commit, with its version in a comment", () => {
   const files = fs
     .readdirSync(path.join(PACKAGE, "modules"), { recursive: true, encoding: "utf8" })
     .filter((f) => /\.ya?ml$/.test(f) && f.includes(".github"));

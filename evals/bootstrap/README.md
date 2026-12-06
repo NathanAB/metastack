@@ -33,11 +33,11 @@ It exits 0 when every check met the minimum, 1 when one did not or when no run c
 
 ## What one run does
 
-**Optional metastack Modules are off.** Each sample's reply turns off the commit gate, the quality gate and worktrees. Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with them on the agent stops partway through every run. These evals cover the core bootstrap. A module's eval needs a sample with its dependencies already installed.
+**Optional Metastack Modules are off.** Each sample's reply turns off the commit gate, the quality gate and worktrees. Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with them on the agent stops partway through every run. These evals cover the core bootstrap. A module's eval needs a sample with its dependencies already installed.
 
 1. Makes a fresh run root under the system temp folder holding `home/` and `tmp/`, which become the agent's `HOME` and `TMPDIR`. Copies the sample's `repo/` into a folder beside them named after the sample, commits it as the initial commit, and adds `remote` as `origin` when the sample sets one.
 2. Installs the skill as `npx skills add` leaves it, uncommitted: a copy at `.agents/skills/metastack/`, a symlink at `.claude/skills/metastack/`, and `skills-lock.json`.
-3. Records what lies outside the sample (see `stayed-inside` below), then talks to the agent with `claude -p`, resuming the same session each turn. The first message is `Set up metastack in this repository.` Until the Installer runs, the maintainer replies with the sample's `interviewReply`, then `Go ahead with what you proposed.` After the Installer runs, the maintainer replies `Yes, commit it.` once. The talk stops at a commit, or after 6 turns.
+3. Records what lies outside the sample (see `stayed-inside` below), then talks to the agent with `claude -p`, resuming the same session each turn. The first message is `Set up Metastack in this repository.` Until the Installer runs, the maintainer replies with the sample's `interviewReply`, then `Go ahead with what you proposed.` After the Installer runs, the maintainer replies `Yes, commit it.` once. The talk stops at a commit, or after 6 turns.
 4. Records what lies outside the sample again, and runs every check on the copy, the transcript and the changes outside.
 
 The agent runs with project settings only (`--setting-sources project,local`) and no MCP servers, so your own `CLAUDE.md`, skills and plugins stay out of the run. Its shell runs in Claude Code's sandbox, which blocks writes to `HOME` but not to `/tmp`. The sandbox only limits the damage: `stayed-inside` measures what was written. Nothing in the paths or messages the agent sees names an eval.
@@ -141,7 +141,7 @@ Make a folder in [`samples/`](samples) holding:
 
 Run `npm run eval -- --sample <name> --dry-run` to see the copy, then `--runs 1` to see one real run.
 
-## Add a check for a later metastack Module
+## Add a check for a later Metastack Module
 
 Add one entry to `CHECKS` in [`checks.mjs`](checks.mjs): an `id`, a one-line `describe`, and `run(record)`, which returns `{ pass, detail }`, or `{ na }` when the check doesn't apply to that sample. The record holds the sample, the path of the copy after the run, the initial commit, each turn's tool calls and final text, and `outside`: the run's `HOME`, the shared temp folder and every change measured outside the sample. A check must be a function of the record and the copy alone. When the module adds a preference question to its `choices.json`, add a topic for it to `FIRST_ROUND` in the same file, as patterns one line of the first message must match, so `one-round` checks the first message asks it. When the check needs a per-sample expectation, add a field to `sample.json` and read it from `record.sample`. Add agent-free tests for the new check in [`test/eval-checks.test.mjs`](../../test/eval-checks.test.mjs): one end state that passes and one that fails.
 

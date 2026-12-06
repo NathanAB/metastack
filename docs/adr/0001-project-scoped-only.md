@@ -1,6 +1,6 @@
 # Project-scoped only (never touch global agent config)
 
-`metastack` puts everything inside the target repository and never reads or changes a user's global agent settings. Teammates, cloud agents and CI see only what is committed, and a tool that edits someone's personal agent config won't be adopted.
+Metastack puts everything inside the target repository and never reads or changes a user's global agent settings. Teammates, cloud agents and CI see only what is committed, and a tool that edits someone's personal agent config won't be adopted.
 
 ## Considered Options
 
@@ -11,4 +11,4 @@
 
 - The [AGENTS.md convention](https://agents.md) is a file committed in the repository.
 - The [skills CLI](https://github.com/vercel-labs/skills) installs into the project by default and commits a lockfile; global install is a flag.
-- Machine-level setup has its own standard tools, such as [chezmoi](https://www.chezmoi.io). `metastack` leaves that job to them.
+- Machine-level setup has its own standard tools, such as [chezmoi](https://www.chezmoi.io). Metastack leaves that job to them.

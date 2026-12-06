@@ -1,7 +1,7 @@
 // The checks a Bootstrap Skill run is judged by, each from the outside: the
 // sample copy's files and git history, and the transcript's tool calls.
 //
-// To add a check (say, for a later metastack Module), add one entry to CHECKS.
+// To add a check (say, for a later Metastack Module), add one entry to CHECKS.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -35,7 +35,7 @@ const ROOT_MAP = "AGENTS.md";
 
 /** Each label, and the sentence of the root map's Engineering System line that only it uses. */
 const LABELS = {
-  "Tested Environment": "has the metastack Tested Environment",
+  "Tested Environment": "has the Metastack Tested Environment",
   "Adapted Engineering System": "Adapted Engineering System",
 };
 

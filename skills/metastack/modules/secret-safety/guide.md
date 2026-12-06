@@ -4,7 +4,7 @@
 
 **What it is made of.**
 
-- `.githooks/pre-commit`, the same metastack Managed File the commit gate uses. It runs every check in `.githooks/pre-commit.d/`. With both modules on it belongs to the commit gate; either one alone writes it.
+- `.githooks/pre-commit`, the same Metastack Managed File the commit gate uses. It runs every check in `.githooks/pre-commit.d/`. With both modules on it belongs to the commit gate; either one alone writes it.
 - `.githooks/pre-commit.d/secret-safety`, the fitted check, a Repo-owned File. It runs [secretlint](https://github.com/secretlint/secretlint) with its recommended rules over the staged files, which finds credentials by their shape (provider keys, private keys, passwords in URLs), and, when `.env.schema` exists, [`varlock scan --staged`](https://varlock.dev/reference/cli-commands/), which finds the resolved value of any variable the schema marks sensitive. The two cover each other: secretlint knows no project's own values, and varlock knows no generic patterns.
 - `.env.schema`, the declared environment, a Repo-owned File.
 - The workflow guide's "Secrets" section, which tells agents how to inspect the environment and not to read env files.
@@ -40,4 +40,4 @@ On another stack, take the fix words from the scanner's own message for the plan
 
 The Proof plants a credential secretlint recognises. It can't plant the value of one of the repository's own secrets, since that would put a real value in a file, so `varlock scan` is checked by its own tests, not by the Proof; say so in the bootstrap summary.
 
-**What it does not catch.** A secret in a file type or shape the scanner doesn't know and that the schema doesn't declare; a secret already in git history (rotate it); a commit made with `--no-verify`, or from a clone whose dependencies aren't installed; and an agent that reads an env file anyway. The workflow guide forbids that last one, but nothing here blocks it: metastack adds no Harness hooks (ADR 0007). For a hard boundary, varlock's [`varlock proxy run`](https://varlock.dev/guides/ai-tools/) gives an agent placeholder values only; offer it to the maintainer as an option.
+**What it does not catch.** A secret in a file type or shape the scanner doesn't know and that the schema doesn't declare; a secret already in git history (rotate it); a commit made with `--no-verify`, or from a clone whose dependencies aren't installed; and an agent that reads an env file anyway. The workflow guide forbids that last one, but nothing here blocks it: Metastack adds no Harness hooks (ADR 0007). For a hard boundary, varlock's [`varlock proxy run`](https://varlock.dev/guides/ai-tools/) gives an agent placeholder values only; offer it to the maintainer as an option.

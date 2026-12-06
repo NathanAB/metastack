@@ -1,6 +1,6 @@
 # Supply-chain defaults
 
-**Principle.** A freshly published release is where a compromised package does its harm: most are caught and pulled within days. So the package manager refuses any version younger than a waiting period, runs no dependency's install script the repository hasn't approved, the update bot waits out a cooldown before proposing a new release, and every CI action runs from a full commit, not a tag someone can move. Each protection is a setting of a tool the repository already uses; metastack writes no code of its own into it.
+**Principle.** A freshly published release is where a compromised package does its harm: most are caught and pulled within days. So the package manager refuses any version younger than a waiting period, runs no dependency's install script the repository hasn't approved, the update bot waits out a cooldown before proposing a new release, and every CI action runs from a full commit, not a tag someone can move. Each protection is a setting of a tool the repository already uses; Metastack writes no code of its own into it.
 
 **What it is made of.** All Repo-owned: the package manager's settings file, the update bot's config, and the pinned `uses:` lines in CI. Starters are in `modules/supply-chain/repo-owned/`.
 
