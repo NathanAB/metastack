@@ -1,0 +1,1183 @@
+{
+  "schema": 1,
+  "cli": "skills@1.10.1",
+  "packs": {
+    "planning": {
+      "title": "Planning",
+      "summary": "Grill a plan against the glossary and ADRs, write the spec and tickets, triage issues."
+    },
+    "building": {
+      "title": "Building",
+      "summary": "pstack's poteto mode: playbooks for features, bugs and reviews, verification skills, and opening a PR."
+    },
+    "ui": {
+      "title": "UI",
+      "summary": "Distinctive visual design, interface copy and motion, plus shadcn's own rules where shadcn is used."
+    },
+    "security": {
+      "title": "Security",
+      "summary": "Whole-repository security audits, unsafe-default review and dependency risk."
+    },
+    "infra": {
+      "title": "Infrastructure",
+      "summary": "Terraform style, tests and refactors; Docker builds and Compose."
+    },
+    "research": {
+      "title": "Research corpus",
+      "summary": "A cited evidence corpus kept in the repository."
+    }
+  },
+  "sources": [
+    {
+      "id": "mattpocock-skills",
+      "pack": "planning",
+      "source": "mattpocock/skills",
+      "revision": "c31e1691f9d22911b0819d8bf8e4624fdf190a9f",
+      "when": "always",
+      "setup": "setup-matt-pocock-skills",
+      "skills": [
+        {
+          "name": "setup-matt-pocock-skills",
+          "path": "skills/engineering/setup-matt-pocock-skills",
+          "computedHash": "0d2b7c2a7568994b4243ed68a3c00e21997fe961907830a8a3a22e6dfa7b1a23",
+          "why": "Writes the issue-tracker, triage-label and domain-doc config the planning skills read."
+        },
+        {
+          "name": "ask-matt",
+          "path": "skills/engineering/ask-matt",
+          "computedHash": "516f7650d0077f3f473aa21f3cdda6d7525c06c1163dfd7ce152405a8bac52e5",
+          "why": "The map of the planning flow, for the maintainer to ask which skill fits."
+        },
+        {
+          "name": "grill-with-docs",
+          "path": "skills/engineering/grill-with-docs",
+          "computedHash": "02e258f41d210f9b2e7cce9faf62b3c59e8fcebe5d2736369c3cd07d471324f8",
+          "why": "The entry point for planning: grills a plan against the glossary and ADRs."
+        },
+        {
+          "name": "grilling",
+          "path": "skills/productivity/grilling",
+          "computedHash": "2ec305e94fd9cc7fb73af2d068c70ab9afe7f9a90d5a0dfb982b00a8f8f350a3",
+          "why": "The interview the other planning skills call."
+        },
+        {
+          "name": "domain-modeling",
+          "path": "skills/engineering/domain-modeling",
+          "computedHash": "0309daaa3e5520b6a1d9c8496bb20284c478748148910730294311ee5690e364",
+          "why": "Keeps the glossary and ADRs current as decisions land."
+        },
+        {
+          "name": "to-spec",
+          "path": "skills/engineering/to-spec",
+          "computedHash": "eb934b5eda9523c7853a2741544bd4721ee1bea471f5a04f8397827f67bdbdda",
+          "why": "Turns a settled plan into a spec issue."
+        },
+        {
+          "name": "to-tickets",
+          "path": "skills/engineering/to-tickets",
+          "computedHash": "47fd8213fdeb06518742443d9acee53deeded22572a88d8528dfca523234503b",
+          "why": "Splits a spec into tickets with their blocking order."
+        },
+        {
+          "name": "triage",
+          "path": "skills/engineering/triage",
+          "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
+          "why": "Moves issues through the triage labels and writes agent briefs."
+        },
+        {
+          "name": "wayfinder",
+          "path": "skills/engineering/wayfinder",
+          "computedHash": "1759f6f809537f973152b04fef4f4391fae0cf488051426af68c247e1a7f3e11",
+          "why": "Plans work too big for one session as a chain of decision tickets."
+        },
+        {
+          "name": "prototype",
+          "path": "skills/engineering/prototype",
+          "computedHash": "3401d13909707b567ebffae8759651699929ab1a4a771b71a2de9730712c6361",
+          "why": "Settles a design question with throwaway code during planning."
+        },
+        {
+          "name": "research",
+          "path": "skills/engineering/research",
+          "computedHash": "7662666af51f8b1672ed7d88360d4b82656da21bb7b11c49e956eeb3036b85d5",
+          "why": "A background agent writes a cited research note into the repository."
+        },
+        {
+          "name": "diagnosing-bugs",
+          "path": "skills/engineering/diagnosing-bugs",
+          "computedHash": "87c78ae966e591f9ceb177789cc5cc9de69277cd26679ffd36ca5300f430d513",
+          "why": "Builds a failing feedback loop before guessing at a hard bug."
+        },
+        {
+          "name": "writing-for-agents",
+          "path": "skills/productivity/writing-for-agents",
+          "computedHash": "e79a2476b2417b228922453478d9505a6b9af19f3a412e560728ce62ed3555ca",
+          "why": "The standard for editing skills, AGENTS.md and other files agents read."
+        },
+        {
+          "name": "codebase-design",
+          "path": "skills/engineering/codebase-design",
+          "computedHash": "d40f025dc1b0f2020663260f38f2bcb8d6ed3523afb11e5fda624b01238677e8",
+          "why": "The deep-module vocabulary improve-codebase-architecture relies on."
+        },
+        {
+          "name": "improve-codebase-architecture",
+          "path": "skills/engineering/improve-codebase-architecture",
+          "computedHash": "5d69191136d3a0d622ff3a4a07dfa96ec286326380946b8a5e335d5cb6f6b8bc",
+          "why": "Finds a clean seam when a change has no good place to be tested."
+        },
+        {
+          "name": "to-questionnaire",
+          "path": "skills/productivity/to-questionnaire",
+          "computedHash": "0bcb2b31a45a3d176daa07c16d6532ee7819b802de081090c3fa856702767b13",
+          "why": "Turns open questions into a questionnaire for someone outside the session."
+        },
+        {
+          "name": "retro",
+          "path": "skills/engineering/retro",
+          "computedHash": "b8a9784599cae6ee8fcb214ae02ed857a1b36503ea1bc82bbe9fd8c149a87aaf",
+          "why": "Turns a finished piece of work into lessons; it reads the machine's session logs, outside the repository."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "tdd",
+          "path": "skills/engineering/tdd",
+          "computedHash": "e3e0f78ff1c2d52ffefa0378baa1e80e129d359288cf9a56f4e59afcd2aac86c",
+          "why": "Same name as pstack's tdd, which the building flow uses."
+        },
+        {
+          "name": "teach",
+          "path": "skills/productivity/teach",
+          "computedHash": "31bb3eed09dd2787e290e933def99fbf7d65044a29119c224af47c01404ab228",
+          "why": "Same name as pstack's teach, which does a different job."
+        },
+        {
+          "name": "code-review",
+          "path": "skills/engineering/code-review",
+          "computedHash": "0754aabfc90c431bd4c6136283c4f950deaec881673747d2e4ea01c5d6081e39",
+          "why": "pstack owns review (interrogate, thermo-nuclear-review)."
+        },
+        {
+          "name": "pr",
+          "path": "skills/engineering/pr",
+          "computedHash": "a66195583d0f9323004cdd4da169f93449071f29023671f3e31a916e740f6861",
+          "why": "pstack owns writing the pull request."
+        },
+        {
+          "name": "implement",
+          "path": "skills/engineering/implement",
+          "computedHash": "317f803d6c930c75f90f332c17fa841f6484b1b4e7b533c3a18bb04e4ce488bc",
+          "why": "Building belongs to pstack's poteto mode."
+        },
+        {
+          "name": "implement-spec",
+          "path": "skills/engineering/implement-spec",
+          "computedHash": "e7c9931a6b11f437d035be6138870be99e924ff717b5c568e80b4252cf316a2e",
+          "why": "Building a spec belongs to pstack's building-a-spec."
+        },
+        {
+          "name": "grill-me",
+          "path": "skills/productivity/grill-me",
+          "computedHash": "ab1acb9fbd9eaee03da254abb8a8de228d1e7a07475fe959da4a5eefa34ea4b9",
+          "why": "For use outside a repository; grill-with-docs does it better inside one."
+        },
+        {
+          "name": "handoff",
+          "path": "skills/productivity/handoff",
+          "computedHash": "1b0bcb3a4fc86b2fd3ced50146d519ae7a244097b56c9ae5c806e81654fddafb",
+          "why": "Overlaps the Harness's own compaction and pstack's recall."
+        },
+        {
+          "name": "wait-what",
+          "path": "skills/productivity/wait-what",
+          "computedHash": "70c9bf9f5a84b6849760f9492f569d5aa12307a0310323fde5f583144730c26c",
+          "why": "Overlaps pstack's bro."
+        },
+        {
+          "name": "wizard",
+          "path": "skills/engineering/wizard",
+          "computedHash": "08ebb4c1058bfc03cf75cce43c11291868d73c2b2371eaebed219d8ce45acd57",
+          "why": "Generates scripts that write .env and GitHub secrets; not part of planning."
+        },
+        {
+          "name": "git-guardrails-claude-code",
+          "path": "skills/misc/git-guardrails-claude-code",
+          "computedHash": "7aa92e9d469c6cd0b24ed8accb2e4be681c44c1524d71604c06b4055b7b56482",
+          "why": "Works in one Harness only and offers to write to the global agent settings."
+        },
+        {
+          "name": "migrate-to-shoehorn",
+          "path": "skills/misc/migrate-to-shoehorn",
+          "computedHash": "a63549df6d5b5c6595029f8c504ccf31a12f01312f03db70da4b45cb10ba5ca8",
+          "why": "A one-off migration for one library."
+        },
+        {
+          "name": "scaffold-exercises",
+          "path": "skills/misc/scaffold-exercises",
+          "computedHash": "019bbcc250992c776244aa1c818aed4015364f65bb9d1dbfd3bef9bae196b065",
+          "why": "Course scaffolding."
+        },
+        {
+          "name": "setup-pre-commit",
+          "path": "skills/misc/setup-pre-commit",
+          "computedHash": "98523a8db5977c41a095834df8697123bb845ff6ddbb9500733b161f11441a37",
+          "why": "Installs husky and commits on its own; metastack's Guardrails own git hooks."
+        },
+        {
+          "name": "chief-of-staff",
+          "path": "skills/in-progress/chief-of-staff",
+          "computedHash": "a429ec90dfd59d2fc00d1d6ebae34a315068856b5b4b64a9e2f6a1c9c86e7e0f",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "claude-handoff",
+          "path": "skills/in-progress/claude-handoff",
+          "computedHash": "e903af941877ac195671a1eff550ba42266f5f5a4028ebeae4cd1fec82b88dd4",
+          "why": "In progress upstream, and one Harness only."
+        },
+        {
+          "name": "loop-me",
+          "path": "skills/in-progress/loop-me",
+          "computedHash": "5dac8f9919f3e1a528a4f1f00db07c81c3e6092e706376d81c697d16422ab163",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "perfect-docs",
+          "path": "skills/in-progress/perfect-docs",
+          "computedHash": "6221bc87297bacbee693f46d6bb081b5e385ede64017c66a6b40dddddf4ffddf",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "setup-ts-deep-modules",
+          "path": "skills/in-progress/setup-ts-deep-modules",
+          "computedHash": "8a3136caaea8fa439521917a624496769eba40cf8c59f62b4113a0dc916288a3",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "software-factory",
+          "path": "skills/in-progress/software-factory",
+          "computedHash": "2b1ea5b8cd7d5c122f1503c71326a231791908d4f0aa107f1cec57bb6255e118",
+          "why": "In progress upstream."
+        },
+        {
+          "name": "writing-beats",
+          "path": "skills/in-progress/writing-beats",
+          "computedHash": "5af3ce4383f995c76a4780b3d3029af8e9c69aa1a44d57a6c8bc13a820836b8a",
+          "why": "In progress upstream; article writing."
+        },
+        {
+          "name": "writing-fragments",
+          "path": "skills/in-progress/writing-fragments",
+          "computedHash": "00d286876c139f3f764e5021923f632c785dba1eb2fd7afdd9f44854a12772d2",
+          "why": "In progress upstream; article writing."
+        },
+        {
+          "name": "writing-shape",
+          "path": "skills/in-progress/writing-shape",
+          "computedHash": "7e06f4ca8a96c83b5b9a540c0279e998ba449e74586c77d44f9b8183c1bd8ef8",
+          "why": "In progress upstream; article writing."
+        }
+      ]
+    },
+    {
+      "id": "pstack",
+      "pack": "building",
+      "source": "michael-denyer/pstack-claude",
+      "origin": "cursor/plugins, folder pstack/, written for Cursor",
+      "fallback": "backnotprop/pstack, a daily mirror of Cursor's files, if the port stops being maintained",
+      "revision": "12c312016126ccb7243fb2e8103580ffbb1e0dde",
+      "when": "always",
+      "setup": "setup-pstack",
+      "skills": [
+        {
+          "name": "setup-pstack",
+          "path": "plugins/pstack/skills/setup-pstack",
+          "computedHash": "0f165035d4b7fc4d01a4b4218c2734f057b986d574118bd7269b8732c1b03502",
+          "why": "Configures which models pstack uses per role, in a project-scoped sheet."
+        },
+        {
+          "name": "poteto-mode",
+          "path": "plugins/pstack/skills/poteto-mode",
+          "computedHash": "4754e689e37aa692b4b966386ae13fa819ad3acc6f7bb521e2bf1270d11d5a52",
+          "why": "The entry point for building: playbooks for features, bugs, reviews and opening a PR."
+        },
+        {
+          "name": "poteto-help",
+          "path": "plugins/pstack/skills/poteto-help",
+          "computedHash": "e49c4a3f0d99a60717880946e6aeb2ece3bcdd305023eb33cffb24d6814f0ea7",
+          "why": "Answers which pstack skill or playbook fits a task."
+        },
+        {
+          "name": "architect",
+          "path": "plugins/pstack/skills/architect",
+          "computedHash": "8ec0559d7c3af18001b62b90721e3981816e4dc71a050c3148d1775de3aa5c97",
+          "why": "Sketches types, signatures and module structure before code."
+        },
+        {
+          "name": "arena",
+          "path": "plugins/pstack/skills/arena",
+          "computedHash": "5b1705736ef0ae4a9f7f71bf382852ff9b8da4c34ee704f4705e6bea0ec3d10a",
+          "why": "Runs several attempts at one task and grafts the best parts together."
+        },
+        {
+          "name": "interrogate",
+          "path": "plugins/pstack/skills/interrogate",
+          "computedHash": "98f1407c64d161d0739da3029872dc995e6189881d0ff14ffab469a76cd6eba5",
+          "why": "Adversarial review in which only findings proven by a run survive."
+        },
+        {
+          "name": "in-your-own-words",
+          "path": "plugins/pstack/skills/in-your-own-words",
+          "computedHash": "c2107d92c322ee9492b6421677ab5206abb67d9fdd45a8cf10b971999bddf136",
+          "why": "interrogate states the change's intent through it."
+        },
+        {
+          "name": "swarm",
+          "path": "plugins/pstack/skills/swarm",
+          "computedHash": "ba617f4cef579d99413a32424bb48ef8061480340f7c675bb310f94ed8d30006",
+          "why": "Fans mechanical work out to parallel workers."
+        },
+        {
+          "name": "deslop",
+          "path": "plugins/pstack/skills/deslop",
+          "computedHash": "f5b3e63741ca10d0ca7e8de3f43f00b282dc24885281e27677a1043026e3e858",
+          "why": "Cleans AI-generated code slop before a commit."
+        },
+        {
+          "name": "no-comments",
+          "path": "plugins/pstack/skills/no-comments",
+          "computedHash": "30ac8e9e45256c7712991a22ab75cb508529427c013a3022edcbd836dbc01b66",
+          "why": "Reviews code comments before review."
+        },
+        {
+          "name": "unslop",
+          "path": "plugins/pstack/skills/unslop",
+          "computedHash": "1b10b6d8377aca0e7699aded97530b69d2ebb45e86fe8301a3e07a6012423a4b",
+          "why": "Cuts AI tells from prose."
+        },
+        {
+          "name": "technical-writing",
+          "path": "plugins/pstack/skills/technical-writing",
+          "computedHash": "ec7ebe28b8dfd517603c5d86f9d38fc72447cd734e7d0df8fcbe2cd9c7bb974b",
+          "why": "The standard for docs, PR descriptions and commit messages."
+        },
+        {
+          "name": "create-verification-skill",
+          "path": "plugins/pstack/skills/create-verification-skill",
+          "computedHash": "0532ee4e16248fbf6c3d12ab17120f6ab8f1641e6be15eec1e4202be1b0287d0",
+          "why": "Writes the repository's own skill for driving the app as a user would."
+        },
+        {
+          "name": "maintain-verification-skill",
+          "path": "plugins/pstack/skills/maintain-verification-skill",
+          "computedHash": "39f2c212a736c47f64aa1586da30195bc86e274bb7237860f3a4e39f6921c3bc",
+          "why": "Keeps that verification skill true as the app changes."
+        },
+        {
+          "name": "create-formal-verification-skill",
+          "path": "plugins/pstack/skills/create-formal-verification-skill",
+          "computedHash": "9b8d2cb9af7bb126a01d10acb5676e0a9969447df20802037b9c3ca88ae66e30",
+          "why": "Writes a formal-verification skill for code where tests reach least."
+        },
+        {
+          "name": "maintain-formal-verification-skill",
+          "path": "plugins/pstack/skills/maintain-formal-verification-skill",
+          "computedHash": "4fd265661272716e4f69ff17a803d23a5e950278ca96ee59e79d7f2e3225de1c",
+          "why": "Keeps that formal-verification skill current."
+        },
+        {
+          "name": "statechart",
+          "path": "plugins/pstack/skills/statechart",
+          "computedHash": "2ab05e73be8189cef9235721ad8a63a538e646c5f313b0f0a105814b0187447b",
+          "why": "Runs the model checks create-formal-verification-skill sets up."
+        },
+        {
+          "name": "how",
+          "path": "plugins/pstack/skills/how",
+          "computedHash": "f4e2f305a72e58a8ebec4ce42aef4775140f470fab84e8dcc70cbed6f294febe",
+          "why": "Explains how a subsystem works before it changes."
+        },
+        {
+          "name": "why",
+          "path": "plugins/pstack/skills/why",
+          "computedHash": "ed833b3338c64feadd80f2fd5eb7639723ab9efaef5c3067bb48c6e37f245b7d",
+          "why": "Explains why the code is the way it is, from its history."
+        },
+        {
+          "name": "teach",
+          "path": "plugins/pstack/skills/teach",
+          "computedHash": "bb9714ed1b723805ebfcffce370cf372064d6256c6c1b7c5f5df72456b09c129",
+          "why": "Walks a person through a change or subsystem."
+        },
+        {
+          "name": "tdd",
+          "path": "plugins/pstack/skills/tdd",
+          "computedHash": "4c7a4d00780125d921e452b17f311ee6a550ec1e6a8e5af4d70467461446a110",
+          "why": "Writes the failing test before the fix."
+        },
+        {
+          "name": "correct",
+          "path": "plugins/pstack/skills/correct",
+          "computedHash": "7962b6c21f6f3207ac9bbae36ee2ddb6f7eb9ec4ba842c3906b44eba726f5502",
+          "why": "Turns a repeated agent mistake into a check that prevents it."
+        },
+        {
+          "name": "reflect",
+          "path": "plugins/pstack/skills/reflect",
+          "computedHash": "5fa70ad930eb9ad45d05a3da9085627792426faab40e4d0be1ba7095d4479413",
+          "why": "Turns a session's lessons into skill changes."
+        },
+        {
+          "name": "fix-ci",
+          "path": "plugins/pstack/skills/fix-ci",
+          "computedHash": "fe43ce83895b2652a4f9233f2fbbae00545d4e96ba1e6a5407d4761e89c77678",
+          "why": "Reads a failing CI run and fixes the cause."
+        },
+        {
+          "name": "babysit",
+          "path": "plugins/pstack/skills/babysit",
+          "computedHash": "aa10f2d78b01a9564a610c8b3d6196f36a992c149e997d617d96265bd337d661",
+          "why": "Watches a pull request through CI and review."
+        },
+        {
+          "name": "fix-merge-conflicts",
+          "path": "plugins/pstack/skills/fix-merge-conflicts",
+          "computedHash": "45612c4b50cfd2e7325261b2d8170c70dfe8aeacdc71985a93b215f9a36006d1",
+          "why": "Resolves merge conflicts and re-runs the checks; babysit calls it."
+        },
+        {
+          "name": "get-pr-comments",
+          "path": "plugins/pstack/skills/get-pr-comments",
+          "computedHash": "65fd32bdab4cbc3c8b4c5652b30b6f12f51ad140c735ea61314c73063571965e",
+          "why": "Fetches review comments; babysit calls it."
+        },
+        {
+          "name": "blast-radius",
+          "path": "plugins/pstack/skills/blast-radius",
+          "computedHash": "96c3bb2f46604b2a8d57e2d6b252ca27d5d56ccc7cfd71d39efe7df7f8040270",
+          "why": "Finds what a change could break outside the diff."
+        },
+        {
+          "name": "benchmark-checklist",
+          "path": "plugins/pstack/skills/benchmark-checklist",
+          "computedHash": "667aa250445d9c433a973739ce7dc3f33373952fa77d41402b39b002d2d5b416",
+          "why": "Vets a measured number before it is reported."
+        },
+        {
+          "name": "figure-it-out",
+          "path": "plugins/pstack/skills/figure-it-out",
+          "computedHash": "0db9396e1dfd76e7bda6588a17bd583349b52b293ae7792ba632db5011c9a351",
+          "why": "poteto-mode sends large or unmatched tasks here."
+        },
+        {
+          "name": "show-me-your-work",
+          "path": "plugins/pstack/skills/show-me-your-work",
+          "computedHash": "f9fee33b39d9b015ed54b9472c1a1ea47a5b1898e27c93d4715e1f476f0d6698",
+          "why": "Keeps a decision trail for long or unattended work."
+        },
+        {
+          "name": "recall",
+          "path": "plugins/pstack/skills/recall",
+          "computedHash": "927421747aeada9020a89e872e998869e2ad3b33314d94558af0ca80a83d9778",
+          "why": "Rebuilds working context when a session picks work back up."
+        },
+        {
+          "name": "ketchup",
+          "path": "plugins/pstack/skills/ketchup",
+          "computedHash": "476c6c3fe1d77fcf495345280b2ffb6fe0827dbd5235831be4b351e7d9af4d63",
+          "why": "Catches the maintainer up after a long run."
+        },
+        {
+          "name": "principle-attack-the-premise",
+          "path": "plugins/pstack/skills/principle-attack-the-premise",
+          "computedHash": "542071fa655fc18ec36c3f57aeaa94a634bf3d0d27305a0aa2d08e3609f9b3ab",
+          "why": "poteto-mode cites it. Apply when two or more fixes that share one premise have failed the same gate."
+        },
+        {
+          "name": "principle-boundary-discipline",
+          "path": "plugins/pstack/skills/principle-boundary-discipline",
+          "computedHash": "5ed6a9b800863cace73de7d15b16b37e2138dede511e93e8410e36cc39ddb1ac",
+          "why": "poteto-mode cites it. Apply when wiring validation, error handling, or framework adapters."
+        },
+        {
+          "name": "principle-build-the-lever",
+          "path": "plugins/pstack/skills/principle-build-the-lever",
+          "computedHash": "883affb6e7142f96630f6b8169d4d803c21f60d61cb096c2740601d64b617b56",
+          "why": "poteto-mode cites it. Apply to any non-trivial work, not just bulk work: edits, migrations, analyses, checks."
+        },
+        {
+          "name": "principle-encode-lessons-in-structure",
+          "path": "plugins/pstack/skills/principle-encode-lessons-in-structure",
+          "computedHash": "ccc35e6111cf11a1cf3f72cc97a611d4d3982e113921f0f2eaedfb7173973716",
+          "why": "poteto-mode cites it. Apply when you catch yourself writing the same instruction a second time, or notice a recurring correction."
+        },
+        {
+          "name": "principle-exhaust-the-design-space",
+          "path": "plugins/pstack/skills/principle-exhaust-the-design-space",
+          "computedHash": "54bfbabdb5b096baf322e4cf32f3e4f3bd8b92c06cab4c941fdf80aed91b601d",
+          "why": "poteto-mode cites it. Apply when facing a novel UI interaction or architectural decision with no precedent in the codebase."
+        },
+        {
+          "name": "principle-experience-first",
+          "path": "plugins/pstack/skills/principle-experience-first",
+          "computedHash": "616c7f117e37847039eb18c6f0ca7030a6fd3f4d718fddca09d2bbdcc7bb0d3f",
+          "why": "poteto-mode cites it. Apply when product, UX, or feature-scope tradeoffs come up."
+        },
+        {
+          "name": "principle-explain-the-number",
+          "path": "plugins/pstack/skills/principle-explain-the-number",
+          "computedHash": "e0434218289200bdbca0ed999ba17398bdbaf1e453ee1202c04b371d4ec42652",
+          "why": "poteto-mode cites it. Apply before you measure, and before you trust, report, or act on a number you measured: a speedup, a regression, a throughput, a latency, or an eval result."
+        },
+        {
+          "name": "principle-fix-root-causes",
+          "path": "plugins/pstack/skills/principle-fix-root-causes",
+          "computedHash": "3d94a5de9289ae0fdc6b5e2bc671159927c68684d6dd90a1b991dccd92d5f422",
+          "why": "poteto-mode cites it. Apply when debugging."
+        },
+        {
+          "name": "principle-foundational-thinking",
+          "path": "plugins/pstack/skills/principle-foundational-thinking",
+          "computedHash": "06e109961d0e2e3843970a4b378f87b17fe30708667b6b283698d20d5ff35de1",
+          "why": "poteto-mode cites it. Apply before writing logic: choosing core types and data structures, sequencing scaffold-vs-feature work, asking what concurrent actors share."
+        },
+        {
+          "name": "principle-guard-the-context-window",
+          "path": "plugins/pstack/skills/principle-guard-the-context-window",
+          "computedHash": "03c19052b54aefee7e05211019a3e4dd5e52f1a04511ded669c205194140cea5",
+          "why": "poteto-mode cites it. Apply when context is filling up: large outputs, long files, repeated reads, fan-out planning."
+        },
+        {
+          "name": "principle-laziness-protocol",
+          "path": "plugins/pstack/skills/principle-laziness-protocol",
+          "computedHash": "dbf85bf88c2bc02140b0039e4d625f08a0067a710de0f0ded360cd4bc5293ae1",
+          "why": "poteto-mode cites it. Apply when refactoring, evaluating diff size, or tempted to add abstractions, layers, or signal threading."
+        },
+        {
+          "name": "principle-make-operations-idempotent",
+          "path": "plugins/pstack/skills/principle-make-operations-idempotent",
+          "computedHash": "ac99371869cf2fb18a24ae46d062f75f00c72c2e1e09623797cdad6833bdce34",
+          "why": "poteto-mode cites it. Apply when designing commands, lifecycle steps, or processing loops that run amid crashes, restarts, and retries."
+        },
+        {
+          "name": "principle-migrate-callers-then-delete-legacy-apis",
+          "path": "plugins/pstack/skills/principle-migrate-callers-then-delete-legacy-apis",
+          "computedHash": "7077f465508f86c1a2cbdb40462d15db8f27f4cbf6ee3fac6c1987be968f6a7c",
+          "why": "poteto-mode cites it. Apply when introducing a new internal API while old callers still exist."
+        },
+        {
+          "name": "principle-minimize-reader-load",
+          "path": "plugins/pstack/skills/principle-minimize-reader-load",
+          "computedHash": "7312507c035954d249a70cc336e4ab39b362e1f9989e5266e706143e5e9b82e1",
+          "why": "poteto-mode cites it. Apply when reviewing or shaping code that's hard to trace."
+        },
+        {
+          "name": "principle-model-the-domain",
+          "path": "plugins/pstack/skills/principle-model-the-domain",
+          "computedHash": "c38ab389ce4fa18678c0f390c9b08729f41017de2e936fbb4f2ec30dfbb240c5",
+          "why": "poteto-mode cites it. Apply when writing stateful logic, or when code branches a lot or repeats a shape assumption across files."
+        },
+        {
+          "name": "principle-never-block-on-the-human",
+          "path": "plugins/pstack/skills/principle-never-block-on-the-human",
+          "computedHash": "97947f51f621d194bed5427e838b2ae240567ff4ad4dcc0073299e6eee3599a5",
+          "why": "poteto-mode cites it. Apply when tempted to ask 'should I do X?' on reversible work."
+        },
+        {
+          "name": "principle-outcome-oriented-execution",
+          "path": "plugins/pstack/skills/principle-outcome-oriented-execution",
+          "computedHash": "5b39c4450ebb5e832ea6b92464e3dd9db19a6c7c0cc62d74c80e7765ea9c1a3d",
+          "why": "poteto-mode cites it. Apply during planned rewrites and migrations with explicit phase boundaries."
+        },
+        {
+          "name": "principle-prove-it-works",
+          "path": "plugins/pstack/skills/principle-prove-it-works",
+          "computedHash": "a97ab580d7ecaf091ad3fd6373abafcd1a5179b1366b830fa75a6cf349c65a2b",
+          "why": "poteto-mode cites it. Apply after completing a task, before declaring done."
+        },
+        {
+          "name": "principle-redesign-from-first-principles",
+          "path": "plugins/pstack/skills/principle-redesign-from-first-principles",
+          "computedHash": "0c5bdedc58d42b02ef46b27589f8f77c7a6b845ad1181aedad0cf4396de1bf65",
+          "why": "poteto-mode cites it. Apply when integrating a new requirement into an existing design."
+        },
+        {
+          "name": "principle-separate-before-serializing-shared-state",
+          "path": "plugins/pstack/skills/principle-separate-before-serializing-shared-state",
+          "computedHash": "9fb9d8a517cbca34af5f25d1c34bb90587ecb459297d216a9eaaaa43bd7f2d9f",
+          "why": "poteto-mode cites it. Apply when concurrent actors might write to the same file, branch, key, or state object."
+        },
+        {
+          "name": "principle-sequence-verifiable-units",
+          "path": "plugins/pstack/skills/principle-sequence-verifiable-units",
+          "computedHash": "3710ed492176377993ebaf785d8042e3d27c50051d2f4f940353b8f26f063788",
+          "why": "poteto-mode cites it. Apply to multi-step work (sweeps, migrations, runs of similar edits) and to how you stack commits and PRs."
+        },
+        {
+          "name": "principle-subtract-before-you-add",
+          "path": "plugins/pstack/skills/principle-subtract-before-you-add",
+          "computedHash": "9aab29821d117209d444f145d3168e7bf3eaf41b106826ed6794747452081f9e",
+          "why": "poteto-mode cites it. Apply when sequencing an addition, refactor, or rewrite."
+        },
+        {
+          "name": "principle-test-behavior-not-implementation",
+          "path": "plugins/pstack/skills/principle-test-behavior-not-implementation",
+          "computedHash": "d29c9d932fb9165ad0bcd677f9eeeda88833e98c762316eccf9dc92c508bc7d8",
+          "why": "poteto-mode cites it. Apply when you write, change, or keep a test."
+        },
+        {
+          "name": "principle-type-system-discipline",
+          "path": "plugins/pstack/skills/principle-type-system-discipline",
+          "computedHash": "09d70914a4e2241f6f22879d38b93fc230a11bafc7b4c363fad3a2e625251dd4",
+          "why": "poteto-mode cites it. Apply when designing types, reviewing a function signature, or writing code in any statically-typed language."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "thermos",
+          "path": "plugins/pstack/skills/thermos",
+          "computedHash": "fb92bc4079fb3889bcf6f4d579a388fc825e5057ba9876114eb81b30f803e63c",
+          "why": "Needs pstack's plugin agents, which a skills CLI install doesn't include; overlaps interrogate."
+        },
+        {
+          "name": "thermo-nuclear-review",
+          "path": "plugins/pstack/skills/thermo-nuclear-review",
+          "computedHash": "55c37fb4838fb376ae633147deac22779620a86e06d952e8237633731bdc5d32",
+          "why": "Only thermos uses it; interrogate covers review."
+        },
+        {
+          "name": "thermo-nuclear-code-quality-review",
+          "path": "plugins/pstack/skills/thermo-nuclear-code-quality-review",
+          "computedHash": "0b0e632e1a04963295f53c95dd5eea8cfa421dc8849c9c19b10bd3437aaebe16",
+          "why": "Only thermos uses it; interrogate covers review."
+        },
+        {
+          "name": "make-pr-easy-to-review",
+          "path": "plugins/pstack/skills/make-pr-easy-to-review",
+          "computedHash": "192b5123bc85091be3c195a53e4c9bacd2ccaf23e13e11cf697fb7e3be8c331d",
+          "why": "Rewrites history and force-pushes."
+        },
+        {
+          "name": "what-did-i-get-done",
+          "path": "plugins/pstack/skills/what-did-i-get-done",
+          "computedHash": "d4c421903b43074f6d5f75e7055a06c2476735b2bb691285e3217504cd038627",
+          "why": "A personal standup summary."
+        },
+        {
+          "name": "automate-me",
+          "path": "plugins/pstack/skills/automate-me",
+          "computedHash": "1bb9e124391873125e3fe17468b163a21ad8d803485abc9d2f784ab44588ca08",
+          "why": "Builds a personal mode skill and may write to the global skills folder."
+        },
+        {
+          "name": "ketchup-video",
+          "path": "plugins/pstack/skills/ketchup-video",
+          "computedHash": "c5267e670efd5392b238fbe2c30dab2c8e205a625f9cfcfb8cd3ae97430bced4",
+          "why": "Renders a video outside the repository."
+        },
+        {
+          "name": "bro",
+          "path": "plugins/pstack/skills/bro",
+          "computedHash": "2c453bb4c69189994644cecf289deff2733a2972c649489525fef69387cfeba3",
+          "why": "Personal flavour; adds context load for little."
+        },
+        {
+          "name": "sharpen",
+          "path": "plugins/pstack/skills/sharpen",
+          "computedHash": "5734583ccf1920e6e75d06733ce32ddb4392bbc5b0076f8a5b741731f8ca0523",
+          "why": "Overlaps mattpocock/skills' grilling."
+        },
+        {
+          "name": "reframe",
+          "path": "plugins/pstack/skills/reframe",
+          "computedHash": "523e037e215dfa4edd5b7954c8c2d2c3d899721c9cee22160ffddd2922531973",
+          "why": "Overlaps domain-modeling and grilling."
+        },
+        {
+          "name": "pstack-routing",
+          "path": "plugins/pstack/grok/skills/pstack-routing",
+          "computedHash": "c1aa69cd0eb7c639c0f86022b6f9b52ebeb3c3b9b2e1a4d0ba45866d90f03c57",
+          "why": "For one Harness only (Grok)."
+        }
+      ]
+    },
+    {
+      "id": "pstack-typescript",
+      "pack": "building",
+      "source": "michael-denyer/pstack-claude",
+      "revision": "12c312016126ccb7243fb2e8103580ffbb1e0dde",
+      "when": "typescript",
+      "skills": [
+        {
+          "name": "typescript-best-practices",
+          "path": "plugins/pstack/skills/typescript-best-practices",
+          "computedHash": "4f6eb0db3b3c67b46a8d45397bd910c15c2914e7a829e2cac504d2007a9e9486",
+          "why": "pstack's TypeScript rules, which its briefs name for code-writing agents."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "anthropic-skills",
+      "pack": "ui",
+      "source": "anthropics/skills",
+      "revision": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "when": "ui",
+      "skills": [
+        {
+          "name": "frontend-design",
+          "path": "skills/frontend-design",
+          "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+          "why": "Aesthetic direction, type and layout choices that don't read as template defaults."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "webapp-testing",
+          "path": "skills/webapp-testing",
+          "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
+          "why": "pstack's verification skill and PR screenshots already cover testing the UI."
+        },
+        {
+          "name": "web-artifacts-builder",
+          "path": "skills/web-artifacts-builder",
+          "computedHash": "7a081b86fd5068d3ca2c4d9c059956634feff65ccbf1c39c3d34a6e5d0971139",
+          "why": "Builds claude.ai artifacts, not the repository's UI."
+        },
+        {
+          "name": "theme-factory",
+          "path": "skills/theme-factory",
+          "computedHash": "f426a07c06316201360be19324f2689c5bd3ab2d1669848c9383c321efa4386f",
+          "why": "Preset themes, against frontend-design's own advice."
+        },
+        {
+          "name": "brand-guidelines",
+          "path": "skills/brand-guidelines",
+          "computedHash": "10067cdd9be9cd5d97c741fc6e25830135afa0e11cc71e567b75763e26d08799",
+          "why": "Applies Anthropic's brand."
+        },
+        {
+          "name": "canvas-design",
+          "path": "skills/canvas-design",
+          "computedHash": "1866477474e694f562261008bb6a817e53f027b6347b062fbd1e2ee2eb83f20d",
+          "why": "Posters and art, not product UI."
+        },
+        {
+          "name": "algorithmic-art",
+          "path": "skills/algorithmic-art",
+          "computedHash": "4a85abfeaa09f2dd2c4b76c85d57b65f61dc10d55c3cca245989cee8897c2be5",
+          "why": "Generative art, not product UI."
+        },
+        {
+          "name": "slack-gif-creator",
+          "path": "skills/slack-gif-creator",
+          "computedHash": "25581243f719e75121f9051ec671e810e53375fe648a6362d673d6bfbbe9d479",
+          "why": "Slack GIFs."
+        },
+        {
+          "name": "docx",
+          "path": "skills/docx",
+          "computedHash": "20881307726dc87b9a1b0b2f9770ae869c2753081faedb5f89249d89a94e30a2",
+          "why": "Office documents, not UI."
+        },
+        {
+          "name": "pdf",
+          "path": "skills/pdf",
+          "computedHash": "c9c58ce1e1c334d4beb50dfe97aee27aee1d074aed17b3aa1df03b8982028200",
+          "why": "Office documents, not UI."
+        },
+        {
+          "name": "pptx",
+          "path": "skills/pptx",
+          "computedHash": "e3c37c284de3a271a7e135d0cea5ead7cfaf002b83719d72e958963ccc5dd52f",
+          "why": "Office documents, not UI."
+        },
+        {
+          "name": "xlsx",
+          "path": "skills/xlsx",
+          "computedHash": "5100b54957a73ce2cb55933b224a483793f5f71555a181f287f43f94a9c1e149",
+          "why": "Office documents, not UI."
+        },
+        {
+          "name": "doc-coauthoring",
+          "path": "skills/doc-coauthoring",
+          "computedHash": "d32facc16a25b47a21a90e79c1e6c072d342a9e41b595b58b86f869ff33ccc26",
+          "why": "Document workflow; planning is mattpocock/skills' job."
+        },
+        {
+          "name": "internal-comms",
+          "path": "skills/internal-comms",
+          "computedHash": "a864e111fed981a514102493dafd2bf426929af06cf35e8943ccbdeb4be65724",
+          "why": "Company communications."
+        },
+        {
+          "name": "claude-api",
+          "path": "skills/claude-api",
+          "computedHash": "18c413ab21bf4ad8392cef7dd53c50995d913d01a9bf3e36f226ef9f8812a609",
+          "why": "SDK reference, not UI."
+        },
+        {
+          "name": "mcp-builder",
+          "path": "skills/mcp-builder",
+          "computedHash": "5a699fa929d99d7e6b1ebe10f13bf960d9ad452b70bd0733efd5d1de9524e285",
+          "why": "Building MCP servers, not UI."
+        },
+        {
+          "name": "skill-creator",
+          "path": "skills/skill-creator",
+          "computedHash": "2d7f889e6ae93c6c27d699856942c336b5b8644537496987d5571043d059b1dc",
+          "why": "Skill authoring; writing-for-agents covers it."
+        },
+        {
+          "name": "academy-guide",
+          "path": "skills/academy-guide",
+          "computedHash": "cc7e2ace6f4953fc564189865fb5529ba557a322826bbc73f3599d6441ce741f",
+          "why": "Course recommendations."
+        },
+        {
+          "name": "discernment-nudge",
+          "path": "skills/discernment-nudge",
+          "computedHash": "c3f503f343e5e32f7c8539e47853ca4d69e0cfdbd294789510c8203ae8f92e1d",
+          "why": "Chat behaviour, not UI."
+        }
+      ]
+    },
+    {
+      "id": "copy-taste",
+      "pack": "ui",
+      "source": "Leonxlnx/copy-taste",
+      "revision": "8f1f602e1eedb574c79ac41019f1464545e3d48d",
+      "when": "ui",
+      "skills": [
+        {
+          "name": "copy-taste",
+          "path": "skills/copy-taste",
+          "computedHash": "9a41779012636ebaa0be21b481104f76e6154a04603da897f09a3b20c3dd3430",
+          "why": "Interface copy from real facts, with a visible placeholder where proof is missing."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "motion-design",
+      "pack": "ui",
+      "source": "lottiefiles/motion-design-skill",
+      "revision": "d77a9fc8cb371cab1ba5420df5bfd232cd14c9bb",
+      "when": "ui",
+      "skills": [
+        {
+          "name": "motion-design",
+          "path": "skills/motion-design",
+          "computedHash": "be5bc38a720ec04b0c78ebf33b30e2bc8fde2d0cb3c5d4f37d383059d341802f",
+          "why": "Timing, easing and reduced motion, which frontend-design leaves open."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "shadcn",
+      "pack": "ui",
+      "source": "shadcn-ui/ui",
+      "revision": "e4734c7c1a09272e5fad0713cee2b35979eedad4",
+      "when": "shadcn",
+      "skills": [
+        {
+          "name": "shadcn",
+          "path": "skills/shadcn",
+          "computedHash": "4dee4ec2edcaf15a52f1a9288e35695376dfebc601a942277a96fa4eb40f1ef9",
+          "why": "The vendor's own rules for adding, composing and theming shadcn components."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "migrate-radix-to-base",
+          "path": "skills/migrate-radix-to-base",
+          "computedHash": "7644de21e9aa533904def58c30f809ae6574c3cabc6396ab8b03dee751e8ffbe",
+          "why": "A one-off migration; install it by hand when the repository does one."
+        }
+      ]
+    },
+    {
+      "id": "cloudflare-security-audit",
+      "pack": "security",
+      "source": "cloudflare/security-audit-skill",
+      "revision": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "when": "service",
+      "skills": [
+        {
+          "name": "security-audit",
+          "path": "skills/security-audit",
+          "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5",
+          "why": "A whole-repository audit with a coverage ledger; pstack's reviews cover a diff, not the standing code."
+        }
+      ],
+      "excluded": []
+    },
+    {
+      "id": "trailofbits-skills",
+      "pack": "security",
+      "source": "trailofbits/skills",
+      "revision": "149d7b21f4067765b82e67029730b42d228ef4b4",
+      "when": "service",
+      "skills": [
+        {
+          "name": "sharp-edges",
+          "path": "plugins/sharp-edges/skills/sharp-edges",
+          "computedHash": "fa36c2d4f9fa315eebcf03b4687dc760ff6b5805de69a3d2614a6b0fce695c6d",
+          "why": "Reviews APIs and settings for unsafe defaults and footguns."
+        },
+        {
+          "name": "variant-analysis",
+          "path": "plugins/variant-analysis/skills/variant-analysis",
+          "computedHash": "3ec9c49ed7d71c732de360696f76a26252143077b293c063532de579c6a47e95",
+          "why": "Finds the other places a known bug's pattern repeats."
+        },
+        {
+          "name": "supply-chain-risk-auditor",
+          "path": "plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor",
+          "computedHash": "8a15fe1e5cb75e02781bcf4d823a3ea32095c2e16c964c49182312f666aff866",
+          "why": "Measures dependency risk with scripts; it sends package names, never source, to public registries."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "agentic-actions-auditor",
+          "path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor",
+          "computedHash": "cc7b3d1a75443e02b5fbd5955adf64da393b4ed202ef7be152ac14a506b6ec95",
+          "why": "Only for repositories whose CI runs AI agents; add it when yours does."
+        },
+        {
+          "name": "differential-review",
+          "path": "plugins/differential-review/skills/differential-review",
+          "computedHash": "41b93cf300a463adf697abb9467fc281fd0b6cdadee1092db8f11619e9be4362",
+          "why": "Same job as pstack's thermo-nuclear-review."
+        },
+        {
+          "name": "second-opinion",
+          "path": "plugins/second-opinion/skills/second-opinion",
+          "computedHash": "97b06cbf0dc8d1298bab56f3c6b6e3a443967322446b951a4d18454eb4f4dac3",
+          "why": "Same job as pstack's interrogate."
+        },
+        {
+          "name": "fp-check",
+          "path": "plugins/fp-check/skills/fp-check",
+          "computedHash": "364313e5f7c4ae2c1116f5934bb9722ccfa45afc008a7824c24d8820f09f37c0",
+          "why": "Overlaps interrogate and relies on plugin hooks the skills CLI doesn't install."
+        },
+        {
+          "name": "code-improver",
+          "path": "plugins/code-improver/skills/code-improver",
+          "computedHash": "8fe6d7be77e61acf1309ffee91d21d620d3374e2aa072c40392c8af0957b46c0",
+          "why": "Overlaps pstack's review skills."
+        },
+        {
+          "name": "patching-bugs",
+          "path": "plugins/patching-bugs/skills/patching-bugs",
+          "computedHash": "96b8d9b1670c6a7b8062c4be128ea14f00cd09378ce92ff73ca4dc10e9e449a4",
+          "why": "Overlaps diagnosing-bugs and tdd."
+        },
+        {
+          "name": "audit-context-building",
+          "path": "plugins/audit-context-building/skills/audit-context-building",
+          "computedHash": "69aff40ecdbfcd0f03f231f9c68c9657512aa911752e68a83d2d912815cf47b6",
+          "why": "Overlaps pstack's how and needs a plugin command."
+        },
+        {
+          "name": "semgrep",
+          "path": "plugins/static-analysis/skills/semgrep",
+          "computedHash": "6ce4dd995d671502bec8f33fa13d66ddf3d0e23e2d91a7d9c0531ae9ac547985",
+          "why": "Needs the tool installed; static analysis belongs in the quality gate."
+        },
+        {
+          "name": "codeql",
+          "path": "plugins/static-analysis/skills/codeql",
+          "computedHash": "3aa08ccca1566c1bfe34bf6b2259098ae40fa5d64dce7bb4f7267828ed080a36",
+          "why": "Needs the tool installed; static analysis belongs in the quality gate."
+        },
+        {
+          "name": "property-based-testing",
+          "path": "plugins/property-based-testing/skills/property-based-testing",
+          "computedHash": "1fadba845ba4a8f8916bb58f5b61dda6142780851ffb6a5a5ff82574b7798bfa",
+          "why": "A testing technique, not a security review; add it on request."
+        }
+      ]
+    },
+    {
+      "id": "hashicorp-terraform",
+      "pack": "infra",
+      "source": "hashicorp/agent-skills",
+      "revision": "5e30fa5c867ba6777c37e4206babfd08049c396f",
+      "when": "terraform",
+      "skills": [
+        {
+          "name": "terraform-style-guide",
+          "path": "plugins/terraform/skills/terraform-style-guide",
+          "computedHash": "39a686ad7d71d99e5fbead0a5cbd666c096af8d38d152f7597eb314e5b2b622c",
+          "why": "HashiCorp's own HCL style, for every .tf edit."
+        },
+        {
+          "name": "terraform-test",
+          "path": "plugins/terraform/skills/terraform-test",
+          "computedHash": "8c66c1856320d5b74eb54b89f9c2553ff7e5733bfc08135edd922830287d0c0f",
+          "why": "Writes .tftest.hcl tests with mocks, in plan mode by default."
+        },
+        {
+          "name": "refactor-module",
+          "path": "plugins/terraform/skills/refactor-module",
+          "computedHash": "64ebe229f5556a162308cbdf7c240d36de58dd2a0106734fa23f946a2c83864d",
+          "why": "Extracts modules with moved blocks so state survives the refactor."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "terraform-search-import",
+          "path": "plugins/terraform/skills/terraform-search-import",
+          "computedHash": "7108fbb27c4cf308b4b01c1ca00d20d10c61a0efb9b2d0d4eeea24f0b3255a0e",
+          "why": "Imports live infrastructure with real credentials; add it on request."
+        },
+        {
+          "name": "terraform-stacks",
+          "path": "plugins/terraform/skills/terraform-stacks",
+          "computedHash": "380b33f57c2beaa7d8710619ed688e1c0f14cbc5da7fc98bf19d4d2d252476d1",
+          "why": "HCP Terraform Stacks only."
+        },
+        {
+          "name": "terraform-policy",
+          "path": "plugins/terraform/skills/terraform-policy",
+          "computedHash": "c243fc3645563f45a12b707cd6dc9ab08b477ae0a739a77f0e53b7379668507d",
+          "why": "HCP policy only."
+        },
+        {
+          "name": "azure-verified-modules",
+          "path": "plugins/terraform/skills/azure-verified-modules",
+          "computedHash": "2e7f0ebe95fdc32efe7ad07a0cb6ca07633a0f02ed93fe1560e8e30413175b96",
+          "why": "Azure module certification only."
+        },
+        {
+          "name": "new-terraform-provider",
+          "path": "plugins/terraform/skills/new-terraform-provider",
+          "computedHash": "319ffc1342f758fd4d4c8ea4b82f0e01214ade6eed4a1619222e3322d475c5b5",
+          "why": "For authors of a Terraform provider."
+        },
+        {
+          "name": "provider-resources",
+          "path": "plugins/terraform/skills/provider-resources",
+          "computedHash": "ad8eed78e61b5b1a0cc15117223aa496b76bf8d66221c0d197c8699df7731f6a",
+          "why": "For authors of a Terraform provider."
+        },
+        {
+          "name": "run-acceptance-tests",
+          "path": "plugins/terraform/skills/run-acceptance-tests",
+          "computedHash": "ebce49cf51359a21748ad19145e0bb84f2e5a08fb304e16f0cfcf07d0d5c53e6",
+          "why": "For authors of a Terraform provider."
+        },
+        {
+          "name": "aws-ami-builder",
+          "path": "plugins/packer/skills/aws-ami-builder",
+          "computedHash": "d11d6f0cd2d44bad8986b37aed90c29e167f44bc71b8c32ef1a67d278abc621c",
+          "why": "Packer image builds are rare in application repositories."
+        }
+      ]
+    },
+    {
+      "id": "docker-skills",
+      "pack": "infra",
+      "source": "docker/skills",
+      "revision": "ce4693b88722334625780ca8e9d54201b2d96f6d",
+      "when": "docker",
+      "skills": [
+        {
+          "name": "docker-build-strategies",
+          "path": "skills/docker-build-strategies",
+          "computedHash": "4eebfd6f90d8493006d3a6d3acd8a9261ca2ab794826409ed5ab112919627df4",
+          "why": "Multi-stage builds, cache mounts, non-root users and pinned bases."
+        },
+        {
+          "name": "docker-compose-patterns",
+          "path": "skills/docker-compose-patterns",
+          "computedHash": "30b01258696260c56b321af1d1ca1201710df54dad5f2e25885a327e3a325971",
+          "why": "Compose wiring and health checks."
+        },
+        {
+          "name": "docker-destructive-guardrails",
+          "path": "skills/docker-destructive-guardrails",
+          "computedHash": "c67ecba771ac58d43f79b4b0c07068c5ff90cf85c64daf50c68ecf6640bd6d7d",
+          "why": "Confirms before a prune or a volume removal."
+        }
+      ],
+      "excluded": [
+        {
+          "name": "docker-project-foundations",
+          "path": "skills/docker-project-foundations",
+          "computedHash": "431012ab73c6d8c7b4579a680a9b0c327a3218550c81c59a7eff2d68b20c30c2",
+          "why": "For a first Dockerfile, which this trait means already exists; add it on request."
+        },
+        {
+          "name": "docker-docs",
+          "path": "skills/docker-docs",
+          "computedHash": "0f99705f1c1015a52bed6fb0ba7dc43b10f85618288291712e92fbd2f7178f2a",
+          "why": "Documentation lookup the Harness already does."
+        },
+        {
+          "name": "docker-agent-run",
+          "path": "skills/docker-agent-run",
+          "computedHash": "a94f9a761fdc571db94b9ab016928148775738dd37e7f1988124be878765327a",
+          "why": "For Docker's own agent runtime, and writes outside the repository."
+        },
+        {
+          "name": "docker-sandboxes-lifecycle",
+          "path": "skills/docker-sandboxes-lifecycle",
+          "computedHash": "d466257a2b0cd120f6733a70243b163dd65e54a186c97a76daf33f5d26045bc6",
+          "why": "For Docker's sandbox product."
+        }
+      ]
+    },
+    {
+      "id": "corpus",
+      "pack": "research",
+      "source": "nathanab/corpus-skill",
+      "revision": "26a916316f3990b3ffba7a63046835041bfd6d81",
+      "when": "on-request",
+      "skills": [
+        {
+          "name": "corpus",
+          "path": "skills/corpus",
+          "computedHash": "ddaf7d68b81fd8aa075df23dafc6fa4395785fb3ec5ef1b1c7ccc0da401b1bc5",
+          "why": "Keeps the sources behind research as a cited corpus in the repository; core research writes findings but not the evidence."
+        }
+      ],
+      "excluded": []
+    }
+  ],
+  "declined": [
+    {
+      "source": "Leonxlnx/taste-skill",
+      "why": "design-taste-frontend conflicts with frontend-design, targets marketing sites only, and its stop hook runs a script from the global skill folders."
+    },
+    {
+      "source": "Leonxlnx/taste-skill-classics",
+      "why": "Older style presets kept for back-compatibility."
+    },
+    {
+      "source": "Leonxlnx/imagegen-skills",
+      "why": "Needs an image-generation tool."
+    },
+    {
+      "source": "Leonxlnx/stitch-skills",
+      "why": "Needs the Stitch MCP; its shadcn skill duplicates the official one."
+    },
+    {
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "why": "Picks from preset styles, against frontend-design; its siblings need paid image API keys."
+    },
+    {
+      "source": "backnotprop/pstack",
+      "why": "The fallback for pstack: current with Cursor, but it lacks the port's deslop, fix-ci, fix-merge-conflicts, get-pr-comments and babysit, and its setup writes only to global folders."
+    },
+    {
+      "source": "coreyhaines31/marketingskills",
+      "why": "metastack is an engineering system, and marketing skills are outside it."
+    }
+  ]
+}
