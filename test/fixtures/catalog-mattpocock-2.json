@@ -18,12 +18,15 @@
         {
           "name": "grilling",
           "path": "skills/productivity/grilling",
+          "hash": "sha256:bd43e3285013994274c8f7c5d5cb7f70e7b104ae31cbd5c82449ddf677f72de6",
           "why": "Grill a plan before building it."
         }
       ],
       "excluded": [
         {
           "name": "grill-me",
+          "path": "skills/productivity/grill-me",
+          "hash": "sha256:7e1993ae9f97d876f115fd6528071875bae7a50bd6f9d55eb2222cc255b1ab0a",
           "why": "Left for the network test's maintainer to install by hand."
         }
       ]

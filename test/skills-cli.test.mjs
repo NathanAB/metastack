@@ -45,47 +45,69 @@ const REV1 = "7739eaed7f8f3915437a8def198a6d0d7206dbc7";
 const REV2 = "c31e1691f9d22911b0819d8bf8e4624fdf190a9f";
 const FIXTURES = path.join(CHECKOUT, "test", "fixtures");
 
+/** A SKILL.md as GitHub serves it at a commit. */
+const pinned = async (/** @type {string} */ rev, /** @type {string} */ dir) =>
+  (await fetch(`https://raw.githubusercontent.com/mattpocock/skills/${rev}/${dir}/SKILL.md`)).text();
+
 test("skills.mjs installs Catalog skills at their pins, and an Update moves and removes only its own", {
   skip: NETWORK,
   timeout: 600_000,
-}, (t) => {
+}, async (t) => {
   const sb = sandbox(t);
+  // Two homes the skills CLI would detect as different Harnesses: one with only Codex, one with only Claude Code.
+  const [codexHome, claudeHome] = ["home-codex", "home-claude"].map((h) => path.join(sb.root, h));
+  fs.mkdirSync(path.join(codexHome, ".codex"), { recursive: true });
+  fs.mkdirSync(path.join(claudeHome, ".claude"), { recursive: true });
   Object.assign(sb.env, { npm_config_cache: path.join(sb.root, "npm-cache"), CI: "1", DO_NOT_TRACK: "1" });
   assert.equal(sb.bootstrap().status, 0);
   fs.rmSync(path.join(sb.repo, "skills-lock.json"));
-  /** @param {string} cmd @param {string[]} args @param {string} [input] */
-  const run = (cmd, args, input) => {
-    const r = spawnSync(cmd, args, { cwd: sb.repo, env: sb.env, encoding: "utf8", input });
+  /** @param {string} home @param {string} cmd @param {string[]} args @param {string} [input] */
+  const run = (home, cmd, args, input) => {
+    const r = spawnSync(cmd, args, { cwd: sb.repo, env: { ...sb.env, HOME: home }, encoding: "utf8", input });
     return { status: r.status, output: (r.stdout ?? "") + (r.stderr ?? "") + (r.error?.message ?? "") };
   };
   const script = path.join(sb.pkg, "scripts", "skills.mjs");
   const lock = () => JSON.parse(sb.read("skills-lock.json").toString()).skills;
   const pin = (/** @type {any} */ e) => e?.commit ?? e?.ref;
+  const COPIES = [".agents/skills", ".claude/skills"];
 
-  const first = run(process.execPath, [script, "apply", "--answers", "-", "--catalog", path.join(FIXTURES, "catalog-mattpocock-1.json")],
+  const first = run(codexHome, process.execPath, [script, "apply", "--answers", "-", "--catalog", path.join(FIXTURES, "catalog-mattpocock-1.json")],
     JSON.stringify({ ...answers(), skills: {}, skillFolders: "committed" }));
   assert.equal(first.status, 0, first.output);
   assert.equal(pin(lock().grilling), REV1);
   assert.equal(pin(lock().triage), REV1);
-  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "triage"]);
-  // Committed folders are real copies, not links into a store outside the repo.
-  assert.equal(fs.lstatSync(path.join(sb.repo, ".claude/skills/triage")).isSymbolicLink(), false);
+  assert.deepEqual(Object.keys(sb.manifest().skills.installed), ["grilling", "triage"]);
+  const triage = await pinned(REV1, "skills/engineering/triage");
+  for (const dir of COPIES) {
+    assert.equal(sb.read(`${dir}/triage/SKILL.md`).toString(), triage, dir);
+    // Committed folders are real copies, not links into a store outside the repo.
+    assert.equal(fs.lstatSync(path.join(sb.repo, dir, "triage")).isSymbolicLink(), false, dir);
+  }
 
-  const own = run("npx", ["-y", SKILLS, "add", `mattpocock/skills#${REV1}`, "--skill", "grill-me", "-y"]);
+  const own = run(codexHome, "npx", ["-y", SKILLS, "add", `mattpocock/skills#${REV1}`, "--skill", "grill-me", "-y"]);
   assert.equal(own.status, 0, own.output);
   const mine = lock()["grill-me"];
   assert.equal(pin(mine), REV1);
-  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "triage"]);
+  assert.deepEqual(Object.keys(sb.manifest().skills.installed), ["grilling", "triage"]);
 
-  const update = run(process.execPath, [script, "apply", "--catalog", path.join(FIXTURES, "catalog-mattpocock-2.json")]);
+  sb.write(".claude/skills/grilling/SKILL.md", "my edits\n");
+  const update2 = path.join(FIXTURES, "catalog-mattpocock-2.json");
+  const edited = run(claudeHome, process.execPath, [script, "apply", "--catalog", update2]);
+  assert.equal(edited.status, 3, edited.output);
+  assert.match(edited.output, /grilling: \.claude\/skills\/grilling/);
+  assert.equal(pin(lock().grilling), REV1);
+
+  const update = run(claudeHome, process.execPath, [script, "apply", "--catalog", update2, "--take", "grilling"]);
   assert.equal(update.status, 0, update.output);
   assert.match(update.output, /triage: removed/);
   assert.equal(pin(lock().grilling), REV2);
+  const grilling = await pinned(REV2, "skills/productivity/grilling");
+  for (const dir of COPIES) assert.equal(sb.read(`${dir}/grilling/SKILL.md`).toString(), grilling, dir);
   assert.equal(lock().triage, undefined);
-  for (const dir of [".agents/skills/triage", ".claude/skills/triage"]) assert.equal(sb.exists(dir), false, dir);
+  for (const dir of COPIES) assert.equal(sb.exists(`${dir}/triage`), false, dir);
   assert.deepEqual(lock()["grill-me"], mine);
   assert.ok(sb.exists(".agents/skills/grill-me/SKILL.md"));
-  assert.deepEqual(sb.manifest().skills.installed, ["grilling"]);
+  assert.deepEqual(Object.keys(sb.manifest().skills.installed), ["grilling"]);
 });
 
 // The release gate: CI runs this, so a Catalog entry that no longer resolves at its pin fails the build.

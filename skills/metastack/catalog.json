@@ -43,180 +43,243 @@
         {
           "name": "setup-matt-pocock-skills",
           "path": "skills/engineering/setup-matt-pocock-skills",
+          "hash": "sha256:223979290bf233a6a45a1197b21cb843e904c8665d26fa017f8b37d18d23fde7",
           "why": "Writes the issue-tracker, triage-label and domain-doc config the planning skills read."
         },
         {
           "name": "ask-matt",
           "path": "skills/engineering/ask-matt",
+          "hash": "sha256:94ca5056f00bb337eab920023aa77e9b3cd529c0ca1d4cfc0232f79d84012c69",
           "why": "The map of the planning flow, for the maintainer to ask which skill fits."
         },
         {
           "name": "grill-with-docs",
           "path": "skills/engineering/grill-with-docs",
+          "hash": "sha256:c35e82a812fedb22c09fab7b2d11729cdeedb598c02b44ad7c864d53ede7796b",
           "why": "The entry point for planning: grills a plan against the glossary and ADRs."
         },
         {
           "name": "grilling",
           "path": "skills/productivity/grilling",
+          "hash": "sha256:bd43e3285013994274c8f7c5d5cb7f70e7b104ae31cbd5c82449ddf677f72de6",
           "why": "The interview the other planning skills call."
         },
         {
           "name": "domain-modeling",
           "path": "skills/engineering/domain-modeling",
+          "hash": "sha256:1362ee733d94bed2be0604cb06f78172b22798baae77361bbc8c619c8a0ff05a",
           "why": "Keeps the glossary and ADRs current as decisions land."
         },
         {
           "name": "to-spec",
           "path": "skills/engineering/to-spec",
+          "hash": "sha256:2ac5226037f2f304552628ccd5d8ab3ec4f194e4057c3d810cd148655a40bd69",
           "why": "Turns a settled plan into a spec issue."
         },
         {
           "name": "to-tickets",
           "path": "skills/engineering/to-tickets",
+          "hash": "sha256:df6fb0d272b229a8fc26333971aec0c9833af02502c449674c248eabca7b1436",
           "why": "Splits a spec into tickets with their blocking order."
         },
         {
           "name": "triage",
           "path": "skills/engineering/triage",
+          "hash": "sha256:f656e783c40fd58d45c5823039fedbafefb775425d64ecc60697cbf2e07b02f1",
           "why": "Moves issues through the triage labels and writes agent briefs."
         },
         {
           "name": "wayfinder",
           "path": "skills/engineering/wayfinder",
+          "hash": "sha256:0f744c75b404e76c96062e1a8248e71dbc8f6713d4c9fca3a43f25ebf666e3b4",
           "why": "Plans work too big for one session as a chain of decision tickets."
         },
         {
           "name": "prototype",
           "path": "skills/engineering/prototype",
+          "hash": "sha256:ecfd4ce899a8687829f87fc33064b2449d58f218e574a2335106104b57c85f9e",
           "why": "Settles a design question with throwaway code during planning."
         },
         {
           "name": "research",
           "path": "skills/engineering/research",
+          "hash": "sha256:48ec0fda8dca8614bec6b200ab9bddc96137239561b9ebf88adb3386eabfe1f2",
           "why": "A background agent writes a cited research note into the repository."
         },
         {
           "name": "diagnosing-bugs",
           "path": "skills/engineering/diagnosing-bugs",
+          "hash": "sha256:351c806fc029563463530a39f69576d71de3569e2a82fcf1b538bb864c308875",
           "why": "Builds a failing feedback loop before guessing at a hard bug."
         },
         {
           "name": "writing-for-agents",
           "path": "skills/productivity/writing-for-agents",
+          "hash": "sha256:0dd22d66573b8c640970ef43a43e361be040608cddb7147a72822507a77196a2",
           "why": "The standard for editing skills, AGENTS.md and other files agents read."
         },
         {
           "name": "codebase-design",
           "path": "skills/engineering/codebase-design",
+          "hash": "sha256:1e2e8c8955dc9a654f471b08660b05e1d28a32f4621e6348c4082aaa7ea63933",
           "why": "The deep-module vocabulary improve-codebase-architecture relies on."
         },
         {
           "name": "improve-codebase-architecture",
           "path": "skills/engineering/improve-codebase-architecture",
+          "hash": "sha256:cbc296f3c6fbc4f13408355892acb71776250d0538d08d0dec0e1f9636655adf",
           "why": "Finds a clean seam when a change has no good place to be tested."
         },
         {
           "name": "to-questionnaire",
           "path": "skills/productivity/to-questionnaire",
+          "hash": "sha256:9f0c786de938037f7722e9f745147e5cd0c4882c0aba6dc85f63ec80c276cfb9",
           "why": "Turns open questions into a questionnaire for someone outside the session."
         },
         {
           "name": "retro",
           "path": "skills/engineering/retro",
+          "hash": "sha256:f5ae06c4400b3026aa2449de4eaaa9553f8cd45364518fba882cc70924d98bb0",
           "why": "Turns a finished piece of work into lessons; it reads the machine's session logs, outside the repository."
         }
       ],
       "excluded": [
         {
           "name": "tdd",
+          "path": "skills/engineering/tdd",
+          "hash": "sha256:56b8e09ab7b193a4204550a3998bf422dbdb9b9f1d2c757cecbf9ea7ea9c4896",
           "why": "Same name as pstack's tdd, which the building flow uses."
         },
         {
           "name": "teach",
+          "path": "skills/productivity/teach",
+          "hash": "sha256:fe8354eafe28fe907acde7c85aed203fd0a77414238190ffda1a4258018df564",
           "why": "Same name as pstack's teach, which does a different job."
         },
         {
           "name": "code-review",
+          "path": "skills/engineering/code-review",
+          "hash": "sha256:a19364eeba940f46f2074badeed43c4d443425bd07dca220cb56b211d73c5b3f",
           "why": "pstack owns review (interrogate, thermo-nuclear-review)."
         },
         {
           "name": "pr",
+          "path": "skills/engineering/pr",
+          "hash": "sha256:db1f2e2179258e990b9840712dc740859d7bec4cda0c373449a3fc0c349ac922",
           "why": "pstack owns writing the pull request."
         },
         {
           "name": "implement",
+          "path": "skills/engineering/implement",
+          "hash": "sha256:9e64cf67fdb8c7e832e620cec72809a76696c13cadb3499875fbf5324d577e2d",
           "why": "Building belongs to pstack's poteto mode."
         },
         {
           "name": "implement-spec",
+          "path": "skills/engineering/implement-spec",
+          "hash": "sha256:46b7a5ee6b83bad89c6c1f48eeb04add9a5437892a759c4c48cc2b8bae4d6aeb",
           "why": "Building a spec belongs to pstack's building-a-spec."
         },
         {
           "name": "grill-me",
+          "path": "skills/productivity/grill-me",
+          "hash": "sha256:7e1993ae9f97d876f115fd6528071875bae7a50bd6f9d55eb2222cc255b1ab0a",
           "why": "For use outside a repository; grill-with-docs does it better inside one."
         },
         {
           "name": "handoff",
+          "path": "skills/productivity/handoff",
+          "hash": "sha256:98c27ea5b95a2be1e0f615efc9fa639e2974d1361b0b18a89d14b37ba8005eb8",
           "why": "Overlaps the Harness's own compaction and pstack's recall."
         },
         {
           "name": "wait-what",
+          "path": "skills/productivity/wait-what",
+          "hash": "sha256:0356a82c810bb780f3fce04387bce5ee9a0168236a3ec8a72c626b87966a40ef",
           "why": "Overlaps pstack's bro."
         },
         {
           "name": "wizard",
+          "path": "skills/engineering/wizard",
+          "hash": "sha256:ba03d5b8e91102bac38db93e537b15d2b8570fb7fff6849d2542b2f962311b48",
           "why": "Generates scripts that write .env and GitHub secrets; not part of planning."
         },
         {
           "name": "git-guardrails-claude-code",
+          "path": "skills/misc/git-guardrails-claude-code",
+          "hash": "sha256:c76324782e382d4ce73a2faee348ac6ad96e1e46403c7ca78624846cc11a2f39",
           "why": "Works in one Harness only and offers to write to the global agent settings."
         },
         {
           "name": "migrate-to-shoehorn",
+          "path": "skills/misc/migrate-to-shoehorn",
+          "hash": "sha256:d5c3c95fb0e0bdc623c4db3e532ce5ca8cea3288a816057e8701fe7243ed8db7",
           "why": "A one-off migration for one library."
         },
         {
           "name": "scaffold-exercises",
+          "path": "skills/misc/scaffold-exercises",
+          "hash": "sha256:20e8ede10be46949000a55752601215b7706b4b12c1271d864cb5d83eb6e8ea6",
           "why": "Course scaffolding."
         },
         {
           "name": "setup-pre-commit",
+          "path": "skills/misc/setup-pre-commit",
+          "hash": "sha256:0cb7d3c27583ecc3f64c0bc9e145d2bc0798a9526286a5e632574c1722b1bab5",
           "why": "Installs husky and commits on its own; metastack's Guardrails own git hooks."
         },
         {
           "name": "chief-of-staff",
+          "path": "skills/in-progress/chief-of-staff",
+          "hash": "sha256:912443e7b146bbd4056c26d736156f1f4f2f8e71d568cbfb54e70b468afffd33",
           "why": "In progress upstream."
         },
         {
           "name": "claude-handoff",
+          "path": "skills/in-progress/claude-handoff",
+          "hash": "sha256:b0e9bda48cf2c5a9a0db5b48f7cf16c64242f46e887cceb031a9cb05a04d2740",
           "why": "In progress upstream, and one Harness only."
         },
         {
           "name": "loop-me",
+          "path": "skills/in-progress/loop-me",
+          "hash": "sha256:49e347af0c8df055c879463cb17c9ea935fa24d0fa20fe51f7d1ac7912410034",
           "why": "In progress upstream."
         },
         {
           "name": "perfect-docs",
+          "path": "skills/in-progress/perfect-docs",
+          "hash": "sha256:ae07cfadcb7253f09118731f5e7a0c0137241e168438ac45deaa006521dca019",
           "why": "In progress upstream."
         },
         {
           "name": "setup-ts-deep-modules",
+          "path": "skills/in-progress/setup-ts-deep-modules",
+          "hash": "sha256:205812339a3145bcf843e0f1d04162ca36aa89125b7b638fa86e549cc156f0d7",
           "why": "In progress upstream."
         },
         {
           "name": "software-factory",
+          "path": "skills/in-progress/software-factory",
+          "hash": "sha256:1be5a928023c07278f0ffb4add8e0f75cf41d3abaef6bdfc957a8d94625ff200",
           "why": "In progress upstream."
         },
         {
           "name": "writing-beats",
+          "path": "skills/in-progress/writing-beats",
+          "hash": "sha256:e1a674c4060a900e728ff9ceed98d7edf507d178435a53d90a3a79d3663939f6",
           "why": "In progress upstream; article writing."
         },
         {
           "name": "writing-fragments",
+          "path": "skills/in-progress/writing-fragments",
+          "hash": "sha256:b98cd5500c4e9e6ff3fe0eb785ee492fa145d034c221a04b135458699527c4c2",
           "why": "In progress upstream; article writing."
         },
         {
           "name": "writing-shape",
+          "path": "skills/in-progress/writing-shape",
+          "hash": "sha256:b52810191f4b38a436fe1fe9b7735052806f47d5c9fce679db79f74e59b78be0",
           "why": "In progress upstream; article writing."
         }
       ]
@@ -234,332 +297,411 @@
         {
           "name": "setup-pstack",
           "path": "plugins/pstack/skills/setup-pstack",
+          "hash": "sha256:e8cd458db51d8a45eed5d372ab1a192cf70992a421593c8348492cec1d643163",
           "why": "Configures which models pstack uses per role, in a project-scoped sheet."
         },
         {
           "name": "poteto-mode",
           "path": "plugins/pstack/skills/poteto-mode",
+          "hash": "sha256:6fcb636e992abf9dd13faf5bfe982730bb0a0deb60d7d092fb6ff400d3426532",
           "why": "The entry point for building: playbooks for features, bugs, reviews and opening a PR."
         },
         {
           "name": "poteto-help",
           "path": "plugins/pstack/skills/poteto-help",
+          "hash": "sha256:e8aa2a120a91a6cc558c2a31c2690c2d89eb934236f9f93337fda0c7e40d41b1",
           "why": "Answers which pstack skill or playbook fits a task."
         },
         {
           "name": "architect",
           "path": "plugins/pstack/skills/architect",
+          "hash": "sha256:d1ec6298fbaf06e99f034948a4f48b57b8cee294d8276f4ace4f5b98172ff940",
           "why": "Sketches types, signatures and module structure before code."
         },
         {
           "name": "arena",
           "path": "plugins/pstack/skills/arena",
+          "hash": "sha256:5cca2560eaab5d577dcbeb1a2bcc2dec2dab18a2eaaaf66ff1d194717e74058f",
           "why": "Runs several attempts at one task and grafts the best parts together."
         },
         {
           "name": "interrogate",
           "path": "plugins/pstack/skills/interrogate",
+          "hash": "sha256:563c625bed8ef9c5ffc7c0e0d421d61a3b34069c685a897f5adb72028f5e43f3",
           "why": "Adversarial review in which only findings proven by a run survive."
         },
         {
           "name": "in-your-own-words",
           "path": "plugins/pstack/skills/in-your-own-words",
+          "hash": "sha256:c7b15cebbab6bb9259e2ca4d7329949dbd30f0336282598229b7fe92e5bc8de8",
           "why": "interrogate states the change's intent through it."
         },
         {
           "name": "swarm",
           "path": "plugins/pstack/skills/swarm",
+          "hash": "sha256:c754cce5a3b02475d4363a9f0e56e71e0e5d560715f386b8f5536c656adfe6a8",
           "why": "Fans mechanical work out to parallel workers."
         },
         {
           "name": "deslop",
           "path": "plugins/pstack/skills/deslop",
+          "hash": "sha256:a16e4d8a21f2c5e739385e6147e3b377ec543e2a0f9d9fb02ab09dccc42656d5",
           "why": "Cleans AI-generated code slop before a commit."
         },
         {
           "name": "no-comments",
           "path": "plugins/pstack/skills/no-comments",
+          "hash": "sha256:e43e477fb14a6130cd3f0678f6a8ef0fcbd55e8ad5ccfd51898f0775e5e4a34d",
           "why": "Reviews code comments before review."
         },
         {
           "name": "unslop",
           "path": "plugins/pstack/skills/unslop",
+          "hash": "sha256:aabe62e2efdfcdd11971105bbb65a706d30d84410694ef4840d3b20aa168d5b7",
           "why": "Cuts AI tells from prose."
         },
         {
           "name": "technical-writing",
           "path": "plugins/pstack/skills/technical-writing",
+          "hash": "sha256:e32adab1d722e1f1f8bf7cb323bfe1c6ba9633e22c32ce611ec2dc5fc3580a13",
           "why": "The standard for docs, PR descriptions and commit messages."
         },
         {
           "name": "create-verification-skill",
           "path": "plugins/pstack/skills/create-verification-skill",
+          "hash": "sha256:bb732f076cb8660b9e47f2908e75ffcdbf1d65827289716ae25a5eb1caa94ec6",
           "why": "Writes the repository's own skill for driving the app as a user would."
         },
         {
           "name": "maintain-verification-skill",
           "path": "plugins/pstack/skills/maintain-verification-skill",
+          "hash": "sha256:53781a35714a3959eb98188578664c44687b1afb5c8aed08e14cc4cf02841806",
           "why": "Keeps that verification skill true as the app changes."
         },
         {
           "name": "create-formal-verification-skill",
           "path": "plugins/pstack/skills/create-formal-verification-skill",
+          "hash": "sha256:c62b6547f9dea156ea359fb133bd595d6848cac8c4c88a3ad60df7e8f821f72d",
           "why": "Writes a formal-verification skill for code where tests reach least."
         },
         {
           "name": "maintain-formal-verification-skill",
           "path": "plugins/pstack/skills/maintain-formal-verification-skill",
+          "hash": "sha256:3d803fdef0fe24dfcf2794830ce18e327d0944426d0159abee310a06916c0750",
           "why": "Keeps that formal-verification skill current."
         },
         {
           "name": "statechart",
           "path": "plugins/pstack/skills/statechart",
+          "hash": "sha256:ebf27272bd929cd2fcdab2621b5134e99286c43f11c911cf3c75083eb4b7e9be",
           "why": "Runs the model checks create-formal-verification-skill sets up."
         },
         {
           "name": "how",
           "path": "plugins/pstack/skills/how",
+          "hash": "sha256:57a3394c82392710a72c09c4d3b16a41159cea98984eccfb8a051d9454226caa",
           "why": "Explains how a subsystem works before it changes."
         },
         {
           "name": "why",
           "path": "plugins/pstack/skills/why",
+          "hash": "sha256:1c95220a0a2633c0862dbf3fb066d5d2cc3a87ffbd2c413b27fac26ee07ee890",
           "why": "Explains why the code is the way it is, from its history."
         },
         {
           "name": "teach",
           "path": "plugins/pstack/skills/teach",
+          "hash": "sha256:aa4a3799c1107c48e14909894d7cd50922a1216ba7e1a2e02b8a38beeaf2a056",
           "why": "Walks a person through a change or subsystem."
         },
         {
           "name": "tdd",
           "path": "plugins/pstack/skills/tdd",
+          "hash": "sha256:c7b3b3c2294bb668ed5912900aae0f9a5ac1673a11e32779f5412e33702186a0",
           "why": "Writes the failing test before the fix."
         },
         {
           "name": "correct",
           "path": "plugins/pstack/skills/correct",
+          "hash": "sha256:e873f9bac7a9daa2fa248836c630c90ee6db3005d105c10f65bb44c4d985b1aa",
           "why": "Turns a repeated agent mistake into a check that prevents it."
         },
         {
           "name": "reflect",
           "path": "plugins/pstack/skills/reflect",
+          "hash": "sha256:bf0ea5595bc690af009a2f14076502010a0cf940bda67d30e1da5576fe5bb884",
           "why": "Turns a session's lessons into skill changes."
         },
         {
           "name": "fix-ci",
           "path": "plugins/pstack/skills/fix-ci",
+          "hash": "sha256:042aecb4d9fc3ddf594379cc063207c42e7ace3e43247457405e5bd9bdf3176e",
           "why": "Reads a failing CI run and fixes the cause."
         },
         {
           "name": "babysit",
           "path": "plugins/pstack/skills/babysit",
+          "hash": "sha256:5d90f2ddcb1ee7031c56f03290159cb0755844f451d8ebe20e7617234909de0e",
           "why": "Watches a pull request through CI and review."
         },
         {
           "name": "fix-merge-conflicts",
           "path": "plugins/pstack/skills/fix-merge-conflicts",
+          "hash": "sha256:7a2a02c4dd05573436bc756621902e6b29eb718b093a5376666037d2e1618038",
           "why": "Resolves merge conflicts and re-runs the checks; babysit calls it."
         },
         {
           "name": "get-pr-comments",
           "path": "plugins/pstack/skills/get-pr-comments",
+          "hash": "sha256:cdd25cc8192fcd291c376f2c195596098f5673b4b442a9addc7b392b03a59c13",
           "why": "Fetches review comments; babysit calls it."
         },
         {
           "name": "blast-radius",
           "path": "plugins/pstack/skills/blast-radius",
+          "hash": "sha256:77ab635536807f629d178688381db87c08cc29c6e4481180a3749efca2a47c3a",
           "why": "Finds what a change could break outside the diff."
         },
         {
           "name": "benchmark-checklist",
           "path": "plugins/pstack/skills/benchmark-checklist",
+          "hash": "sha256:52c13e62eb97734d998cb8dccdc5b5d5ac1f4563309719a20a6ec86c6061393f",
           "why": "Vets a measured number before it is reported."
         },
         {
           "name": "figure-it-out",
           "path": "plugins/pstack/skills/figure-it-out",
+          "hash": "sha256:0c88846e38e8ac514743b57a58330799bf3b1b3f4172ca1396a55d87d752f3d5",
           "why": "poteto-mode sends large or unmatched tasks here."
         },
         {
           "name": "show-me-your-work",
           "path": "plugins/pstack/skills/show-me-your-work",
+          "hash": "sha256:e02cf23f323cdc6fdf0310ef5cae39f10db7d2fc29ffe16e82c666d10f610811",
           "why": "Keeps a decision trail for long or unattended work."
         },
         {
           "name": "recall",
           "path": "plugins/pstack/skills/recall",
+          "hash": "sha256:f757887c387396c81efb6d29dec651dd059630145ee920541a2aaf29725d714d",
           "why": "Rebuilds working context when a session picks work back up."
         },
         {
           "name": "ketchup",
           "path": "plugins/pstack/skills/ketchup",
+          "hash": "sha256:add0d4d54b1dc72d06d290dc1180c999cf3637c922d22d7410f512d041fa048b",
           "why": "Catches the maintainer up after a long run."
         },
         {
           "name": "principle-attack-the-premise",
           "path": "plugins/pstack/skills/principle-attack-the-premise",
+          "hash": "sha256:3f44bd6b0023178819fc8fcf6ef2403d784eb1d3965f2a3a210e3237d5bf538c",
           "why": "poteto-mode cites it. Apply when two or more fixes that share one premise have failed the same gate."
         },
         {
           "name": "principle-boundary-discipline",
           "path": "plugins/pstack/skills/principle-boundary-discipline",
+          "hash": "sha256:2d563b504e4c73a5ee5de77bdef49d36c33a5c7818379ce87d3621768142151d",
           "why": "poteto-mode cites it. Apply when wiring validation, error handling, or framework adapters."
         },
         {
           "name": "principle-build-the-lever",
           "path": "plugins/pstack/skills/principle-build-the-lever",
+          "hash": "sha256:b5a45f37d6209cf59e798932eb1fd045daa8afb21c17dc940c77de849245178d",
           "why": "poteto-mode cites it. Apply to any non-trivial work, not just bulk work: edits, migrations, analyses, checks."
         },
         {
           "name": "principle-encode-lessons-in-structure",
           "path": "plugins/pstack/skills/principle-encode-lessons-in-structure",
+          "hash": "sha256:6d69e9faef7324f7037cf5e6eee6d5d2da76ddba73e830d44f486489bb3f55fa",
           "why": "poteto-mode cites it. Apply when you catch yourself writing the same instruction a second time, or notice a recurring correction."
         },
         {
           "name": "principle-exhaust-the-design-space",
           "path": "plugins/pstack/skills/principle-exhaust-the-design-space",
+          "hash": "sha256:a7e0464b2bdea67a0a4de3daa6b948131c1f276c32946e679e1ca93cfc0f581d",
           "why": "poteto-mode cites it. Apply when facing a novel UI interaction or architectural decision with no precedent in the codebase."
         },
         {
           "name": "principle-experience-first",
           "path": "plugins/pstack/skills/principle-experience-first",
+          "hash": "sha256:fcb5fb05c510cca0f53c0a00c7d0998ae7c6c944daa13614480da956beb8c986",
           "why": "poteto-mode cites it. Apply when product, UX, or feature-scope tradeoffs come up."
         },
         {
           "name": "principle-explain-the-number",
           "path": "plugins/pstack/skills/principle-explain-the-number",
+          "hash": "sha256:b03bd96367e85b4e2c78b5dd6402db4d4735250cbad823da17313caf8221d4c0",
           "why": "poteto-mode cites it. Apply before you measure, and before you trust, report, or act on a number you measured: a speedup, a regression, a throughput, a latency, or an eval result."
         },
         {
           "name": "principle-fix-root-causes",
           "path": "plugins/pstack/skills/principle-fix-root-causes",
+          "hash": "sha256:c86deffba8a7f2515e06e969eb6039b2d13cfd13b7c46b89e0c79cfc8476aabb",
           "why": "poteto-mode cites it. Apply when debugging."
         },
         {
           "name": "principle-foundational-thinking",
           "path": "plugins/pstack/skills/principle-foundational-thinking",
+          "hash": "sha256:e4283cca7f33f2d68a1beabcf55d5810d9b90477ab614abca9620fa71a49c645",
           "why": "poteto-mode cites it. Apply before writing logic: choosing core types and data structures, sequencing scaffold-vs-feature work, asking what concurrent actors share."
         },
         {
           "name": "principle-guard-the-context-window",
           "path": "plugins/pstack/skills/principle-guard-the-context-window",
+          "hash": "sha256:289ba8b8007e74de7054b5542a6858778a59ab1e0488120e5a4bb77d91c8c711",
           "why": "poteto-mode cites it. Apply when context is filling up: large outputs, long files, repeated reads, fan-out planning."
         },
         {
           "name": "principle-laziness-protocol",
           "path": "plugins/pstack/skills/principle-laziness-protocol",
+          "hash": "sha256:c18a0a888ac5352002fee9ac70bc0d8515734938d86a4edd2dc8508b6385d3c3",
           "why": "poteto-mode cites it. Apply when refactoring, evaluating diff size, or tempted to add abstractions, layers, or signal threading."
         },
         {
           "name": "principle-make-operations-idempotent",
           "path": "plugins/pstack/skills/principle-make-operations-idempotent",
+          "hash": "sha256:ae83a0067cecfada071ee469645d6c36a3a5da3562c68825e9b581c36ab0238e",
           "why": "poteto-mode cites it. Apply when designing commands, lifecycle steps, or processing loops that run amid crashes, restarts, and retries."
         },
         {
           "name": "principle-migrate-callers-then-delete-legacy-apis",
           "path": "plugins/pstack/skills/principle-migrate-callers-then-delete-legacy-apis",
+          "hash": "sha256:9eb3dd2fd764fba1e134ab77d8724974eba2161bc960ec970e5dea29ce5dfaa9",
           "why": "poteto-mode cites it. Apply when introducing a new internal API while old callers still exist."
         },
         {
           "name": "principle-minimize-reader-load",
           "path": "plugins/pstack/skills/principle-minimize-reader-load",
+          "hash": "sha256:7922af7d4e3424177650e0effbd53b80be0a9c9718f6502dce2e82e9c2befc44",
           "why": "poteto-mode cites it. Apply when reviewing or shaping code that's hard to trace."
         },
         {
           "name": "principle-model-the-domain",
           "path": "plugins/pstack/skills/principle-model-the-domain",
+          "hash": "sha256:7ac9d82dc8c33e8812e988f37cfa533f737f9044ad83f6e20c1ac836c575c7c0",
           "why": "poteto-mode cites it. Apply when writing stateful logic, or when code branches a lot or repeats a shape assumption across files."
         },
         {
           "name": "principle-never-block-on-the-human",
           "path": "plugins/pstack/skills/principle-never-block-on-the-human",
+          "hash": "sha256:e41a79c07d61e971fd2dbb7ac3879ba7fd280ff9b0c41c2c2ddc3b2dcf99a4f7",
           "why": "poteto-mode cites it. Apply when tempted to ask 'should I do X?' on reversible work."
         },
         {
           "name": "principle-outcome-oriented-execution",
           "path": "plugins/pstack/skills/principle-outcome-oriented-execution",
+          "hash": "sha256:7408b405a36f415a5707c297b28c1e755c411431c8010291e2101e6b128fcb23",
           "why": "poteto-mode cites it. Apply during planned rewrites and migrations with explicit phase boundaries."
         },
         {
           "name": "principle-prove-it-works",
           "path": "plugins/pstack/skills/principle-prove-it-works",
+          "hash": "sha256:90149ddb315168792a99543dbd28e757b0240843d05808974fe6e9678165fd6f",
           "why": "poteto-mode cites it. Apply after completing a task, before declaring done."
         },
         {
           "name": "principle-redesign-from-first-principles",
           "path": "plugins/pstack/skills/principle-redesign-from-first-principles",
+          "hash": "sha256:171a06dc21c985c8f3aa036661bb2e4b2a62bd7c6caad0f895e9d1005465d9bd",
           "why": "poteto-mode cites it. Apply when integrating a new requirement into an existing design."
         },
         {
           "name": "principle-separate-before-serializing-shared-state",
           "path": "plugins/pstack/skills/principle-separate-before-serializing-shared-state",
+          "hash": "sha256:d0bf47b90b54214ea1a95573cbaa012de3df607ef6e28a03887e3202a268c093",
           "why": "poteto-mode cites it. Apply when concurrent actors might write to the same file, branch, key, or state object."
         },
         {
           "name": "principle-sequence-verifiable-units",
           "path": "plugins/pstack/skills/principle-sequence-verifiable-units",
+          "hash": "sha256:e21ba359c9b8283df597043af212c3c552299f928899ab2e9620576df2cd9f74",
           "why": "poteto-mode cites it. Apply to multi-step work (sweeps, migrations, runs of similar edits) and to how you stack commits and PRs."
         },
         {
           "name": "principle-subtract-before-you-add",
           "path": "plugins/pstack/skills/principle-subtract-before-you-add",
+          "hash": "sha256:5f36b34fab52958ffe335344de92bbc3053e7ad052904057107a018f39f995f2",
           "why": "poteto-mode cites it. Apply when sequencing an addition, refactor, or rewrite."
         },
         {
           "name": "principle-test-behavior-not-implementation",
           "path": "plugins/pstack/skills/principle-test-behavior-not-implementation",
+          "hash": "sha256:eabbddd8d0711050314c4692b2b756f32dfb383bb004bf4be5665bfc7289416d",
           "why": "poteto-mode cites it. Apply when you write, change, or keep a test."
         },
         {
           "name": "principle-type-system-discipline",
           "path": "plugins/pstack/skills/principle-type-system-discipline",
+          "hash": "sha256:1e79f38fd9c03905bb86cfe964808c3d598b81bcc6a18fa6e70092744a242935",
           "why": "poteto-mode cites it. Apply when designing types, reviewing a function signature, or writing code in any statically-typed language."
         }
       ],
       "excluded": [
         {
           "name": "thermos",
+          "path": "plugins/pstack/skills/thermos",
+          "hash": "sha256:90ce82ee58c1a2ee2a25f2c804e91ac9b8e2275fc6e91b7253febed6e23eb5b8",
           "why": "Needs pstack's plugin agents, which a skills CLI install doesn't include; overlaps interrogate."
         },
         {
           "name": "thermo-nuclear-review",
+          "path": "plugins/pstack/skills/thermo-nuclear-review",
+          "hash": "sha256:e902f067dd113ad92a1524f7665510ceee4d6f309995be348a10ce9bc7cb59e0",
           "why": "Only thermos uses it; interrogate covers review."
         },
         {
           "name": "thermo-nuclear-code-quality-review",
+          "path": "plugins/pstack/skills/thermo-nuclear-code-quality-review",
+          "hash": "sha256:b7d0c47d51102030563cbb3a2ecd78d3d0d6d19a203c35d598e13cff19033b89",
           "why": "Only thermos uses it; interrogate covers review."
         },
         {
           "name": "make-pr-easy-to-review",
+          "path": "plugins/pstack/skills/make-pr-easy-to-review",
+          "hash": "sha256:6505a36ed0cef8f3908ff2c0fce91a23b052ef727040c93e68a6418489e40137",
           "why": "Rewrites history and force-pushes."
         },
         {
           "name": "what-did-i-get-done",
+          "path": "plugins/pstack/skills/what-did-i-get-done",
+          "hash": "sha256:e0c06f97793b3dac44a2667d096be86fa0fd704ba4bc5f6e735451838e2e9cd9",
           "why": "A personal standup summary."
         },
         {
           "name": "automate-me",
+          "path": "plugins/pstack/skills/automate-me",
+          "hash": "sha256:0ce6e967eb78bb4e620f1d0b06e60c87ae310e10a5852303058f444f4bf26d2d",
           "why": "Builds a personal mode skill and may write to the global skills folder."
         },
         {
           "name": "ketchup-video",
+          "path": "plugins/pstack/skills/ketchup-video",
+          "hash": "sha256:a7d1bd5cfce347ce4b9192238b61efdf82e2df354a34f739f7beacd28d582577",
           "why": "Renders a video outside the repository."
         },
         {
           "name": "bro",
+          "path": "plugins/pstack/skills/bro",
+          "hash": "sha256:a8627d739189bf236011e4696d5a44b26be3596e0fade4906c78179fb24f4e2e",
           "why": "Personal flavour; adds context load for little."
         },
         {
           "name": "sharpen",
+          "path": "plugins/pstack/skills/sharpen",
+          "hash": "sha256:4236e8f9970320affaf2093d0d3fc1a4b4e1c54b509f53c3b2dc389794e0d8ec",
           "why": "Overlaps mattpocock/skills' grilling."
         },
         {
           "name": "reframe",
+          "path": "plugins/pstack/skills/reframe",
+          "hash": "sha256:1de033a070eeb162f05128360ac3bf15fdc5752d9e3eb79771f1dd7572f6935c",
           "why": "Overlaps domain-modeling and grilling."
         },
         {
           "name": "pstack-routing",
+          "path": "plugins/pstack/grok/skills/pstack-routing",
+          "hash": "sha256:53a7adc9cb13ff9dd79e59cb9f7da03a5458ac7c31f9fa7b29e6f16a44506cf1",
           "why": "For one Harness only (Grok)."
         }
       ]
@@ -574,6 +716,7 @@
         {
           "name": "typescript-best-practices",
           "path": "plugins/pstack/skills/typescript-best-practices",
+          "hash": "sha256:078b873af891472096e9877e2a95693b19c42d5c345a96fd03fc80d2940ac128",
           "why": "pstack's TypeScript rules, which its briefs name for code-writing agents."
         }
       ],
@@ -589,80 +732,117 @@
         {
           "name": "frontend-design",
           "path": "skills/frontend-design",
+          "hash": "sha256:cf83d06199f1f798e7f626e630c7a03f51e9b10df52d86cc23b3f4ae31d50ce9",
           "why": "Aesthetic direction, type and layout choices that don't read as template defaults."
         }
       ],
       "excluded": [
         {
           "name": "webapp-testing",
+          "path": "skills/webapp-testing",
+          "hash": "sha256:d2a74414203648ea4bb93b22d749286fe69c5a614d88ff54207aaabea2a6a36c",
           "why": "pstack's verification skill and PR screenshots already cover testing the UI."
         },
         {
           "name": "web-artifacts-builder",
+          "path": "skills/web-artifacts-builder",
+          "hash": "sha256:ec2b0656d36230059443bf0def4b1c064efff1d9859b9bafb9fbe8d13f81bf8c",
           "why": "Builds claude.ai artifacts, not the repository's UI."
         },
         {
           "name": "theme-factory",
+          "path": "skills/theme-factory",
+          "hash": "sha256:d49f64f92fe6e34ca47e223a01599b168e6b20a65d6fb0b7836707f5bfa2069f",
           "why": "Preset themes, against frontend-design's own advice."
         },
         {
           "name": "brand-guidelines",
+          "path": "skills/brand-guidelines",
+          "hash": "sha256:ea8021c24320c2115e3c6bd34e95af16d600ae0f9576c8815e644573a5cee9f9",
           "why": "Applies Anthropic's brand."
         },
         {
           "name": "canvas-design",
+          "path": "skills/canvas-design",
+          "hash": "sha256:0114e495751c965a078c91972cf7aff937c37270555c1f874fee157bc45c4419",
           "why": "Posters and art, not product UI."
         },
         {
           "name": "algorithmic-art",
+          "path": "skills/algorithmic-art",
+          "hash": "sha256:1f18015c697ccded644b397c81551a9bb95c683bfbb830b1a1c4029aa4679480",
           "why": "Generative art, not product UI."
         },
         {
           "name": "slack-gif-creator",
+          "path": "skills/slack-gif-creator",
+          "hash": "sha256:378582a8b7779c03fa43cc616cd6df46a196bfb71462e747e0d6f6e29403c243",
           "why": "Slack GIFs."
         },
         {
           "name": "docx",
+          "path": "skills/docx",
+          "hash": "sha256:acbab2e0abd61597cb61ce13a680f911513810ad68ba3eafd76005f122fec851",
           "why": "Office documents, not UI."
         },
         {
           "name": "pdf",
+          "path": "skills/pdf",
+          "hash": "sha256:adffd0b073b9d3fe5dfd4fdc4897db14d402b2b5fe7dfea0cebbc264b80be058",
           "why": "Office documents, not UI."
         },
         {
           "name": "pptx",
+          "path": "skills/pptx",
+          "hash": "sha256:1b1f9917f5c9d4a3fce2d1d0266fa0d9d6892fccff783f88fb054c9b4489bc5a",
           "why": "Office documents, not UI."
         },
         {
           "name": "xlsx",
+          "path": "skills/xlsx",
+          "hash": "sha256:7fa2ebc7373ff8ffa9fd3e51f262df0e564a32ab7dda554264ae3278090c9902",
           "why": "Office documents, not UI."
         },
         {
           "name": "doc-coauthoring",
+          "path": "skills/doc-coauthoring",
+          "hash": "sha256:f8e851d6652333a60c05bf232dfb902abcbc2783d2e3b5369c42a30a46087d97",
           "why": "Document workflow; planning is mattpocock/skills' job."
         },
         {
           "name": "internal-comms",
+          "path": "skills/internal-comms",
+          "hash": "sha256:966a3c3d554b68328f96cf3593958f8e19c5fc2b301cdad12e78e97ea8e9262c",
           "why": "Company communications."
         },
         {
           "name": "claude-api",
+          "path": "skills/claude-api",
+          "hash": "sha256:fafc69a31cfdfd659c3d41e6178514cf532a9c318d1506875ef61c3e3561ef3d",
           "why": "SDK reference, not UI."
         },
         {
           "name": "mcp-builder",
+          "path": "skills/mcp-builder",
+          "hash": "sha256:ed005b3656bfdeb5b06cf4bbfa48949ea4d9ad149cef6ee0829ef74fd1723cbd",
           "why": "Building MCP servers, not UI."
         },
         {
           "name": "skill-creator",
+          "path": "skills/skill-creator",
+          "hash": "sha256:d5ddbbb749962690902769ac944de77b937a963a99b91d0a9dc12c7142c79eee",
           "why": "Skill authoring; writing-for-agents covers it."
         },
         {
           "name": "academy-guide",
+          "path": "skills/academy-guide",
+          "hash": "sha256:a673c799fd1dd966e27178ec3541be1a52e7087a37a5780194b205a8819e3114",
           "why": "Course recommendations."
         },
         {
           "name": "discernment-nudge",
+          "path": "skills/discernment-nudge",
+          "hash": "sha256:dde17221844b1641a233b39f23dab4ebb98db063680f373406bfe72e87894c94",
           "why": "Chat behaviour, not UI."
         }
       ]
@@ -677,6 +857,7 @@
         {
           "name": "copy-taste",
           "path": "skills/copy-taste",
+          "hash": "sha256:fac7b9d8ce0294c5f0b209cf189b3e2bf82b42a9a7a35f2bb8e2a297d2bd4201",
           "why": "Interface copy from real facts, with a visible placeholder where proof is missing."
         }
       ],
@@ -692,6 +873,7 @@
         {
           "name": "motion-design",
           "path": "skills/motion-design",
+          "hash": "sha256:0eb638b9ae6df604e4bd27d3dc7e522ff4cc02216eecf77ae1fdde0fa6391486",
           "why": "Timing, easing and reduced motion, which frontend-design leaves open."
         }
       ],
@@ -707,12 +889,15 @@
         {
           "name": "shadcn",
           "path": "skills/shadcn",
+          "hash": "sha256:5b8e721fe745008929afdd02f461c75a0ade86d998b2cede961c4b1529afec3b",
           "why": "The vendor's own rules for adding, composing and theming shadcn components."
         }
       ],
       "excluded": [
         {
           "name": "migrate-radix-to-base",
+          "path": "skills/migrate-radix-to-base",
+          "hash": "sha256:17b83e97f1c4dcdad3bceab1ab809abf8f8157e0f0434be093f462cf7cd5d1a1",
           "why": "A one-off migration; install it by hand when the repository does one."
         }
       ]
@@ -727,6 +912,7 @@
         {
           "name": "security-audit",
           "path": "skills/security-audit",
+          "hash": "sha256:c99e387f87edbbcfbe54902170166c097899281610788344985ec5bf7a2d65b0",
           "why": "A whole-repository audit with a coverage ledger; pstack's reviews cover a diff, not the standing code."
         }
       ],
@@ -742,58 +928,81 @@
         {
           "name": "sharp-edges",
           "path": "plugins/sharp-edges/skills/sharp-edges",
+          "hash": "sha256:11e4e7810b7462fa144393178922c0aee192cdf370c0262ee15b6f294d52b3ec",
           "why": "Reviews APIs and settings for unsafe defaults and footguns."
         },
         {
           "name": "variant-analysis",
           "path": "plugins/variant-analysis/skills/variant-analysis",
+          "hash": "sha256:fcc7c5cff67fa7c11d267c2538ec758966814970440a1884f5234ab93902ab63",
           "why": "Finds the other places a known bug's pattern repeats."
         },
         {
           "name": "supply-chain-risk-auditor",
           "path": "plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor",
+          "hash": "sha256:57e92cdabe778434754cbc3aa9ad05eb8cb67e5fd55748a72aac6f18c06cf143",
           "why": "Measures dependency risk with scripts; it sends package names, never source, to public registries."
         }
       ],
       "excluded": [
         {
           "name": "agentic-actions-auditor",
+          "path": "plugins/agentic-actions-auditor/skills/agentic-actions-auditor",
+          "hash": "sha256:5fcb3f9d569c03d59172d988af95e04e9ea144d5b64cdc3fdd3fc0b5853c68d8",
           "why": "Only for repositories whose CI runs AI agents; add it when yours does."
         },
         {
           "name": "differential-review",
+          "path": "plugins/differential-review/skills/differential-review",
+          "hash": "sha256:0eac386df76461102990fdeafb187a2b96fae608f4fb62aeff5fd6d90d3dd338",
           "why": "Same job as pstack's thermo-nuclear-review."
         },
         {
           "name": "second-opinion",
+          "path": "plugins/second-opinion/skills/second-opinion",
+          "hash": "sha256:65fd6f06afe9f93230be019234e061f2f8584149000250fc22d43bdd19e1e7f7",
           "why": "Same job as pstack's interrogate."
         },
         {
           "name": "fp-check",
+          "path": "plugins/fp-check/skills/fp-check",
+          "hash": "sha256:fca60217703e13e2a305be75c277f1dc26389e16aed537804a25bed793ba0a6c",
           "why": "Overlaps interrogate and relies on plugin hooks the skills CLI doesn't install."
         },
         {
           "name": "code-improver",
+          "path": "plugins/code-improver/skills/code-improver",
+          "hash": "sha256:bda529fb9c4e9a8e2052a43846f6d54801a0b4e49f11227b7b3fe0b91e0b772b",
           "why": "Overlaps pstack's review skills."
         },
         {
           "name": "patching-bugs",
+          "path": "plugins/patching-bugs/skills/patching-bugs",
+          "hash": "sha256:e14c6daf9c43b3d7dd4ce03a5cd0d21ab202a7b9ce96adb79893f2b2ba5f0ca6",
           "why": "Overlaps diagnosing-bugs and tdd."
         },
         {
           "name": "audit-context-building",
+          "path": "plugins/audit-context-building/skills/audit-context-building",
+          "hash": "sha256:987720b993138aeb0f3589af8da795ead967aa4365ce4e3135648ee3e3c14e93",
           "why": "Overlaps pstack's how and needs a plugin command."
         },
         {
           "name": "semgrep",
+          "path": "plugins/static-analysis/skills/semgrep",
+          "hash": "sha256:4d106aaad9c3066c6d77616d310e07e06890289a579d4368b96c2753c7c2f3a3",
           "why": "Needs the tool installed; static analysis belongs in the quality gate."
         },
         {
           "name": "codeql",
+          "path": "plugins/static-analysis/skills/codeql",
+          "hash": "sha256:3b657a96c185d8bd82508f77feb7c4fd145c42f63b89aec3b361212bb3ba8d1e",
           "why": "Needs the tool installed; static analysis belongs in the quality gate."
         },
         {
           "name": "property-based-testing",
+          "path": "plugins/property-based-testing/skills/property-based-testing",
+          "hash": "sha256:8d4cfa39707086d3221952dbc4c866ce85602ebb742edba9b7cf2b743efcce85",
           "why": "A testing technique, not a security review; add it on request."
         }
       ]
@@ -808,50 +1017,69 @@
         {
           "name": "terraform-style-guide",
           "path": "plugins/terraform/skills/terraform-style-guide",
+          "hash": "sha256:ffa5949cd2a1909a0b14562b14619c73d3b591f8d299e4ab009b7f3100180613",
           "why": "HashiCorp's own HCL style, for every .tf edit."
         },
         {
           "name": "terraform-test",
           "path": "plugins/terraform/skills/terraform-test",
+          "hash": "sha256:a22cc392270d25e2c1f2b52dc9486b309f9dbaad4c4436d73a06d4adcc3bbf7e",
           "why": "Writes .tftest.hcl tests with mocks, in plan mode by default."
         },
         {
           "name": "refactor-module",
           "path": "plugins/terraform/skills/refactor-module",
+          "hash": "sha256:31b5a7d7326a409c75b702cbf48215b6720a701eb93ca9e43415023c9b3fdf09",
           "why": "Extracts modules with moved blocks so state survives the refactor."
         }
       ],
       "excluded": [
         {
           "name": "terraform-search-import",
+          "path": "plugins/terraform/skills/terraform-search-import",
+          "hash": "sha256:b95d7c00d7819ac545274f116d6b86f0ffac2ddbff2ce8fa16b38aae9b7e640d",
           "why": "Imports live infrastructure with real credentials; add it on request."
         },
         {
           "name": "terraform-stacks",
+          "path": "plugins/terraform/skills/terraform-stacks",
+          "hash": "sha256:595e784566dbb4cbc860e4e2af29f14ccc6866f6b178d1dc74762a3d154bf25e",
           "why": "HCP Terraform Stacks only."
         },
         {
           "name": "terraform-policy",
+          "path": "plugins/terraform/skills/terraform-policy",
+          "hash": "sha256:1735a03f11d50c9ae02bfba136e0cbd0fe99629e7b8698303939893ac72c2c4a",
           "why": "HCP policy only."
         },
         {
           "name": "azure-verified-modules",
+          "path": "plugins/terraform/skills/azure-verified-modules",
+          "hash": "sha256:2e51ccf081f9a1e37678bf6c14b2d91a3130aee88082d76936c252d8b1269bdf",
           "why": "Azure module certification only."
         },
         {
           "name": "new-terraform-provider",
+          "path": "plugins/terraform/skills/new-terraform-provider",
+          "hash": "sha256:2b187899bd80dc6526396859946b3329f8da365c36dde9c58ad14beb6f4237dd",
           "why": "For authors of a Terraform provider."
         },
         {
           "name": "provider-resources",
+          "path": "plugins/terraform/skills/provider-resources",
+          "hash": "sha256:4c5e55a8d101d57189048995585a64d575280261e40c5b18c9ab31ec4ec5b975",
           "why": "For authors of a Terraform provider."
         },
         {
           "name": "run-acceptance-tests",
+          "path": "plugins/terraform/skills/run-acceptance-tests",
+          "hash": "sha256:fb3f0d8ad154cc9d387cde44f166de272327b380fc36e4f0be1a4678f6486b8f",
           "why": "For authors of a Terraform provider."
         },
         {
           "name": "aws-ami-builder",
+          "path": "plugins/packer/skills/aws-ami-builder",
+          "hash": "sha256:170b966f7fb265a318a6a61b097221c772ac67e43f26678eaa40b0b04b06b4c8",
           "why": "Packer image builds are rare in application repositories."
         }
       ]
@@ -866,34 +1094,45 @@
         {
           "name": "docker-build-strategies",
           "path": "skills/docker-build-strategies",
+          "hash": "sha256:a104da43a7f2424af984ba5d19cac8e12deefb583beef9c6a6721495a172f138",
           "why": "Multi-stage builds, cache mounts, non-root users and pinned bases."
         },
         {
           "name": "docker-compose-patterns",
           "path": "skills/docker-compose-patterns",
+          "hash": "sha256:5ee7bf094c449e464f14c9b0294dbb9a69ba671d2de52e7aa2573e7e5efe576d",
           "why": "Compose wiring and health checks."
         },
         {
           "name": "docker-destructive-guardrails",
           "path": "skills/docker-destructive-guardrails",
+          "hash": "sha256:50fa25fd6ccb7fa017dcdef9b2510f1bdc00bdd0e254dfc46a7959a771cd2f1e",
           "why": "Confirms before a prune or a volume removal."
         }
       ],
       "excluded": [
         {
           "name": "docker-project-foundations",
+          "path": "skills/docker-project-foundations",
+          "hash": "sha256:0dea2e5b739e96b0b9662c263eb7c3f455d50cbfaf0f8a825be42e7cee90a276",
           "why": "For a first Dockerfile, which this trait means already exists; add it on request."
         },
         {
           "name": "docker-docs",
+          "path": "skills/docker-docs",
+          "hash": "sha256:98d864413cc18a7c505286b47c095001e3873f22d93c3b6667c95544cf9bb204",
           "why": "Documentation lookup the Harness already does."
         },
         {
           "name": "docker-agent-run",
+          "path": "skills/docker-agent-run",
+          "hash": "sha256:e2b52f5e0ecc06040b8151163f34efbe91b18395602c28beeb8171f39def270f",
           "why": "For Docker's own agent runtime, and writes outside the repository."
         },
         {
           "name": "docker-sandboxes-lifecycle",
+          "path": "skills/docker-sandboxes-lifecycle",
+          "hash": "sha256:c23918e53da382350442ee11be95a6d3758df10314f97c2a41a86bff78e21bbc",
           "why": "For Docker's sandbox product."
         }
       ]
@@ -908,6 +1147,7 @@
         {
           "name": "corpus",
           "path": "skills/corpus",
+          "hash": "sha256:b678777dbc168f1710d4fb9dce9ea29267ec4765dd6a3b5aed3f2713644948d8",
           "why": "Keeps the sources behind research as a cited corpus in the repository; core research writes findings but not the evidence."
         }
       ],
@@ -923,99 +1163,135 @@
         {
           "name": "product-marketing",
           "path": "skills/product-marketing",
+          "hash": "sha256:e2f99c34e717336e80eca4a9151a47a6d84b5f110d0b4427b170dbb98e979f1e",
           "why": "Writes the product context every other marketing skill reads first."
         },
         {
           "name": "copywriting",
           "path": "skills/copywriting",
+          "hash": "sha256:79a9720ad68fbc17380fae8c18bf686c8eb8e1da497259e4fcb1d9dba9ae9c20",
           "why": "Page copy that diagnoses before it rewrites."
         },
         {
           "name": "copy-editing",
           "path": "skills/copy-editing",
+          "hash": "sha256:bbc647d54d9f5ce7667bebaaa298c26460eba40591b5c3f85bf7ec550553d7ca",
           "why": "Tightens existing copy without rewriting it."
         },
         {
           "name": "seo-audit",
           "path": "skills/seo-audit",
+          "hash": "sha256:08d7d4983ed52d5da18b64bd5e852dff109b4fe05d4599fd6cb4d80a180c59f1",
           "why": "Technical and on-page SEO that lives in the repository."
         },
         {
           "name": "ai-seo",
           "path": "skills/ai-seo",
+          "hash": "sha256:3f8559bc19a9ecf2abb424e0a53a3fd7fc994b9fd3477d47184e635dd6f3e974",
           "why": "llms.txt and crawler rules, for answer engines."
         },
         {
           "name": "schema",
           "path": "skills/schema",
+          "hash": "sha256:d8279fd203f6589cccb9dd2a185bbc3242845ce9519e84c5a4f5fa4b00f3a52f",
           "why": "JSON-LD in page templates."
         },
         {
           "name": "site-architecture",
           "path": "skills/site-architecture",
+          "hash": "sha256:6f082429afc9be8aa8cb000a5b382ba7089861c128c805220348d7e8827161e6",
           "why": "Page hierarchy, URLs and navigation, which map to routes."
         },
         {
           "name": "launch",
           "path": "skills/launch",
+          "hash": "sha256:ae3728470f7a048afbe2661928a0a6fe2fad650d6e9b318f3d23c1f7054a8a81",
           "why": "Plans the launch of what the repository ships."
         }
       ],
       "excluded": [
         {
           "name": "cro",
+          "path": "skills/cro",
+          "hash": "sha256:a213b54ec0274f4ce6dc79305fef92f606f7a8d7f3f67d8d8080f888edc452bc",
           "why": "In-product conversion UX; overlaps the UI pack."
         },
         {
           "name": "ab-testing",
+          "path": "skills/ab-testing",
+          "hash": "sha256:99f85165e0a1331ffdb6465383e5311bb4fd7b7a938e9580322e85ce48ebeb8c",
           "why": "Measurement in third-party tools, not repository work."
         },
         {
           "name": "analytics",
+          "path": "skills/analytics",
+          "hash": "sha256:141a79dec05a155126f875d413222e0e47f1d0dbee7bdea95dd721365d049533",
           "why": "Measurement in third-party tools, not repository work."
         },
         {
           "name": "ads",
+          "path": "skills/ads",
+          "hash": "sha256:d31c68b9ec6133271b4e65c690deefa321645de4f03fa9ed3b54c6f7644d1ce8",
           "why": "Paid acquisition, not repository work."
         },
         {
           "name": "cold-email",
+          "path": "skills/cold-email",
+          "hash": "sha256:a62d381f6e3fb5e916debadffb21abdee999e640d2cb6660e267858e405d1149",
           "why": "Sales outreach."
         },
         {
           "name": "emails",
+          "path": "skills/emails",
+          "hash": "sha256:cf8639d872f8a3083becaf38c2e183b2eab37ab4d0b5145341c4a9d2d9cc3e24",
           "why": "Lifecycle messaging in an email service."
         },
         {
           "name": "social",
+          "path": "skills/social",
+          "hash": "sha256:4c3da1a48119756c789c48d2c21ebf3466e494e9b14044f06e1f03cb83483deb",
           "why": "Off-site distribution, and a generic name likely to collide."
         },
         {
           "name": "content-strategy",
+          "path": "skills/content-strategy",
+          "hash": "sha256:2d5176a013da6a602b81d986ed7607af9ad6446e919afb4d9c784e162fbbfe1a",
           "why": "Strategy with no repository artifact."
         },
         {
           "name": "marketing-ideas",
+          "path": "skills/marketing-ideas",
+          "hash": "sha256:d94746732bf04f583896bacd786198375166c96c32a11ed4c6708d28b1074dd9",
           "why": "Brainstorming with no repository artifact."
         },
         {
           "name": "pricing",
+          "path": "skills/pricing",
+          "hash": "sha256:8b6154b5d489dff776732689d0b2a020b5dda2575eee5c4b2b1123abea153d7b",
           "why": "A business decision, not repository work."
         },
         {
           "name": "competitors",
+          "path": "skills/competitors",
+          "hash": "sha256:9a08df1acdb37a336cda462745dd1da439f77c64d8e4f808dbb53f1410c85d3c",
           "why": "Comparison pages carry legally sensitive claims; add it on request."
         },
         {
           "name": "programmatic-seo",
+          "path": "skills/programmatic-seo",
+          "hash": "sha256:785e7e4e9b541c29591f1ed488df618a74f3ae31a962f23a9899768682ac5bd6",
           "why": "Only for templated page sets; add it on request."
         },
         {
           "name": "image",
+          "path": "skills/image",
+          "hash": "sha256:e6ca8fdc623d92c9a24c9987f3479211d33a3de8e6cad60b0b851fd48784f91d",
           "why": "Paid AI image generation, and a generic name likely to collide."
         },
         {
           "name": "video",
+          "path": "skills/video",
+          "hash": "sha256:c7e9383ee096cf976992cf9636fd5e8c0b8691fff35009e650a1b97d2fce9ef3",
           "why": "Paid AI video generation, and a generic name likely to collide."
         }
       ]

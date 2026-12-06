@@ -3,6 +3,7 @@
 // and check with a stand-in GitHub reader.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -11,7 +12,9 @@ import {
   TRAITS,
   apply,
   check,
+  contentHash,
   entryOf,
+  folderHash,
   frontmatterName,
   offerText,
   plan,
@@ -25,8 +28,19 @@ const NO_REAL_CATALOG = !fs.existsSync(REAL_CATALOG) && "skills/metastack/catalo
 const sha = (/** @type {string} */ c) => c.repeat(40);
 const [A, B, C, D, E, F, G, H] = ["a", "b", "c", "d", "e", "f", "1", "2"].map(sha);
 
-const skill = (/** @type {string} */ name, dir = "skills") => ({ name, path: `${dir}/${name}`, why: `why ${name}` });
-const left = (/** @type {string} */ name, why = `not ${name}`) => ({ name, why });
+/** What the stand-in skills CLI and GitHub hold for a skill: one SKILL.md. */
+const skillText = (/** @type {string} */ name) => `---\nname: ${name}\n---\n`;
+const blob = (/** @type {string} */ text) => createHash("sha1").update(`blob ${Buffer.byteLength(text)}\0`).update(text).digest("hex");
+const hashOf = (/** @type {string} */ name, text = skillText(name)) => contentHash([["SKILL.md", blob(text)]]);
+const skill = (/** @type {string} */ name, dir = "skills") => ({ name, path: `${dir}/${name}`, hash: hashOf(name), why: `why ${name}` });
+const left = (/** @type {string} */ name, why = `not ${name}`) => ({ name, path: `skills/${name}`, hash: hashOf(name), why });
+
+const AGENTS = ["universal", "claude-code"];
+/** @param {string} source @param {string[]} names */
+const addCmd = (source, names, copy = false) => ["add", "-y", ...(copy ? ["--copy"] : []), "-a", ...AGENTS, "--skill", ...names, "--", source];
+const removeCmd = (/** @type {string[]} */ ...names) => ["remove", "-y", "--", ...names];
+/** The Manifest's record of installed skills: each name with its content hash. */
+const marksOf = (/** @type {string[]} */ ...names) => Object.fromEntries(names.map((n) => [n, hashOf(n)]));
 
 /** A small Catalog shaped like the real one. Each call returns a fresh copy. */
 function catalog() {
@@ -139,6 +153,14 @@ const BAD = [
   ["a setup that isn't a chosen skill", (c) => (c.sources[0].setup = "loop-me"), /"matt".*setup.*loop-me/s],
   ["a declined source with no why", (c) => (c.declined = [{ source: "a/b" }]), /declined\[0\].*why/s],
   ["declined that isn't a list", (c) => (c.declined = { source: "a/b", why: "x" }), /declined/],
+  ["a skill named like an option", (c) => (c.sources[0].skills[1].name = "--all"), /"matt".*skills\[1\]\.name.*--all/s],
+  ["a skill named with a glob", (c) => (c.sources[0].skills[1].name = "grill*"), /"matt".*skills\[1\]\.name/s],
+  ["an excluded skill named like an option", (c) => (c.sources[0].excluded[0].name = "-y"), /"matt".*excluded\[0\]\.name/s],
+  ["a source that climbs out", (c) => (c.sources[0].source = "../.."), /"matt".*source/s],
+  ["a source that starts like an option", (c) => (c.sources[0].source = "-x/y"), /"matt".*source/s],
+  ["a skill path that climbs out", (c) => (c.sources[0].skills[1].path = "skills/../../x"), /"matt".*skills\[1\]\.path/s],
+  ["a skill with no hash", (c) => delete c.sources[0].skills[1].hash, /"matt".*skills\[1\].*hash/s],
+  ["an excluded skill with a malformed hash", (c) => (c.sources[1].excluded[0].hash = "md5:abc"), /"pstack".*excluded\[0\]\.hash/s],
 ];
 for (const [label, mutate, message] of BAD) {
   test(`a Catalog with ${label} is refused, naming the entry and field`, () => {
@@ -259,8 +281,8 @@ test("a first apply installs each group at its pin, lists the setup skills and m
   const c = validateCatalog(catalog());
   const p = plan({ catalog: c, marked: [], lock: {}, selection: ["grilling", "setup-matt", "tdd", "loop-me", "setup-pstack"], folders: "committed" });
   assert.deepEqual(p.commands, [
-    ["add", `mattpocock/skills#${A}`, "-y", "--copy", "--skill", "setup-matt", "grilling", "loop-me"],
-    ["add", `michael-denyer/pstack-claude#${B}`, "-y", "--copy", "--skill", "setup-pstack", "tdd"],
+    addCmd(`mattpocock/skills#${A}`, ["setup-matt", "grilling", "loop-me"], true),
+    addCmd(`michael-denyer/pstack-claude#${B}`, ["setup-pstack", "tdd"], true),
   ]);
   assert.deepEqual(p.setup, ["setup-matt", "setup-pstack"]);
   assert.deepEqual(p.marks, ["grilling", "loop-me", "setup-matt", "setup-pstack", "tdd"]);
@@ -269,7 +291,7 @@ test("a first apply installs each group at its pin, lists the setup skills and m
 
 test("ignored skill folders install as links: no --copy", () => {
   const p = plan({ catalog: validateCatalog(catalog()), marked: [], lock: {}, selection: ["grilling"], folders: "ignored" });
-  assert.deepEqual(p.commands, [["add", `mattpocock/skills#${A}`, "-y", "--skill", "grilling"]]);
+  assert.deepEqual(p.commands, [addCmd(`mattpocock/skills#${A}`, ["grilling"])]);
 });
 
 test("two entries pinned to the same commit of one source install in one command", () => {
@@ -278,15 +300,15 @@ test("two entries pinned to the same commit of one source install in one command
   raw.sources[2].revision = A;
   const p = plan({ catalog: validateCatalog(raw), marked: [], lock: {}, selection: ["observability", "tdd", "grilling"], folders: "ignored" });
   assert.deepEqual(p.commands, [
-    ["add", `mattpocock/skills#${A}`, "-y", "--skill", "grilling", "observability"],
-    ["add", `michael-denyer/pstack-claude#${B}`, "-y", "--skill", "tdd"],
+    addCmd(`mattpocock/skills#${A}`, ["grilling", "observability"]),
+    addCmd(`michael-denyer/pstack-claude#${B}`, ["tdd"]),
   ]);
 });
 
 test("a skill the maintainer installed is kept, never taken over or marked", () => {
   const p = plan({ catalog: validateCatalog(catalog()), marked: [], lock: lockOf({ grilling: `someone/fork#${C}` }), selection: ["grilling", "triage"], folders: "ignored" });
   assert.deepEqual(p.steps.map((s) => [s.name, s.action]), [["grilling", "kept"], ["triage", "install"]]);
-  assert.deepEqual(p.commands, [["add", `mattpocock/skills#${A}`, "-y", "--skill", "triage"]]);
+  assert.deepEqual(p.commands, [addCmd(`mattpocock/skills#${A}`, ["triage"])]);
   assert.deepEqual(p.marks, ["triage"]);
 });
 
@@ -294,7 +316,7 @@ test("a marked skill at its pin is unchanged; one at an older commit moves; setu
   const lock = lockOf({ grilling: `MattPocock/skills#${A}`, "setup-pstack": `michael-denyer/pstack-claude#${C}`, tdd: `michael-denyer/pstack-claude#${C}` });
   const p = plan({ catalog: validateCatalog(catalog()), marked: ["grilling", "setup-pstack", "tdd"], lock, selection: null, folders: "ignored" });
   assert.deepEqual(p.steps.map((s) => [s.name, s.action]), [["grilling", "unchanged"], ["setup-pstack", "move"], ["tdd", "move"]]);
-  assert.deepEqual(p.commands, [["add", `michael-denyer/pstack-claude#${B}`, "-y", "--skill", "setup-pstack", "tdd"]]);
+  assert.deepEqual(p.commands, [addCmd(`michael-denyer/pstack-claude#${B}`, ["setup-pstack", "tdd"])]);
   assert.deepEqual(p.setup, []);
   assert.equal(p.steps[1].from, C);
   assert.deepEqual(p.marks, ["grilling", "setup-pstack", "tdd"]);
@@ -304,7 +326,7 @@ test("an Update removes what the Catalog dropped and unmarks what the maintainer
   const lock = lockOf({ grilling: `mattpocock/skills#${A}`, retired: `mattpocock/skills#${A}` });
   const p = plan({ catalog: validateCatalog(catalog()), marked: ["gone", "grilling", "retired", "triage"], lock, selection: null, folders: "ignored" });
   assert.deepEqual(p.steps.map((s) => [s.name, s.action]), [["grilling", "unchanged"], ["triage", "unmark"], ["gone", "unmark"], ["retired", "remove"]]);
-  assert.deepEqual(p.commands, [["remove", "retired", "-y"]]);
+  assert.deepEqual(p.commands, [removeCmd("retired")]);
   assert.deepEqual(p.marks, ["grilling"]);
 });
 
@@ -312,33 +334,52 @@ test("a new selection removes a marked skill the maintainer dropped, and reinsta
   const lock = lockOf({ grilling: `mattpocock/skills#${A}` });
   const p = plan({ catalog: validateCatalog(catalog()), marked: ["grilling", "triage"], lock, selection: ["triage"], folders: "ignored" });
   assert.deepEqual(p.steps.map((s) => [s.name, s.action]), [["triage", "install"], ["grilling", "remove"]]);
-  assert.deepEqual(p.commands, [["remove", "grilling", "-y"], ["add", `mattpocock/skills#${A}`, "-y", "--skill", "triage"]]);
+  assert.deepEqual(p.commands, [removeCmd("grilling"), addCmd(`mattpocock/skills#${A}`, ["triage"])]);
   assert.deepEqual(p.marks, ["triage"]);
 });
 
 // --- Apply -----------------------------------------------------------------
 
 /**
- * A stand-in for `npx -y skills@... add|remove`: records each call and edits
- * skills-lock.json the way the real CLI does.
- * @param {string} repo @param {{ failAt?: number, skipLock?: boolean }} [opts]
+ * A stand-in for `npx -y skills@... add|remove`: records each call, and writes
+ * skill folders and skills-lock.json the way the real CLI does. `failAt` fails
+ * that call; `skipLock` leaves the lock alone; `content` writes other text for a skill.
+ * @param {string} repo @param {{ failAt?: number, skipLock?: boolean, content?: Record<string, string> }} [opts]
  */
-function fakeCli(repo, { failAt = -1, skipLock = false } = {}) {
+function fakeCli(repo, { failAt = -1, skipLock = false, content = {} } = {}) {
   /** @type {{ cmd: string, args: string[], cwd: string }[]} */
   const calls = [];
   const file = path.join(repo, "skills-lock.json");
+  const FOLDER = { universal: ".agents/skills", "claude-code": ".claude/skills" };
   /** @param {string} cmd @param {string[]} args @param {{ cwd: string }} opts */
   const run = (cmd, args, { cwd }) => {
     calls.push({ cmd, args, cwd });
     if (calls.length - 1 === failAt) return { status: 1, output: "boom from the skills CLI" };
-    if (skipLock) return { status: 0, output: "" };
     const lock = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { version: 2, skills: {} };
     const [, , verb, ...rest] = args;
+    const after = rest.slice(rest.indexOf("--") + 1);
     if (verb === "add") {
-      const [source, rev] = rest[0].split("#");
-      for (const name of rest.slice(rest.indexOf("--skill") + 1)) lock.skills[name] = { source, ref: rev, commit: rev, sourceType: "github" };
+      const [source, rev] = after[0].split("#");
+      const agents = rest.slice(rest.indexOf("-a") + 1, rest.indexOf("--skill"));
+      const folders = agents.map((a) => /** @type {Record<string, string>} */ (FOLDER)[a]);
+      for (const name of rest.slice(rest.indexOf("--skill") + 1, rest.indexOf("--"))) {
+        if (!skipLock) lock.skills[name] = { source, ref: rev, commit: rev, sourceType: "github" };
+        const [first, ...others] = folders.map((f) => path.join(repo, f, name));
+        fs.rmSync(first, { recursive: true, force: true });
+        fs.mkdirSync(first, { recursive: true });
+        fs.writeFileSync(path.join(first, "SKILL.md"), content[name] ?? skillText(name));
+        for (const o of others) {
+          fs.rmSync(o, { recursive: true, force: true });
+          fs.mkdirSync(path.dirname(o), { recursive: true });
+          if (rest.includes("--copy")) fs.cpSync(first, o, { recursive: true });
+          else fs.symlinkSync(path.relative(path.dirname(o), first), o);
+        }
+      }
     } else {
-      for (const name of rest.filter((a) => a !== "-y")) delete lock.skills[name];
+      for (const name of after) {
+        if (!skipLock) delete lock.skills[name];
+        for (const f of Object.values(FOLDER)) fs.rmSync(path.join(repo, f, name), { recursive: true, force: true });
+      }
     }
     fs.writeFileSync(file, JSON.stringify(lock, null, 2) + "\n");
     return { status: 0, output: "" };
@@ -352,6 +393,7 @@ function bootstrapped(/** @type {import("node:test").TestContext} */ t) {
   sb.write("skills-lock.json", '{ "version": 2, "skills": {} }\n');
   const r = sb.bootstrap(answers());
   assert.equal(r.status, 0, r.output);
+  sb.write(".gitignore", "/.agents/skills/\n/.claude/skills/\n");
   return sb;
 }
 
@@ -377,17 +419,18 @@ test("apply runs the planned commands in the repo, marks the skills and prints t
   const before = sb.manifest();
   const { run, calls } = fakeCli(sb.repo);
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills({ drop: ["frontend-polish", "shadcn-ui", "observability"] }), run });
-  assert.deepEqual(calls.map((c) => [c.cmd, ...c.args.slice(0, 4)]), [
+  assert.deepEqual(calls.map((c) => [c.cmd, ...c.args.slice(0, 3), c.args.at(-1)]), [
     ["npx", "-y", "skills@1.10.1", "add", `mattpocock/skills#${A}`],
     ["npx", "-y", "skills@1.10.1", "add", `michael-denyer/pstack-claude#${B}`],
   ]);
-  assert.ok(calls.every((c) => c.cwd === sb.repo && c.args.includes("--copy") && !c.args.includes("-a")));
+  assert.ok(calls.every((c) => c.cwd === sb.repo && c.args.includes("--copy")));
   const m = sb.manifest();
   assert.deepEqual(Object.keys(m), [...Object.keys(before), "skills"]);
   assert.deepEqual(m.skills, {
     folders: "committed",
+    agents: AGENTS,
     choice: { packs: [], add: [], drop: ["frontend-polish", "shadcn-ui", "observability"] },
-    installed: ["grilling", "poteto-mode", "setup-matt", "setup-pstack", "tdd", "triage"],
+    installed: marksOf("grilling", "poteto-mode", "setup-matt", "setup-pstack", "tdd", "triage"),
   });
   assert.equal(sb.read(MANIFEST).toString(), JSON.stringify(m, null, 2) + "\n");
   const out = lines.join("\n");
@@ -399,15 +442,15 @@ test("an Update without answers moves pins, removes dropped skills and leaves th
   const sb = bootstrapped(t);
   const first = fakeCli(sb.repo);
   apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills({ drop: ["frontend-polish", "shadcn-ui", "observability", "tdd", "setup-pstack", "poteto-mode"] }, "ignored"), run: first.run });
-  first.run("npx", ["-y", "skills@1.10.1", "add", `someone/else#${C}`, "--skill", "mine"], { cwd: sb.repo });
+  first.run("npx", ["-y", "skills@1.10.1", ...addCmd(`someone/else#${C}`, ["mine"])], { cwd: sb.repo });
 
   const next = catalog();
   next.sources[0].revision = F;
   next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "triage");
   const { run, calls } = fakeCli(sb.repo);
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
-  assert.deepEqual(calls.map((c) => c.args.slice(2)), [["remove", "triage", "-y"], ["add", `mattpocock/skills#${F}`, "-y", "--skill", "setup-matt", "grilling"]]);
-  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt"]);
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [removeCmd("triage"), addCmd(`mattpocock/skills#${F}`, ["setup-matt", "grilling"])]);
+  assert.deepEqual(sb.manifest().skills.installed, marksOf("grilling", "setup-matt"));
   const lock = JSON.parse(sb.read("skills-lock.json").toString()).skills;
   assert.equal(lock.mine.commit, C);
   assert.equal(lock.grilling.commit, F);
@@ -420,15 +463,15 @@ test("an Update removes a skill the Catalog moved to its exclusions, and keeps a
   const first = fakeCli(sb.repo);
   const choice = { packs: [], add: ["loop-me"], drop: ["frontend-polish", "shadcn-ui", "observability", "tdd", "setup-pstack", "poteto-mode"] };
   apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(choice, "ignored"), run: first.run });
-  assert.deepEqual(sb.manifest().skills, { folders: "ignored", choice, installed: ["grilling", "loop-me", "setup-matt", "triage"] });
+  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: marksOf("grilling", "loop-me", "setup-matt", "triage") });
 
   const next = catalog();
   next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "triage");
   next.sources[0].excluded.push(left("triage", "replaced upstream"));
   const { run, calls } = fakeCli(sb.repo);
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
-  assert.deepEqual(calls.map((c) => c.args.slice(2)), [["remove", "triage", "-y"]]);
-  assert.deepEqual(sb.manifest().skills, { folders: "ignored", choice, installed: ["grilling", "loop-me", "setup-matt"] });
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [removeCmd("triage")]);
+  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: marksOf("grilling", "loop-me", "setup-matt") });
   assert.match(lines.join("\n"), /loop-me: unchanged/);
 });
 
@@ -442,8 +485,8 @@ test("an Update installs a skill the new Catalog chooses for a pack in use, but 
   next.sources[0].skills.push(skill("diagnosing-bugs"));
   const { run, calls } = fakeCli(sb.repo);
   apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
-  assert.deepEqual(calls.map((c) => c.args.slice(2)), [["add", `mattpocock/skills#${A}`, "-y", "--skill", "diagnosing-bugs"]]);
-  assert.deepEqual(sb.manifest().skills.installed, ["diagnosing-bugs", "setup-matt", "triage"]);
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [addCmd(`mattpocock/skills#${A}`, ["diagnosing-bugs"])]);
+  assert.deepEqual(sb.manifest().skills.installed, marksOf("diagnosing-bugs", "setup-matt", "triage"));
 });
 
 test("an Update forgets a recorded choice that names a skill the Catalog no longer has, and says so", (t) => {
@@ -457,7 +500,7 @@ test("an Update forgets a recorded choice that names a skill the Catalog no long
   const { run } = fakeCli(sb.repo);
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
   assert.deepEqual(sb.manifest().skills.choice, { packs: [], add: [], drop: [] });
-  assert.ok(!sb.manifest().skills.installed.includes("loop-me"));
+  assert.ok(!("loop-me" in sb.manifest().skills.installed));
   assert.match(lines.join("\n"), /loop-me.*no longer in the Catalog/);
   assert.match(lines.join("\n"), /bro.*no longer in the Catalog/);
 });
@@ -491,6 +534,174 @@ for (const [label, a, message] of /** @type {const} */ ([
   });
 }
 
+// --- Apply: safety ---------------------------------------------------------
+
+/** Every file under the sandbox's two skill folders, with its bytes or link target, for before/after comparisons. */
+function skillTree(/** @type {string} */ repo) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const top of [".agents/skills", ".claude/skills"]) {
+    const walk = (/** @type {string} */ rel) => {
+      const abs = path.join(repo, rel);
+      const st = fs.lstatSync(abs);
+      if (st.isSymbolicLink()) out[rel] = `-> ${fs.readlinkSync(abs)}`;
+      else if (st.isDirectory()) for (const n of fs.readdirSync(abs)) walk(`${rel}/${n}`);
+      else out[rel] = fs.readFileSync(abs, "utf8");
+    };
+    if (fs.existsSync(path.join(repo, top))) walk(top);
+  }
+  if (fs.existsSync(path.join(repo, "skills-lock.json"))) out["skills-lock.json"] = fs.readFileSync(path.join(repo, "skills-lock.json"), "utf8");
+  return out;
+}
+
+const PLAIN_SKILLS = { drop: ["frontend-polish", "shadcn-ui", "observability", "tdd", "setup-pstack", "poteto-mode"] };
+
+/** A sandbox after a first apply of the planning skills, in `folders` mode. */
+function applied(/** @type {import("node:test").TestContext} */ t, folders = "committed") {
+  const sb = bootstrapped(t);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS, folders), run: fakeCli(sb.repo).run });
+  return sb;
+}
+
+/** The fixture Catalog with the planning entry pinned to another commit. */
+const moved = () => {
+  const c = catalog();
+  c.sources[0].revision = F;
+  return c;
+};
+
+test("an Update refuses a Manifest that marks a name the skills CLI would read as an option, and runs nothing", (t) => {
+  const sb = applied(t);
+  const m = sb.manifest();
+  m.skills.installed["--all"] = hashOf("grilling");
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  const lock = JSON.parse(sb.read("skills-lock.json").toString());
+  lock.skills["--all"] = { source: "mattpocock/skills", ref: A, commit: A };
+  sb.write("skills-lock.json", JSON.stringify(lock, null, 2) + "\n");
+  const before = skillTree(sb.repo);
+  const { run, calls } = fakeCli(sb.repo);
+  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: null, run }), (/** @type {any} */ e) => e.code === 1 && /skills\.installed.*"--all"/s.test(e.message));
+  assert.equal(calls.length, 0);
+  assert.deepEqual(skillTree(sb.repo), before);
+});
+
+test("apply refuses skill folders that lead outside the repository through a symlink, and runs nothing", (t) => {
+  const sb = bootstrapped(t);
+  const outside = path.join(sb.root, "outside");
+  fs.mkdirSync(outside);
+  fs.rmSync(path.join(sb.repo, ".claude"), { recursive: true, force: true });
+  fs.symlinkSync(outside, path.join(sb.repo, ".claude"));
+  const { run, calls } = fakeCli(sb.repo);
+  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS), run }), (/** @type {any} */ e) => e.code === 1 && /\.claude\/skills.*outside the repository/.test(e.message));
+  assert.equal(calls.length, 0);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
+
+test("every add names the agents the Manifest records, so the same folders are written whoever runs it", (t) => {
+  const sb = applied(t);
+  assert.deepEqual(sb.manifest().skills.agents, AGENTS);
+  const m = sb.manifest();
+  m.skills.agents = ["universal"];
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  const { run, calls } = fakeCli(sb.repo);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: moved(), answers: null, run });
+  const add = calls[0].args.slice(2);
+  assert.deepEqual(add.slice(add.indexOf("-a"), add.indexOf("--skill")), ["-a", "universal"]);
+  assert.deepEqual(sb.manifest().skills.agents, ["universal"]);
+});
+
+test("apply refuses an agent the Manifest names that it has no folder for", (t) => {
+  const sb = applied(t);
+  const m = sb.manifest();
+  m.skills.agents = ["universal", "cursor"];
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  const { run, calls } = fakeCli(sb.repo);
+  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: moved(), answers: null, run }), (/** @type {any} */ e) => e.code === 1 && /skills\.agents/.test(e.message));
+  assert.equal(calls.length, 0);
+});
+
+test("a skill installed with other content than the Catalog's hash is undone: folders, lock and Manifest as before", (t) => {
+  const sb = bootstrapped(t);
+  const before = { tree: skillTree(sb.repo), manifest: sb.read(MANIFEST) };
+  const { run } = fakeCli(sb.repo, { content: { grilling: "---\nname: grilling\n---\nsomething else\n" } });
+  assert.throws(
+    () => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS), run }),
+    (/** @type {any} */ e) => e.code === 1 && /grilling: \.agents\/skills\/grilling doesn't match the Catalog's content/.test(e.message) && /back as they were/.test(e.message),
+  );
+  assert.deepEqual(skillTree(sb.repo), before.tree);
+  assert.deepEqual(sb.read(MANIFEST), before.manifest);
+});
+
+test("an Update whose add fails after its remove puts the removed skill back", (t) => {
+  const sb = applied(t);
+  const before = { tree: skillTree(sb.repo), manifest: sb.read(MANIFEST) };
+  const next = moved();
+  next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "triage");
+  const { run, calls } = fakeCli(sb.repo, { failAt: 1 });
+  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run }), (/** @type {any} */ e) => e.code === 1 && /boom/.test(e.message) && /back as they were/.test(e.message));
+  assert.deepEqual(calls.map((c) => c.args[2]), ["remove", "add"]);
+  assert.deepEqual(skillTree(sb.repo), before.tree);
+  assert.deepEqual(sb.read(MANIFEST), before.manifest);
+});
+
+test("an Update stops on a skill edited since it was installed, naming each edited copy, and runs nothing", (t) => {
+  const sb = applied(t);
+  sb.write(".agents/skills/grilling/SKILL.md", "---\nname: grilling\n---\nmy edits\n");
+  const { run, calls } = fakeCli(sb.repo);
+  assert.throws(
+    () => apply({ repo: sb.repo, pkg: PACKAGE, catalog: moved(), answers: null, run }),
+    (/** @type {any} */ e) => e.code === 3 && /grilling: \.agents\/skills\/grilling\n/.test(e.message) && /--take grilling/.test(e.message) && /--keep grilling/.test(e.message),
+  );
+  assert.equal(calls.length, 0);
+  assert.match(sb.read(".agents/skills/grilling/SKILL.md").toString(), /my edits/);
+});
+
+test("an edit to one copy of a skill at its pin is caught, not reported unchanged", (t) => {
+  const sb = applied(t);
+  sb.write(".claude/skills/triage/SKILL.md", "---\nname: triage\n---\nonly here\n");
+  const { run } = fakeCli(sb.repo);
+  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: null, run }), (/** @type {any} */ e) => e.code === 3 && /triage: \.claude\/skills\/triage\n/.test(e.message));
+});
+
+test("--take installs metastack's version over the edits; --keep leaves the skill as the maintainer's", (t) => {
+  const sb = applied(t);
+  sb.write(".agents/skills/grilling/SKILL.md", "edited\n");
+  sb.write(".claude/skills/triage/SKILL.md", "edited\n");
+  const { run, calls } = fakeCli(sb.repo);
+  const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: null, run, take: ["grilling"], keep: ["triage"] }).join("\n");
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [addCmd(`mattpocock/skills#${A}`, ["grilling"], true)]);
+  assert.equal(sb.read(".agents/skills/grilling/SKILL.md").toString(), skillText("grilling"));
+  assert.equal(sb.read(".claude/skills/triage/SKILL.md").toString(), "edited\n");
+  assert.match(lines, /grilling: installed again at a{7}, replacing your edits/);
+  assert.match(lines, /triage: kept as yours/);
+  assert.deepEqual(sb.manifest().skills.installed, marksOf("grilling", "setup-matt"));
+
+  const later = fakeCli(sb.repo);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: moved(), answers: null, run: later.run });
+  assert.ok(later.calls.every((c) => !c.args.includes("triage")));
+  assert.equal(sb.read(".claude/skills/triage/SKILL.md").toString(), "edited\n");
+});
+
+test("--take or --keep for a skill with no edits is refused", (t) => {
+  const sb = applied(t);
+  const { run, calls } = fakeCli(sb.repo);
+  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: null, run, keep: ["grilling"] }), (/** @type {any} */ e) => e.code === 1 && /grilling has no edits/.test(e.message));
+  assert.equal(calls.length, 0);
+});
+
+test("in ignored mode, skill folders git would track are undone, with the lines to add to .gitignore", (t) => {
+  const sb = bootstrapped(t);
+  fs.rmSync(path.join(sb.repo, ".gitignore"));
+  const before = { tree: skillTree(sb.repo), manifest: sb.read(MANIFEST) };
+  const { run } = fakeCli(sb.repo);
+  assert.throws(
+    () => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS, "ignored"), run }),
+    (/** @type {any} */ e) => e.code === 1 && /\.gitignore/.test(e.message) && /^\/\.agents\/skills\/grilling$/m.test(e.message) && /^\/\.claude\/skills\/grilling$/m.test(e.message),
+  );
+  assert.deepEqual(skillTree(sb.repo), before.tree);
+  assert.deepEqual(sb.read(MANIFEST), before.manifest);
+});
+
 // --- The script ------------------------------------------------------------
 
 test("the script's offer reads the Manifest's traits and the --catalog file", (t) => {
@@ -515,13 +726,17 @@ test("the script's apply exits 1 with a message before the Installer has run", (
 
 /**
  * A stand-in GitHub where each Catalog entry is fine unless `over` says otherwise.
- * @param {{ repos?: Record<string, { fullName: string, defaultBranch: string } | null>, commits?: string[], names?: Record<string, string | null>, ahead?: number }} over
+ * @param {{ repos?: Record<string, { fullName: string, defaultBranch: string } | null>, commits?: string[], names?: Record<string, string | null>, texts?: Record<string, string>, ahead?: number }} over
  */
 function fakeGitHub(over = {}) {
   return {
     repo: (/** @type {string} */ s) => (over.repos && s in over.repos ? over.repos[s] : { fullName: s, defaultBranch: "main" }),
     hasCommit: (/** @type {string} */ _s, /** @type {string} */ rev) => !over.commits?.includes(rev),
     skillName: (/** @type {string} */ _s, /** @type {string} */ _rev, /** @type {string} */ p) => (over.names && p in over.names ? over.names[p] : p.split("/").at(-1) ?? null),
+    files: (/** @type {string} */ _s, /** @type {string} */ _rev, /** @type {string} */ p) => {
+      const name = p.split("/").at(-1) ?? "";
+      return /** @type {[string, string][]} */ ([["SKILL.md", blob(over.texts?.[p] ?? skillText(name))]]);
+    },
     aheadBy: async () => over.ahead ?? 0,
   };
 }
@@ -538,6 +753,8 @@ for (const [label, gh, message] of /** @type {const} */ ([
   ["a pin that does not resolve", { commits: [C] }, /^FAIL ops: pin c{40} does not resolve/m],
   ["a missing skill", { names: { "skills/triage": null } }, /^FAIL matt: skill triage missing at skills\/triage/m],
   ["a misnamed skill", { names: { "skills/triage": "triage-issues" } }, /^FAIL matt: skill triage misnamed.*triage-issues/m],
+  ["a skill whose content changed at its pin", { texts: { "skills/triage": "---\nname: triage\n---\nnew text\n" } }, /^FAIL matt: skill triage at skills\/triage doesn't match its hash/m],
+  ["an excluded skill missing at its pin", { names: { "skills/loop-me": null } }, /^FAIL matt: skill loop-me missing/m],
 ])) {
   test(`check fails on ${label}`, async () => {
     const r = await check(validateCatalog(catalog()), fakeGitHub(/** @type {any} */ (gh)));
