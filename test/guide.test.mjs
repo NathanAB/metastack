@@ -105,7 +105,7 @@ test("the guide states the handoff, poteto mode, one rule per known conflict, ce
     ["one approval stop at the ticket breakdown", /stop once[^\n]*breakdown/i],
     ["outcome-only specs and tickets", /specs and tickets say what, not how/i],
     ["one pull request format", /one pull request format/i],
-    ["design system over a design skill's taste", /design system wins over a design skill's own taste/i],
+    ["shared components and tokens over a design skill's taste", /\*\*Design\.\*\*[^\n]*existing components and tokens win over a design skill's own taste/i],
     ["small change inline with its checks", /small and bounded[^\n]*inline[^\n]*checks/i],
     ["critical changes skip nothing", /money, secrets, access control[^\n]*can't be undone in production[^\n]*skips nothing/i],
     ["off the shelf first", /off the shelf first/i],
@@ -119,6 +119,15 @@ test("the guide states the handoff, poteto mode, one rule per known conflict, ce
     ["unslop as the last pass", /`unslop` is the last pass/],
     ["domain-modeling and principle-model-the-domain", /`domain-modeling`[^\n]*`principle-model-the-domain`/],
   ])) assert.match(text, re, rule);
+});
+
+test("with the Closed Design System on, its section alone states the taste rule; off, the Design rule promises no design system", (t) => {
+  const on = guide(t, { ...answers(), modules: ["design-system"], commands: { "design-system": "node scripts/design-check.mjs" } }).text;
+  assert.equal(on.match(/own taste/g)?.length, 1, "the taste rule is stated more than once");
+  assert.doesNotMatch(on, /^- \*\*Design\.\*\*/m);
+  const off = guide(t, answers()).text;
+  assert.match(off, /^- \*\*Design\.\*\*/m);
+  assert.doesNotMatch(off, /design system/i);
 });
 
 test("a repository with a UI gets the screenshot rules; one without gets none", (t) => {

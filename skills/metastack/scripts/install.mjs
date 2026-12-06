@@ -1220,7 +1220,7 @@ async function main() {
   const { choices, notes } = resolveChoices(defs, manifest?.choices ?? {}, answers?.choices ?? {});
   const blocks = {
     sections: moduleSections(pkg, modules),
-    ...guideBlocks({ pkg, traits, skills: answers?.skills ? { given: answers.skills } : { recorded: manifest?.skills?.choice } }),
+    ...guideBlocks({ pkg, traits, modules, skills: answers?.skills ? { given: answers.skills } : { recorded: manifest?.skills?.choice } }),
   };
   const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices, blocks) }));
   recordRepoOwned(repo, pkg, modules, answers?.repoOwned ?? [], desired, files);

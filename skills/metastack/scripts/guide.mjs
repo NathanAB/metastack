@@ -12,7 +12,7 @@ import { TRAITS, recordedChoice, selectSkills, validateCatalog } from "./skills.
 /**
  * @typedef {import("./skills.mjs").Catalog} Catalog
  * @typedef {{ packs?: string[], add?: string[], drop?: string[] }} SkillChoice
- * @typedef {{ needs: string[], text: string }} Rule   text that renders only when every skill it needs is installed
+ * @typedef {{ needs: string[], without?: string[], text: string }} Rule   text that renders only when every skill it needs is installed and no module it is `without` is enabled (that module's own section says it)
  */
 
 /**
@@ -29,10 +29,10 @@ export function installedSkills(pkg, traits, { given, recorded }) {
 
 /**
  * The text for each block marker of the guide.
- * @param {{ pkg: string, traits: any, skills: { given?: SkillChoice, recorded?: unknown } }} args
+ * @param {{ pkg: string, traits: any, modules?: string[], skills: { given?: SkillChoice, recorded?: unknown } }} args
  * @returns {Record<string, string>}
  */
-export function guideBlocks({ pkg, traits, skills }) {
+export function guideBlocks({ pkg, traits, modules = [], skills }) {
   const { catalog, names } = installedSkills(pkg, traits, skills);
   const core = path.join(pkg, "modules", "core");
   const userOnly = catalog.sources
@@ -41,7 +41,7 @@ export function guideBlocks({ pkg, traits, skills }) {
     .map((s) => `- \`/${s.name}\`: ${s.suggest}\n`);
   /** @type {{ steps: Record<string, Rule[]>, joins: Rule[] }} */
   const routing = JSON.parse(fs.readFileSync(path.join(core, "routing.json"), "utf8"));
-  const fits = (/** @type {Rule} */ r) => r.needs.every((n) => names.has(n));
+  const fits = (/** @type {Rule} */ r) => r.needs.every((n) => names.has(n)) && !(r.without ?? []).some((m) => modules.includes(m));
   // Each step: its first variant whose skills are all installed; the last needs none.
   const steps = Object.fromEntries(Object.entries(routing.steps).map(([step, variants]) => [step, variants.find(fits)?.text ?? ""]));
   return {
