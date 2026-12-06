@@ -30,6 +30,7 @@ Send the maintainer one message holding:
 - **The Engineering System it means:** the Tested Environment when every package is TypeScript on Bun, every UI is Vite with shadcn, and there is a UI; otherwise an Adapted Engineering System fitted to the stack you found.
 - **The repository's name and one-line description,** for the root map. Propose them from what you found.
 - **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
+- **The Guardrails:** each module with a `guardrail.json` (`modules/commit-gate/`, `modules/quality-gate/`), by its `question`, with its `default` as the recommendation. Say which tools each would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
 - **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
 Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous.
@@ -47,21 +48,23 @@ One JSON object, with every value the maintainer confirmed:
       "packages/db": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": null, "database": "postgres" }
     }
   },
+  "modules": ["commit-gate", "quality-gate"],
   "choices": { "commit-approval": "maintainer", "merge-approval": "maintainer" },
-  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md"]
+  "repoOwned": ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml"]
 }
 ```
 
 - Values are lowercase names. Use `null` for none found. The Installer labels the Tested Environment from exactly these spellings: `language` `typescript`, `runtime` `bun`, `ui.bundler` `vite`, `ui.components` `shadcn`. `ui.bundler` is the build tool or framework that serves the UI (`vite`, `next`, `astro`).
 - A single-package repository has one package, `"."`.
 - `remote` is `host/owner/name`: no scheme, user name or token.
-- `repoOwned` lists every instruction file step 4 will write or edit: the root map, the coding standards, and any existing instruction file you change. Other files you touch, such as `.gitignore`, stay out of it.
+- `modules` lists the Guardrails the maintainer turned on. A declined one is left out, and nothing of it is written.
+- `repoOwned` lists every instruction file step 4 will write or edit, and every new file step 5 will write for a Guardrail: the root map, the coding standards, and any existing instruction file you change. Other files you touch, such as `.gitignore`, stay out of it.
 
 ## 4. Write the Repo-owned Files
 
 Run this after the Installer exits 0, so the Manifest's `environment` is set.
 
-- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table from the `rules.md` of each enabled module, in the Manifest's module order, then add a row for each rule from the inventory that isn't a judgment call: name the tool that enforces it, or write "Nothing yet".
+- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table last, after step 5: start from the rows `install.mjs --rules` prints, then add a row for each rule from the inventory that isn't a judgment call: name the tool that enforces it, or write "Nothing yet".
 - **Coding standards, `docs/agents/CODING-STANDARDS.md`.** Start from `modules/core/repo-owned/docs/agents/CODING-STANDARDS.md`. Keep judgment calls only: a rule a tool could check goes to the root map's table if a tool enforces it, and is left out otherwise.
 
 Each rule lives in exactly one file. Before writing a starter line, check the inventory: when an existing file already states that rule, leave the line out of the starter.
@@ -76,3 +79,9 @@ When the repository already has instruction files:
 - **A committed symlink** among them: recommend replacing it with a real file or an `@` import line, since symlinks break on Windows checkouts.
 
 The step is done when every rule in the inventory is found in exactly one file afterwards. Check them one by one and quote the result in your summary.
+
+## 5. Set up and prove each Guardrail
+
+Run this after the Installer exits 0, before you write the root map's table. For each module the Manifest enables that has a `guardrail.json`, follow its `guide.md` to write the fitted check, then prove it with [guardrail-proof.md](guardrail-proof.md).
+
+The step is done when `install.mjs --rules` prints a row for every enabled Guardrail, or names each one that is not enforced and you have told the maintainer why. A Guardrail that is not enforced keeps its files, so the maintainer can fix it and prove it again.

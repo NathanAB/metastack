@@ -1,0 +1,12 @@
+{
+  "scripts": {
+    "check": "tsc -b && eslint . --max-warnings=0 && prettier --check . && bun test --pass-with-no-tests && knip",
+    "typecheck": "tsc -b",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "knip": "^6.52.0"
+  }
+}

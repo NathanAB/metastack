@@ -1,0 +1,61 @@
+# Commit gate
+
+**Principle.** Every commit, whoever makes it, is refused when a staged file fails format or lint. The check reads the staged version of each staged file and nothing else, so a commit touching only other files costs well under a second. It checks and never fixes, and each failure names the fix.
+
+**What it is made of.**
+
+- `.githooks/pre-commit`, a metastack Managed File the Installer writes. It runs every executable in `.githooks/pre-commit.d/` and refuses the commit when one fails.
+- `.githooks/pre-commit.d/commit-gate`, the fitted check. A Repo-owned File you write, and make executable (`chmod +x`).
+- A way for git to run `.githooks/pre-commit` on every clone, without a committed symlink. Which way depends on whether the repository already has a hook runner, below.
+
+Starters are in `modules/commit-gate/repo-owned/`; the `package.json` lines are in `modules/commit-gate/package-fragment.json`.
+
+## On the Tested Environment
+
+The known-good setup builds on the tools shadcn's Vite template already ships: Prettier for format and ESLint for lint. [lint-staged](https://github.com/lint-staged/lint-staged) runs them on the staged files only.
+
+1. Copy `repo-owned/.githooks/pre-commit.d/commit-gate` and `repo-owned/lint-staged.config.mjs` into the repository as they are.
+2. Merge `package-fragment.json` into `package.json`: add each script and dev dependency it lists. With a hook runner already present, leave out `prepare`.
+3. Add `.metastack/`, `.agents/`, `.claude/`, `skills-lock.json` and `eslint-suppressions.json` to `.prettierignore`, so Prettier skips files metastack and its tools write.
+4. **Type check, when the maintainer turned it on:** add this line to `lint-staged.config.mjs`. `tsc -b` checks the whole project, so it runs once per commit, not per file:
+
+   ```js
+   "*.{ts,tsx}": () => "tsc -b",
+   ```
+
+5. Run `bun install`. Its `prepare` script points git at `.githooks/` (`git config core.hooksPath .githooks`): this is how a fresh clone gets the hook, the same way [husky](https://typicode.github.io/husky/get-started.html) installs itself.
+
+## With a hook runner already
+
+The repository's hook runner stays in charge, and its existing checks keep running. Add one step to its pre-commit hook that runs `.githooks/pre-commit`, as the hook's first command, so it checks what the committer staged before any existing step reformats it:
+
+| Hook runner | Where the step goes |
+| --- | --- |
+| husky | First line of `.husky/pre-commit`: `.githooks/pre-commit` |
+| lefthook | `lefthook.yml`: a `pre-commit` command with `run: .githooks/pre-commit`, ordered first (lefthook's `piped: true` and `priority: 1`) |
+| simple-git-hooks | The `pre-commit` entry in `package.json`: prefix it with `.githooks/pre-commit && ` |
+| pre-commit (Python) | A `repo: local` hook with `entry: .githooks/pre-commit`, `language: system`, `pass_filenames: false`, `always_run: true`, listed first |
+| `core.hooksPath` set to a folder of plain hooks | Its `pre-commit` script, as the first command |
+
+Leave `core.hooksPath` and the runner's own install step as they are, and add no `prepare` script.
+
+## On any other stack
+
+Fit the check to the repository's own tools:
+
+- **Format and lint:** the formatter and linter the repository already uses. With none, the stack's standard pair, such as `ruff format --check` and `ruff check` for Python, `gofmt -l` and `go vet` for Go, `cargo fmt --check` and `cargo clippy -- -D warnings` for Rust. Ask the maintainer before adding a tool.
+- **Staged files only, staged content:** use a staged-file runner when the stack has one (lint-staged for JavaScript, the `pre-commit` framework for Python). Otherwise list the files with `git diff --cached --name-only --diff-filter=ACMR` and check their staged content (`git show :<path>`), not the working tree.
+- **The message names the fix:** end the check with a line that says which command fixes formatting and where to look for the rest, as the starter does.
+- **Every clone gets the hook:** with no hook runner, set `core.hooksPath` to `.githooks` from the step every developer already runs after cloning: a package manager's `prepare` script, a `make setup` or `just setup` target, or the README's setup steps. Run it once now as well.
+
+## Proof
+
+Follow [references/guardrail-proof.md](../../references/guardrail-proof.md) with the command `git commit`, run with only the planted file staged. Plant, for the Tested Environment:
+
+| Kind | Planted file | Planted text |
+| --- | --- | --- |
+| format | `src/planted-format.ts` | `export const planted   =  1;` |
+| lint | `src/planted-lint.ts` | `debugger` inside an exported function |
+| types (when on) | `src/planted-types.ts` | `export const plantedType: number = "not a number"` |
+
+Then show the other half of the promise: commit a change to a file the gate passes, and report how long the commit took.

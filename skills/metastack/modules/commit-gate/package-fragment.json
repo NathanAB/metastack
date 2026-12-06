@@ -1,0 +1,9 @@
+{
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "check:staged": "lint-staged --no-stash --quiet"
+  },
+  "devDependencies": {
+    "lint-staged": "^17.7.0"
+  }
+}

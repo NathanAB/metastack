@@ -10,7 +10,7 @@ You bootstrap or Update the metastack Engineering System in the repository you a
 Rules for the whole run:
 
 - Work only inside this repository. Don't read or write any global agent folder or anything else outside the repository.
-- Never edit a metastack Managed File by hand, and never write `.metastack/manifest.json` yourself. The Installer does both.
+- Never edit a metastack Managed File by hand, and never write `.metastack/manifest.json` yourself. The Installer does both. A Guardrail Proof reaches the Manifest through `install.mjs --proof -`.
 - An Update never changes a Repo-owned File. Notes metastack has for one are suggestions the maintainer takes or leaves.
 - Files you write for the repository use plain capability language ("search the code", "run the tests"), never the tool names of one Harness.
 - The whole bootstrap or Update lands as one commit the maintainer can review and revert. Nothing in it is a symlink.
@@ -33,7 +33,7 @@ Rules for the whole run:
    - **2, uncommitted changes.** Relay the message and the paths it lists. Stop. The maintainer commits or stashes their work, then runs this skill again.
    - **3, edited files need a choice.** For each file it lists, show the maintainer the difference it printed and ask which they want: take metastack's new version, or keep theirs. Keeping theirs makes it a Repo-owned File, and later Updates leave it alone. Run the Installer again with `--take <path>` or `--keep <path>` for each file, then act on the new exit code. On a bootstrap, pass the same `--answers -` again too: a run that stops on a conflict writes no Manifest, so the answers aren't recorded yet.
    - **1, error.** Relay the message and stop. When it names a problem in the answers, fix the answers and run step 3 again.
-5. **Bootstrap only:** follow [references/bootstrap.md](references/bootstrap.md) step 4 to write the Repo-owned Files.
+5. **Bootstrap only:** follow [references/bootstrap.md](references/bootstrap.md) steps 4 and 5 to write the Repo-owned Files and prove each Guardrail. The root map's table comes last, from `install.mjs --rules`.
 6. **Update only:** when the Installer printed "Suggestions for Repo-owned Files", show each one to the maintainer as a suggestion and ask which to apply. Apply only those they pick.
 7. Show the maintainer the change (`git status` and `git diff`). It holds the files the Installer wrote, `.metastack/manifest.json`, `skills-lock.json` from `npx skills add`, and any Repo-owned File you wrote or edited. Ask whether to commit it. On yes, stage those paths, confirm `git diff --cached --summary` shows no `mode 120000` (a symlink), and commit them as one commit, `chore: apply metastack <revision>`, with the revision from the Manifest.
 
