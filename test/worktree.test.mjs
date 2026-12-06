@@ -24,7 +24,7 @@ function setup(t, { installCommand = INSTALL } = {}) {
   const sb = sandbox(t);
   const origin = path.join(sb.root, "origin.git");
   const other = path.join(sb.root, "other");
-  sb.write(".gitignore", ["node_modules/", ".env", ".env.local", ".agents/", ".claude/", "skills-lock.json", ""].join("\n"));
+  sb.write(".gitignore", ["node_modules/", ".env", ".env.local", "*.log", ".agents/", ".claude/", "skills-lock.json", ""].join("\n"));
   sb.write(".env.example", "API_KEY=\n");
   sb.write("apps/web/index.js", "export {};\n");
   sb.commitAll("ignore and example");
@@ -49,9 +49,9 @@ function setup(t, { installCommand = INSTALL } = {}) {
     other,
     wt,
     gitIn,
-    /** @param {string} script @param {string[]} args @param {string} [cwd] */
-    run: (script, args, cwd = sb.repo) => {
-      const p = spawnSync(process.execPath, [path.join(sb.repo, script), ...args], { cwd, env: sb.env, encoding: "utf8" });
+    /** @param {string} script @param {string[]} args @param {string} [cwd] @param {NodeJS.ProcessEnv} [env] */
+    run: (script, args, cwd = sb.repo, env = sb.env) => {
+      const p = spawnSync(process.execPath, [path.join(sb.repo, script), ...args], { cwd, env, encoding: "utf8" });
       return { status: p.status, output: p.stdout + p.stderr };
     },
     /** Commits a file in a folder. @param {string} dir @param {string} file */
@@ -132,14 +132,52 @@ test("create again for the same name succeeds and keeps the work", (t) => {
   assert.equal(f.gitIn(wt, "rev-parse", "HEAD"), head);
 });
 
-test("create refuses a name that isn't a plain folder name", (t) => {
+test("create refuses a name that isn't a branch name", (t) => {
   const f = setup(t);
-  for (const name of ["../escape", "a/b", "-x", ""]) {
+  for (const name of ["../escape", "-x", "", "a..b", "feat/", "has space", "@{-1}"]) {
     const r = f.run(CREATE, [name]);
     assert.equal(r.status, 1, `${name}: ${r.output}`);
   }
   assert.equal(fs.existsSync(path.join(f.sb.root, "escape")), false);
   assert.deepEqual(fs.readdirSync(path.join(f.sb.repo, ".worktrees")), [".gitignore"]);
+});
+
+test("create puts feat/x in .worktrees/feat-x, and refuses feat-x once that folder holds feat/x", (t) => {
+  const f = setup(t);
+  const r = f.run(CREATE, ["feat/x"]);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /\.worktrees\/feat-x on branch feat\/x/);
+  assert.equal(f.gitIn(f.wt("feat-x"), "branch", "--show-current"), "feat/x");
+  const clash = f.run(CREATE, ["feat-x"]);
+  assert.equal(clash.status, 1, clash.output);
+  assert.match(clash.output, /feat\/x/);
+  assert.equal(f.gitIn(f.wt("feat-x"), "branch", "--show-current"), "feat/x");
+});
+
+test("create brings back a worktree whose folder was deleted", (t) => {
+  const f = setup(t);
+  assert.equal(f.run(CREATE, ["feat"]).status, 0);
+  f.commitIn(f.wt("feat"), "work.txt");
+  const head = f.gitIn(f.wt("feat"), "rev-parse", "HEAD");
+  fs.rmSync(f.wt("feat"), { recursive: true, force: true });
+  const r = f.run(CREATE, ["feat"]);
+  assert.equal(r.status, 0, r.output);
+  assert.equal(f.gitIn(f.wt("feat"), "rev-parse", "HEAD"), head);
+});
+
+test("a default branch in the Manifest that isn't a branch name is refused, and git runs nothing it carries", (t) => {
+  const f = setup(t);
+  const pwned = path.join(f.sb.root, "pwned");
+  const m = f.sb.manifest();
+  m.traits.repository.defaultBranch = `--upload-pack=touch ${pwned};git-upload-pack`;
+  f.sb.write(".metastack/manifest.json", JSON.stringify(m, null, 2) + "\n");
+  for (const [script, args] of [[CREATE, ["feat"]], [TEARDOWN, []]]) {
+    const r = f.run(/** @type {string} */ (script), /** @type {string[]} */ (args));
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.output, /isn't a branch name/);
+  }
+  assert.equal(fs.existsSync(pwned), false);
+  assert.equal(fs.existsSync(f.wt("feat")), false);
 });
 
 test("create links the local env files and never copies or prints a secret", (t) => {
@@ -179,32 +217,40 @@ test("create with no install command still makes the worktree", (t) => {
 });
 
 /**
- * Five worktrees, each the case its name says, with origin/main moved on past every merge.
+ * One worktree per case its name says, with origin/main moved on past every merge.
+ * Every merged one has the install's node_modules and a link to the main checkout's .env.
  * @param {import("node:test").TestContext} t
  */
 function fleet(t) {
   const f = setup(t);
-  for (const name of ["merged", "squash", "dirty", "unmerged", "inuse"]) {
+  f.sb.write(".env", `API_KEY=${SECRET}\n`);
+  const merged = ["merged", "squash", "dirty", "untracked", "ignored", "inuse", "inuse-deep", "locked"];
+  for (const name of [...merged, "unmerged"]) {
     const r = f.run(CREATE, [name]);
     assert.equal(r.status, 0, r.output);
-    f.commitIn(f.wt(name), `${name}.txt`);
+    f.commitIn(f.wt(name), `deep/${name}.txt`);
+    f.gitIn(f.wt(name), "push", "-q", "origin", name);
   }
   f.commitIn(f.wt("squash"), "squash-2.txt");
-  for (const name of ["merged", "squash", "dirty", "unmerged", "inuse"]) f.gitIn(f.wt(name), "push", "-q", "origin", name);
-  f.mergeOnForge("merged", "merge");
-  f.mergeOnForge("squash", "squash");
-  f.mergeOnForge("dirty", "merge");
-  f.mergeOnForge("inuse", "merge");
+  f.gitIn(f.wt("squash"), "push", "-q", "origin", "squash");
+  for (const name of merged) f.mergeOnForge(name, name === "squash" ? "squash" : "merge");
   f.commitIn(f.other, "later.txt");
   f.gitIn(f.other, "push", "-q", "origin", "main");
 
-  fs.appendFileSync(path.join(f.wt("dirty"), "dirty.txt"), "an edit nobody committed\n");
-  const sitter = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: f.wt("inuse"), stdio: "ignore" });
-  t.after(() => sitter.kill());
+  fs.appendFileSync(path.join(f.wt("dirty"), "deep", "dirty.txt"), "an edit nobody committed\n");
+  fs.mkdirSync(path.join(f.wt("untracked"), "src"));
+  fs.writeFileSync(path.join(f.wt("untracked"), "src", "feature.ts"), "export const feature = 1;\n");
+  fs.writeFileSync(path.join(f.wt("ignored"), ".env.local"), "LOCAL_ONLY=1\n");
+  fs.writeFileSync(path.join(f.wt("ignored"), "debug.log"), "trace\n");
+  f.sb.git("worktree", "lock", f.wt("locked"));
+  for (const [name, dir] of [["inuse", "."], ["inuse-deep", "deep"]]) {
+    const sitter = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { cwd: path.join(f.wt(name), dir), stdio: "ignore" });
+    t.after(() => sitter.kill());
+  }
   return f;
 }
 
-const KEPT = ["dirty", "unmerged", "inuse"];
+const KEPT = ["dirty", "untracked", "ignored", "unmerged", "inuse", "inuse-deep", "locked"];
 const REMOVED = ["merged", "squash"];
 
 test("teardown without --apply removes nothing and says what it would do and why", (t) => {
@@ -215,8 +261,13 @@ test("teardown without --apply removes nothing and says what it would do and why
   assert.match(r.output, /^remove\s+\.worktrees\/merged\s.*merged into origin\/main/m);
   assert.match(r.output, /^remove\s+\.worktrees\/squash\s.*squash-merged into origin\/main/m);
   assert.match(r.output, /^keep\s+\.worktrees\/dirty\s.*uncommitted changes/m);
+  assert.match(r.output, /^keep\s+\.worktrees\/untracked\s.*uncommitted changes/m);
+  assert.match(r.output, /^keep\s+\.worktrees\/ignored\s.*won't make again: .*\.env\.local/m);
+  assert.match(r.output, /^keep\s+\.worktrees\/ignored\s.*debug\.log/m);
   assert.match(r.output, /^keep\s+\.worktrees\/unmerged\s.*not merged into origin\/main/m);
   assert.match(r.output, /^keep\s+\.worktrees\/inuse\s.*in use/m);
+  assert.match(r.output, /^keep\s+\.worktrees\/inuse-deep\s.*in use/m);
+  assert.match(r.output, /^keep\s+\.worktrees\/locked\s.*locked/m);
   assert.match(r.output, /--apply/);
   assert.equal(f.sb.git("worktree", "list", "--porcelain"), before);
   for (const name of [...KEPT, ...REMOVED]) {
@@ -227,6 +278,8 @@ test("teardown without --apply removes nothing and says what it would do and why
 
 test("teardown --apply removes clean merged and squash-merged worktrees and their branches", (t) => {
   const f = fleet(t);
+  assert.ok(fs.lstatSync(path.join(f.wt("merged"), ".env")).isSymbolicLink());
+  assert.ok(fs.existsSync(path.join(f.wt("merged"), "node_modules", ".installed")));
   const r = f.run(TEARDOWN, ["--apply"]);
   assert.equal(r.status, 0, r.output);
   const list = f.sb.git("worktree", "list", "--porcelain");
@@ -235,15 +288,73 @@ test("teardown --apply removes clean merged and squash-merged worktrees and thei
     assert.doesNotMatch(list, new RegExp(`/\\.worktrees/${name}\\n`), name);
     assert.equal(f.sb.git("branch", "--list", name), "", name);
   }
+  assert.equal(fs.readFileSync(path.join(f.sb.repo, ".env"), "utf8"), `API_KEY=${SECRET}\n`, "the main checkout's .env survives");
 });
 
-test("teardown --apply keeps a dirty, an unmerged and an in-use worktree", (t) => {
+test("teardown --apply keeps every worktree that holds work or is in use", (t) => {
   const f = fleet(t);
   const r = f.run(TEARDOWN, ["--apply"]);
   assert.equal(r.status, 0, r.output);
   for (const name of KEPT) {
-    assert.ok(fs.existsSync(path.join(f.wt(name), `${name}.txt`)), name);
+    assert.ok(fs.existsSync(path.join(f.wt(name), "deep", `${name}.txt`)), name);
     assert.notEqual(f.sb.git("branch", "--list", name), "", name);
   }
-  assert.match(fs.readFileSync(path.join(f.wt("dirty"), "dirty.txt"), "utf8"), /an edit nobody committed/);
+  assert.match(fs.readFileSync(path.join(f.wt("dirty"), "deep", "dirty.txt"), "utf8"), /an edit nobody committed/);
+  assert.ok(fs.existsSync(path.join(f.wt("untracked"), "src", "feature.ts")));
+  assert.ok(fs.existsSync(path.join(f.wt("ignored"), ".env.local")));
+  assert.ok(fs.existsSync(path.join(f.wt("ignored"), "debug.log")));
+});
+
+test("teardown keeps a new untracked file even when status.showUntrackedFiles is no", (t) => {
+  const f = setup(t);
+  f.sb.git("config", "status.showUntrackedFiles", "no");
+  assert.equal(f.run(CREATE, ["newwork"]).status, 0);
+  fs.mkdirSync(path.join(f.wt("newwork"), "src"));
+  fs.writeFileSync(path.join(f.wt("newwork"), "src", "feature.ts"), "export const feature = 1;\n");
+  const r = f.run(TEARDOWN, ["--apply"]);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^keep\s+\.worktrees\/newwork\s.*uncommitted changes/m);
+  assert.ok(fs.existsSync(path.join(f.wt("newwork"), "src", "feature.ts")));
+});
+
+test("teardown leaves worktrees outside .worktrees/ and the default branch alone", (t) => {
+  const f = setup(t);
+  f.sb.git("switch", "-q", "-c", "feature-x");
+  const outside = path.join(f.sb.root, "outside-main");
+  const sibling = path.join(f.sb.root, "sibling");
+  f.sb.git("worktree", "add", "-q", outside, "main");
+  f.sb.git("worktree", "add", "-q", "-b", "sibling", sibling, "origin/main");
+  const r = f.run(TEARDOWN, ["--apply"]);
+  assert.equal(r.status, 0, r.output);
+  assert.ok(fs.existsSync(outside) && fs.existsSync(sibling), r.output);
+  assert.notEqual(f.sb.git("branch", "--list", "main"), "");
+  assert.notEqual(f.sb.git("branch", "--list", "sibling"), "");
+  assert.match(r.output, /^keep\s+.*sibling\s.*outside \.worktrees/m);
+});
+
+test("teardown without --apply keeps git's record of a worktree whose folder is away", (t) => {
+  const f = setup(t);
+  assert.equal(f.run(CREATE, ["feat"]).status, 0);
+  const away = path.join(f.sb.root, "away");
+  fs.renameSync(f.wt("feat"), away);
+  const r = f.run(TEARDOWN, []);
+  fs.renameSync(away, f.wt("feat"));
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^remove\s+\.worktrees\/feat\s.*folder is gone/m);
+  assert.match(f.sb.git("worktree", "list", "--porcelain"), /\/\.worktrees\/feat\n/);
+  assert.equal(f.gitIn(f.wt("feat"), "branch", "--show-current"), "feat");
+});
+
+test("when running processes can't be listed, teardown keeps every worktree", {
+  skip: fs.existsSync("/proc/self/cwd") && "Linux reads /proc, so there is no lsof to take away",
+}, (t) => {
+  const f = setup(t);
+  assert.equal(f.run(CREATE, ["feat"]).status, 0);
+  const bin = path.join(f.sb.root, "bin");
+  fs.mkdirSync(bin);
+  fs.symlinkSync(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim() + "/git", path.join(bin, "git"));
+  const r = f.run(TEARDOWN, ["--apply"], f.sb.repo, { ...f.sb.env, PATH: bin });
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^keep\s+\.worktrees\/feat\s.*could not be checked/m);
+  assert.ok(fs.existsSync(f.wt("feat")));
 });

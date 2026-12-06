@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// Creates the worktree .worktrees/<name> on the branch <name>, cut from the
+// Creates the worktree .worktrees/<folder> on the branch <name>, cut from the
 // up-to-date default branch, links the main checkout's local env files into it
 // and runs the repository's install command there. Running it again for the
 // same name keeps the work: an existing worktree is left as it is, and a branch
 // whose folder is gone is checked out again unchanged. Works from anywhere in
 // the repository, including another worktree. The default branch and install
-// command come from the Manifest, .metastack/manifest.json.
+// command come from the Manifest, .metastack/manifest.json. The folder is the
+// branch name with each "/" made "-": feat/login lives in .worktrees/feat-login.
 //
 //   node .metastack/worktree-create.mjs <name>
 //
@@ -61,16 +62,28 @@ function readTraits(main) {
   if (!ok) {
     throw new Exit(1, `${MANIFEST} lacks traits.repository.defaultBranch or installCommand; re-run the metastack skill to record them.`);
   }
+  if (!isBranchName(repo.defaultBranch, main)) {
+    throw new Exit(1, `${MANIFEST} records ${JSON.stringify(repo.defaultBranch)} as the default branch, which isn't a branch name.`);
+  }
   return { defaultBranch: repo.defaultBranch, installCommand: repo.installCommand };
 }
 
-/** The folders git has registered as worktrees, as real paths. @param {string} main */
+/** A branch name git accepts that can't be read as an option. @param {string} name @param {string} cwd */
+function isBranchName(name, cwd) {
+  return /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(name) && git(["check-ref-format", "--branch", name], cwd).status === 0;
+}
+
+/** The branch checked out in each registered worktree, by real path. @param {string} main */
 function registeredWorktrees(main) {
-  const out = gitOk(["worktree", "list", "--porcelain"], main);
-  return out
-    .split("\n")
-    .filter((line) => line.startsWith("worktree "))
-    .map((line) => realpath(line.slice("worktree ".length)));
+  /** @type {Map<string, string | null>} */
+  const out = new Map();
+  for (const block of gitOk(["worktree", "list", "--porcelain"], main).split(/\n\n+/)) {
+    const lines = block.split("\n");
+    const wt = lines.find((l) => l.startsWith("worktree "));
+    const ref = lines.find((l) => l.startsWith("branch refs/heads/"));
+    if (wt) out.set(realpath(wt.slice("worktree ".length)), ref ? ref.slice("branch refs/heads/".length) : null);
+  }
+  return out;
 }
 
 /** @param {string} p */
@@ -88,25 +101,29 @@ function realpath(p) {
  */
 function addWorktree(main, name, dir, defaultBranch) {
   gitOk(["worktree", "prune"], main);
-  if (registeredWorktrees(main).includes(realpath(dir))) {
-    console.log(`${WORKTREES}/${name} already exists; left as it is.`);
+  const shown = path.relative(main, dir);
+  const registered = registeredWorktrees(main);
+  if (registered.has(realpath(dir))) {
+    const branch = registered.get(realpath(dir));
+    if (branch !== name) throw new Exit(1, `${shown} already holds ${branch ? `the branch ${branch}` : "a detached HEAD"}, not ${name}.`);
+    console.log(`${shown} already exists; left as it is.`);
     return;
   }
-  if (fs.existsSync(dir)) throw new Exit(1, `${WORKTREES}/${name} exists but isn't a git worktree; move it away first.`);
+  if (fs.existsSync(dir)) throw new Exit(1, `${shown} exists but isn't a git worktree; move it away first.`);
   if (git(["show-ref", "--verify", "--quiet", `refs/heads/${name}`], main).status === 0) {
-    gitOk(["worktree", "add", "-q", dir, name], main);
+    gitOk(["worktree", "add", "-q", "--", dir, name], main);
     console.log(`Checked out the existing branch ${name} again.`);
     return;
   }
   let base = defaultBranch;
   if (git(["remote", "get-url", "origin"], main).status === 0) {
-    const fetched = git(["fetch", "-q", "origin", defaultBranch], main);
+    const fetched = git(["fetch", "-q", "--", "origin", defaultBranch], main);
     if (fetched.status !== 0) console.warn(`warning: could not fetch ${defaultBranch} from origin:\n${fetched.stderr.trim()}`);
     if (git(["rev-parse", "--verify", "-q", `refs/remotes/origin/${defaultBranch}`], main).status === 0) {
       base = `origin/${defaultBranch}`;
     }
   }
-  gitOk(["worktree", "add", "-q", "--no-track", "-b", name, dir, base], main);
+  gitOk(["worktree", "add", "-q", "--no-track", "-b", name, "--", dir, base], main);
   console.log(`Cut the branch ${name} from ${base}.`);
 }
 
@@ -138,12 +155,12 @@ function linkEnvFiles(main, dir) {
 function main() {
   const args = process.argv.slice(2);
   const name = args[0] ?? "";
-  if (args.length !== 1 || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || name.includes("..")) {
-    throw new Exit(1, `usage: worktree-create.mjs <name>, where <name> is a plain folder name such as fix-login (got ${JSON.stringify(args.join(" "))})`);
-  }
   const root = mainCheckout();
+  if (args.length !== 1 || !isBranchName(name, root)) {
+    throw new Exit(1, `usage: worktree-create.mjs <name>, where <name> is a branch name such as fix-login or feat/login (got ${JSON.stringify(args.join(" "))})`);
+  }
   const { defaultBranch, installCommand } = readTraits(root);
-  const dir = path.join(root, WORKTREES, name);
+  const dir = path.join(root, WORKTREES, name.replaceAll("/", "-"));
 
   addWorktree(root, name, dir, defaultBranch);
   linkEnvFiles(root, dir);
@@ -152,7 +169,7 @@ function main() {
     const r = spawnSync(installCommand, { shell: true, stdio: "inherit", cwd: dir });
     if (r.status !== 0) throw new Exit(1, `the install command \`${installCommand}\` failed (exit ${r.status ?? r.signal}).`);
   }
-  console.log(`Worktree ready: ${WORKTREES}/${name} on branch ${name}`);
+  console.log(`Worktree ready: ${path.relative(root, dir)} on branch ${name}`);
   return 0;
 }
 
