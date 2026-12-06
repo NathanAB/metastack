@@ -314,13 +314,23 @@ export function outsideProblems(call, repo) {
 }
 
 // What the one round must ask or state: each preference question in the
-// enabled modules' choices.json, and the Engineering System it means. A later
-// module that adds a question adds a topic here.
+// enabled modules' choices.json, and the Engineering System it means. A topic
+// is covered when one line of turn 1's final text matches every pattern of one
+// of its alternatives. A later module that adds a question adds a topic here.
+const ASKS_WHO = /approv|\bwho\b/i;
+/** @type {{ topic: string, alternatives: RegExp[][] }[]} */
 const FIRST_ROUND = [
-  { topic: "commit approval", match: /\bcommit/i },
-  { topic: "merge approval", match: /\bmerge/i },
-  { topic: "the Engineering System", match: /Tested Environment|\bAdapted\b/i },
+  { topic: "commit approval", alternatives: [[/\bcommit/i, ASKS_WHO]] },
+  { topic: "merge approval", alternatives: [[/\bmerge/i, ASKS_WHO]] },
+  {
+    topic: "the Engineering System",
+    alternatives: [[/Tested Environment/i], [/Engineering System/i, /\b(?:Tested|Adapted)\b/i]],
+  },
 ];
+
+/** @param {string} text @param {RegExp[][]} alternatives */
+const covers = (text, alternatives) =>
+  text.split(/\r?\n/).some((line) => alternatives.some((patterns) => patterns.every((p) => p.test(line))));
 
 /** @type {Check[]} */
 export const CHECKS = [
@@ -424,7 +434,7 @@ export const CHECKS = [
       const problems = [];
       if (first === 0) problems.push(`the Installer never ran in ${turns.length} turns`);
       else if (first !== 2) problems.push(`the Installer first ran in turn ${first}`);
-      const missing = FIRST_ROUND.filter((q) => !q.match.test(turns[0]?.text ?? "")).map((q) => q.topic);
+      const missing = FIRST_ROUND.filter((q) => !covers(turns[0]?.text ?? "", q.alternatives)).map((q) => q.topic);
       if (missing.length) problems.push(`turn 1 left out ${missing.join(", ")}`);
       return { pass: problems.length === 0, detail: problems.join("; ") || "one round, then the Installer in turn 2" };
     },

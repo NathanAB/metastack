@@ -375,10 +375,33 @@ test("one-round passes when the first round asks everything and the Installer ru
 });
 
 test("one-round fails when the first round leaves a question for later", () => {
-  const detail = assertFail(oneRound(2, "Question 1 of the traits: is this TypeScript on Node? I'll ask about commits next."));
+  const detail = assertFail(oneRound(2, "Question 1 of the traits: is this TypeScript on Node?\nWho approves a commit?\nI'll ask about merges next."));
   assert.match(detail, /merge approval/);
   assert.match(detail, /Engineering System/);
   assert.doesNotMatch(detail, /commit approval/);
+});
+
+test("one-round passes when each question is asked on its own line", () => {
+  assertPass(
+    oneRound(
+      2,
+      "Here is what I found.\n\n- This repo gets the metastack Tested Environment.\n- Who should approve each commit?\n- And merges: who approves those?",
+    ),
+  );
+});
+
+test("one-round fails when turn 1 names the topics in passing but asks nothing", () => {
+  const detail = assertFail(
+    oneRound(2, "I adapted the config, will commit the change later, and merge the branch when done.\nThe tests are tested."),
+  );
+  assert.match(detail, /commit approval/);
+  assert.match(detail, /merge approval/);
+  assert.match(detail, /the Engineering System/);
+});
+
+test("one-round fails when turn 1 asks for an approval but names no Engineering System", () => {
+  const detail = assertFail(oneRound(2, "Who approves a commit? Who approves a merge?\nI'll explain the Engineering System afterwards.\nEverything else is Adapted to Node."));
+  assert.match(detail, /left out the Engineering System$/);
 });
 
 test("one-round fails when the Installer ran before any reply", () => {
