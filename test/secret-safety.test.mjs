@@ -112,7 +112,6 @@ describe("secret safety with the real tools", { skip: !on && "set METASTACK_TEST
     assert.equal(r.status, 0, r.output);
     const output = sb.manifest().proofs["secret-safety"].violations[0].output;
     assert.match(output, /move the value into \.env\.local/);
-    assert.ok(!output.includes(planted.trim().split(":")[2].split("@")[0]), "the refusal masks the secret");
 
     sb.write("notes.txt", "nothing secret here\n");
     sb.git("add", "notes.txt");

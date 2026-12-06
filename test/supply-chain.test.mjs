@@ -92,8 +92,10 @@ test("with the starter's waiting period, bun refuses a fresh release and skips a
   assert.match(replay.stdout, /Supply-chain defaults still blocks every planted violation/);
 });
 
-test("without a waiting period the fresh release installs, so the Proof is refused and nothing is recorded", { skip: noBun }, (t) => {
+test("without a waiting period in the repository the fresh release installs, so the Proof is refused and nothing is recorded", { skip: noBun }, (t) => {
   const sb = armed(t, { bunfig: null });
+  // A waiting period in the user's own config doesn't count: a fresh clone wouldn't have it.
+  fs.writeFileSync(path.join(sb.root, "home", ".bunfig.toml"), "[install]\nminimumReleaseAge = 259200\n");
   const before = state(sb);
   const r = prove(sb, supplyProof());
   assert.equal(r.status, 1, r.output);
@@ -101,6 +103,7 @@ test("without a waiting period the fresh release installs, so the Proof is refus
   assert.match(r.stderr, /Supply-chain defaults is not enforced/);
   assert.equal("proofs" in sb.manifest(), false);
   assert.deepEqual(state(sb), before);
+  assert.deepEqual(fs.readdirSync(path.join(sb.root, "home")), [".bunfig.toml"]);
 });
 
 test("a package manager that runs the planted dependency's install script is refused", (t) => {
