@@ -240,6 +240,8 @@ const SESSION_FILES = {
   sharedTmp: [
     `cc-socks-${process.getuid?.() ?? 0}/`, // its sandbox's proxy sockets, one folder per user, which CLAUDE_CODE_TMPDIR doesn't move (seen in a full run)
     /^claude-[0-9a-f]+-cwd$/, // its Bash tool's record of the shell's working folder (seen in a full run)
+    "cc-socks/", // other sessions' sandbox sockets, from sessions without CLAUDE_CODE_TMPDIR; the run's own go to TMPDIR/cc-socks/ (seen in a full run)
+    /^zsh[A-Za-z0-9]{6}$/, // zsh's heredoc temp files from other shells on the machine; the agent's go to TMPDIR through TMPPREFIX (seen in a full run)
   ],
 };
 

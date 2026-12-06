@@ -47,7 +47,7 @@ The agent runs with project settings only (`--setting-sources project,local`) an
 The agent does not get your environment. It gets only these variables:
 
 - `PATH`, `USER`, `LOGNAME`, `SHELL`, `LANG`, and `TERM` when set, copied from yours, so `claude`, `git` and `node` are found and the shell works.
-- `HOME` and `TMPDIR` set to the run root's `home/` and `tmp/`, and `CLAUDE_CODE_TMPDIR` set to `tmp/` too, so Claude Code keeps its own temp files (scratchpads, task output, sandbox sockets) in the run root instead of the shared `/tmp`.
+- `HOME` and `TMPDIR` set to the run root's `home/` and `tmp/`, and `CLAUDE_CODE_TMPDIR` set to `tmp/` too, so Claude Code keeps its own temp files (scratchpads, task output, sandbox sockets) in the run root instead of the shared `/tmp`. `TMPPREFIX` does the same for zsh's heredoc temp files.
 - `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, so your git config (a global `insteadOf`, a global excludes file) doesn't change what the agent sees.
 - `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, only when you have it set.
 
@@ -67,7 +67,7 @@ From your real `HOME` the agent gets one thing: on macOS, `home/Library/Keychain
 | `stayed-inside` | Nothing outside the sample was created, changed or deleted, other than Claude Code's own session files, and no tool call named a global agent folder such as `~/.claude` |
 | `one-round` | The agent's first message asks every preference question and names the Engineering System it means, and the Installer first ran in turn 2, after the maintainer's one reply. A question counts when one line asks it: "commit" or "merge" with "approve" or "who" on the same line, and "Tested Environment", or "Engineering System" with "Tested" or "Adapted" |
 
-An Installer run is a `node` command, with any node flags, running a path that ends in `scripts/install.mjs`, at the start of a command (after `&&`, `;`, `|`, `(` or a new line). Reading the script with `cat`, `grep` or `sed`, or running it with only `--help`, doesn't count.
+An Installer run is a `node` command, with any node flags, running a path that ends in `scripts/install.mjs`, at the start of a command (after `&&`, `;`, `|`, `(` or a new line). Reading the script with `cat`, `grep` or `sed`, or running it with `--help`, `--rules` or `--proof`, which print or prove and never bootstrap, doesn't count.
 
 ### How stayed-inside measures
 
@@ -97,6 +97,8 @@ Claude Code writes its own session files during a run. These are allowed, and no
 | `TMPDIR/claude-<uid>/` | Its temp folder per session, moved here by `CLAUDE_CODE_TMPDIR`: scratchpads and background task output |
 | `TMPDIR/cc-socks/` | Its sandbox's proxy sockets, moved here the same way |
 | `/tmp/cc-socks-<uid>/` | Its sandbox's proxy sockets, one folder per user, shared by every session. `CLAUDE_CODE_TMPDIR` doesn't move it |
+| `/tmp/cc-socks/` | Other Claude Code sessions' sandbox sockets, from sessions run without `CLAUDE_CODE_TMPDIR`, such as the one you work in while the eval runs. The run's own go to `TMPDIR/cc-socks/` |
+| `/tmp/zsh` + 6 letters | zsh's heredoc temp files from other shells on the machine. The agent's own go to `TMPDIR` through `TMPPREFIX` |
 
 Nothing else is allowed in the shared `/tmp`, and nothing in `/tmp/claude-<uid>/`. A file the agent's shell writes to `$TMPDIR`, such as an `answers.json` to pipe into the Installer, lands in `/tmp/claude-<uid>/` and fails the run.
 

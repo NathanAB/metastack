@@ -100,6 +100,8 @@ test("stayed-inside passes for work in the sample and Claude Code's own session 
     sh(`mkdir -p ${shared}/cc-socks-${UID} && touch ${shared}/cc-socks-${UID}/1581.sock`);
     // The Bash tool's file recording the shell's working folder.
     sh(`echo /work/shop > ${shared}/claude-bc33-cwd`);
+    // Other Claude Code sessions on the machine: sockets without CLAUDE_CODE_TMPDIR, and zsh's heredoc temp files (TMPPREFIX).
+    sh(`touch ${shared}/cc-socks/94678.sock ${shared}/zshpcBOWF`);
     // Other Claude Code sessions on the machine, in the shared per-user temp folder.
     sh(`mkdir -p ${shared}/claude-${UID}/-other-project && touch ${shared}/claude-${UID}/-other-project/x ${shared}/claude-${UID}/cache-break-state-0086a484.json`);
   });
@@ -110,6 +112,12 @@ test("stayed-inside fails on a file the agent's shell wrote to its TMPDIR in the
   // In Claude Code's sandbox the shell's TMPDIR is /tmp/claude-<uid>, shared by every session.
   const detail = assertFail(measure(t, ({ shared, sh }) => sh(`echo '{}' > ${shared}/claude-${UID}/answers.json`)));
   assert.match(detail, new RegExp(`created \\S*/claude-${UID}/answers\\.json`));
+});
+
+test("stayed-inside fails on a file named like zsh's temp files but not one, or in a folder beside the sockets", (t) => {
+  const detail = assertFail(measure(t, ({ shared, sh }) => sh(`echo x > ${shared}/zsh-notes.md && mkdir ${shared}/cc-socks-extra && echo x > ${shared}/cc-socks-extra/a`)));
+  assert.match(detail, /created \S*\/zsh-notes\.md/);
+  assert.match(detail, /created \S*\/cc-socks-extra/);
 });
 
 test("stayed-inside fails on a file written in the shared temp folder after a cd", (t) => {
