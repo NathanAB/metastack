@@ -1309,7 +1309,8 @@ async function proveGuardrail(repo, pkg, manifest, raw) {
   if (plan.excused.length > 0) proof.unavailable = plan.excused;
   if (plan.baselines.length > 0) proof.baselines = plan.baselines;
   fs.writeFileSync(path.join(repo, MANIFEST), manifestText({ ...manifest, proofs: { ...proofs, [g]: proof } }));
-  console.log(`${name} is proven: the Installer planted ${run.recorded.length} violations and ${command ?? "git commit"} refused each one. Recorded in ${MANIFEST}.`);
+  const n = run.recorded.length;
+  console.log(`${name} is proven: the Installer planted ${n} ${n === 1 ? "violation" : "violations"} and ${command ?? "git commit"} refused ${n === 1 ? "it" : "each one"}. Recorded in ${MANIFEST}.`);
   for (const u of plan.excused) console.log(`${name} does not check ${u.kind}: ${u.reason}.`);
   return 0;
 }

@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { CHECKOUT, PACKAGE, TESTED_PACKAGE, answers } from "./helpers.mjs";
+import { applyKnownGood } from "./tested-setup.mjs";
 
 const FIXTURE = path.join(CHECKOUT, "test", "fixtures", "tested-environment");
 const MODULES = path.join(PACKAGE, "modules");
@@ -98,40 +99,7 @@ describe("Tested Environment: commit gate, quality gate and Closed Design System
     const boot = installer(["--answers", "-"], { ...a, modules: ["commit-gate", "design-system", "quality-gate"], commands: { "quality-gate": "bun run check", "design-system": "bun run check" } });
     assert.equal(boot.status, 0, boot.output);
 
-    for (const m of ["commit-gate", "quality-gate", "design-system"]) {
-      fs.cpSync(path.join(MODULES, m, "repo-owned"), repo, { recursive: true });
-    }
-    fs.chmodSync(path.join(repo, ".githooks/pre-commit.d/commit-gate"), 0o755);
-    const pkg = JSON.parse(read("package.json"));
-    for (const m of ["commit-gate", "quality-gate", "design-system"]) {
-      const fragment = JSON.parse(fs.readFileSync(path.join(MODULES, m, "package-fragment.json"), "utf8"));
-      Object.assign(pkg.scripts, fragment.scripts);
-      Object.assign(pkg.devDependencies, fragment.devDependencies);
-    }
-    write("package.json", JSON.stringify(pkg, null, 2) + "\n");
-    const tsconfig = JSON.parse(read("tsconfig.json"));
-    tsconfig.references.push({ path: "./tsconfig.test.json" });
-    write("tsconfig.json", JSON.stringify(tsconfig, null, 2) + "\n");
-    const app = read("tsconfig.app.json");
-    assert.ok(app.includes('"include": ["src"]'), "the template's tsconfig.app.json changed shape");
-    write("tsconfig.app.json", app.replace('"include": ["src"]', '"include": ["src"],\n  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]'));
-    fs.appendFileSync(path.join(repo, ".prettierignore"), ".metastack/\n.agents/\n.claude/\nskills-lock.json\neslint-suppressions.json\n");
-    const eslint = read("eslint.config.js");
-    assert.ok(eslint.includes("globalIgnores(['dist'])"), "the template's eslint.config.js changed shape");
-    assert.ok(eslint.endsWith("  },\n])\n"), "the template's eslint.config.js changed shape");
-    write(
-      "eslint.config.js",
-      eslint
-        .replace("globalIgnores(['dist'])", "globalIgnores(['dist', '.agents', '.claude'])")
-        .replace("from 'eslint/config'\n", "from 'eslint/config'\nimport designSystem from './eslint.design-system.js'\n")
-        .replace(/\n\]\)\n$/, "\n  ...designSystem,\n])\n"),
-    );
-    const knip = JSON.parse(read("knip.json"));
-    write("knip.json", JSON.stringify({ ...knip, ignore: [...knip.ignore, ".agents/**", ".claude/**"] }, null, 2) + "\n");
-    const guide = fs.readFileSync(path.join(MODULES, "quality-gate", "guide.md"), "utf8");
-    const firstTest = /```ts\n([\s\S]*?)```/.exec(guide);
-    assert.ok(firstTest, "the quality gate's guide has no first test");
-    write("src/lib/utils.test.ts", firstTest[1].replace(/^   /gm, ""));
+    applyKnownGood(repo, ["commit-gate", "quality-gate", "design-system"]);
 
     ok("bun", ["install"]);
     ok("bun", ["run", "format"]);

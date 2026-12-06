@@ -4,6 +4,6 @@
     "check:staged": "lint-staged --no-stash --quiet --continue-on-error"
   },
   "devDependencies": {
-    "lint-staged": "^17.7.0"
+    "lint-staged": "^17.6.3"
   }
 }
