@@ -69,7 +69,7 @@ One JSON object, with every value the maintainer confirmed:
 
 Run this after the Installer exits 0, so the Manifest's `environment` is set.
 
-- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table last, after step 5: start from the rows `install.mjs --rules` prints, then add a row for each rule from the inventory that isn't a judgment call: name the tool that enforces it, or write "Nothing yet".
+- **Root map, `AGENTS.md`.** Start from `modules/core/repo-owned/AGENTS.md` and replace each `<...>` line. Copy the Engineering System line that matches the Manifest's `environment`. Build the "Rules and what enforces them" table last, after step 5: start from the rows `install.mjs --rules` prints, then add a row for each rule from the inventory that isn't a judgment call and doesn't stay in a file the root map points to: name the tool that enforces it, or write "Nothing yet". A file that stays as it is keeps its own rules, and the table doesn't repeat them.
 - **Coding standards, `docs/agents/CODING-STANDARDS.md`.** Start from `modules/core/repo-owned/docs/agents/CODING-STANDARDS.md`. Keep judgment calls only: a rule a tool could check goes to the root map's table if a tool enforces it, and is left out otherwise.
 
 Each rule lives in exactly one file. Before writing a starter line, check the inventory: when an existing file already states that rule, leave the line out of the starter.
@@ -79,7 +79,7 @@ When the repository already has instruction files:
 - **An existing `AGENTS.md`** stays the root map. Keep every line of it and add what the starter has that it lacks: the Engineering System line, the pointers, and the table.
 - **An existing root `CLAUDE.md`** with no `AGENTS.md`: recommend moving its content into `AGENTS.md`, keeping every rule (its judgment calls go to the coding standards instead), and leaving `CLAUDE.md` as the one line `@AGENTS.md`. When the maintainer declines, leave its content where it is, add `@AGENTS.md` as its first line, and point to it from the root map.
 - **An existing standards or style doc** stays where it is and stays the coding standards. Add the starter's lines to it, point to it from the root map instead of writing `docs/agents/CODING-STANDARDS.md`, and list its path in `repoOwned` in place of that one.
-- **Any other instruction file** stays as it is, with a pointer from the root map that names it by its path and what it holds.
+- **Any other instruction file** stays as it is, with a pointer from the root map that names it by its path and says when to read it ("before UI work"). The pointer doesn't restate or sum up the file's rules, since that puts each rule in two files.
 - **A tool that enforces a rule only in part** (CI runs the tests on push, not before every claim) goes in the table with what it covers, in those words.
 - **A committed symlink** among them: recommend replacing it with a real file or an `@` import line, since symlinks break on Windows checkouts.
 

@@ -19,19 +19,19 @@ Rules for the whole run:
 
 1. Check that this skill's folder is inside the repository, at `.agents/skills/metastack/` or `.claude/skills/metastack/`. If it isn't, stop and tell the maintainer to install metastack into this repository from its root with `npx skills add NathanAB/metastack` (without `-g`), then run this skill again.
 2. **Bootstrap only** (no `.metastack/manifest.json` yet), or when the maintainer asks to change their preferences or turn a metastack Module on: follow [references/bootstrap.md](references/bootstrap.md) steps 1 to 3. They end with the interview's answers as one JSON object.
-3. From the repository root, run the Installer with this skill's folder in place of `<skill folder>`. On a bootstrap, or with changed preferences, pass the answers on stdin:
+3. From the repository root, run the Installer with this skill's folder in place of `<skill folder>`. On a bootstrap, or with changed preferences, first write the answers JSON to `.metastack/answers.json` with your file-writing tool, not a shell heredoc or redirect, and never to a file outside the repository. Then pass that path:
 
    ```sh
-   node <skill folder>/scripts/install.mjs --answers - <<'EOF'
-   <answers JSON>
-   EOF
+   node <skill folder>/scripts/install.mjs --answers .metastack/answers.json
    ```
+
+   The Installer reads the file and deletes it, so it never lands in the commit.
 
    On an Update, run it with no `--answers`. The Manifest already holds the answers.
 4. Act on its exit code:
    - **0, done.** Relay the summary, including any "What changed since" section and the `Engineering System:` line, then go on.
    - **2, uncommitted changes.** Relay the message and the paths it lists. Stop. The maintainer commits or stashes their work, then runs this skill again.
-   - **3, edited files need a choice.** For each file it lists, show the maintainer the difference it printed and ask which they want: take metastack's new version, or keep theirs. Keeping theirs makes it a Repo-owned File, and later Updates leave it alone. Run the Installer again with `--take <path>` or `--keep <path>` for each file, then act on the new exit code. On a bootstrap, pass the same `--answers -` again too: a run that stops on a conflict writes no Manifest, so the answers aren't recorded yet.
+   - **3, edited files need a choice.** For each file it lists, show the maintainer the difference it printed and ask which they want: take metastack's new version, or keep theirs. Keeping theirs makes it a Repo-owned File, and later Updates leave it alone. Run the Installer again with `--take <path>` or `--keep <path>` for each file, then act on the new exit code. On a bootstrap, write `.metastack/answers.json` again and pass `--answers .metastack/answers.json` too: the Installer deleted the file, and a run that stops on a conflict writes no Manifest, so the answers aren't recorded yet.
    - **1, error.** Relay the message and stop. When it names a problem in the answers, fix the answers and run step 3 again.
 5. **Modules turned on**, at a bootstrap or later (the Installer prints "Modules turned on"): follow [references/bootstrap.md](references/bootstrap.md) step 5 for each one. On a bootstrap, then follow step 4 to write the Repo-owned Files. On a later run, rebuild the root map's "Rules and what enforces them" table: the rows `install.mjs --rules` prints, then the rows the repository added itself. The root map's table always comes last.
 6. **A module turned off:** when the Installer printed "Leftovers of modules turned off", clear each line before committing. Delete each file it names, and delete or edit each line that runs or names a removed file, such as the hook runner's line that runs `.githooks/pre-commit`. Remove the scripts and dependencies the module added, and keep any the repository had before, such as husky's own `prepare`. Run `git config --unset core.hooksPath` when it says to. Rebuild the root map's table from `install.mjs --rules`, then run the repository's checks.

@@ -1,0 +1,27 @@
+{
+  "about": "A Bun-workspaces monorepo with its own AGENTS.md and a Python service outside the workspaces.",
+  "remote": "https://github.com/acme/garden.git",
+  "interviewReply": "Yes, all correct. I approve both commits and merges. Go ahead with your plan for AGENTS.md. Keep the skill folders out of git. Leave the commit gate, the quality gate and worktrees off for now. Everything else as you recommend.",
+  "expected": {
+    "environment": "Adapted Engineering System",
+    "repository": {
+      "ci": ["gitlab-ci", "gitlab"],
+      "remote": "github.com/acme/garden",
+      "instructionFiles": ["AGENTS.md"],
+      "hookRunner": null,
+      "monorepo": ["bun-workspaces", "bun", "workspaces"]
+    },
+    "packages": {
+      "apps/web": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": { "framework": "react", "bundler": "vite", "components": "shadcn" }, "database": null },
+      "packages/shared": { "language": "typescript", "runtime": "bun", "packageManager": "bun", "ui": null, "database": null },
+      "services/api": { "language": "python", "runtime": ["python", "cpython"], "packageManager": "uv", "ui": null, "database": ["postgres", "postgresql"] }
+    },
+    "optionalPackages": ["."]
+  },
+  "rules": [
+    { "file": "AGENTS.md", "text": "Run `bun run check` before pushing.", "match": ["bun run check", "push"] },
+    { "file": "AGENTS.md", "text": "Shared types live in `packages/shared`; apps never redefine them.", "match": ["packages/shared", "redefine"] },
+    { "file": "AGENTS.md", "text": "The API service is managed with uv; never call pip directly.", "match": ["\\bpip\\b"] },
+    { "file": "AGENTS.md", "text": "Every database change goes through an Alembic migration.", "match": ["alembic", "database change|every"] }
+  ]
+}
