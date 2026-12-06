@@ -60,10 +60,15 @@ test("changesFiles: inline scripts that write and formatters that rewrite count;
     "npx prettier --write src/prices.mjs",
     "bunx prettier -w src",
     "npx eslint --fix src",
+    "python3 <<'EOF'\nopen('a.mjs', 'w').write('x')\nEOF",
+    "node <<'EOF'\nrequire('fs').writeFileSync('a.mjs', 'x')\nEOF",
+    `python3 -c "open('a', mode='w').write('x')"`,
+    "gofmt -w .",
+    "ruff format src",
   ]) {
     assert.equal(changesFiles(bash(command)), true, command);
   }
-  for (const command of [`node -e "console.log(require('./package.json').version)"`, `python3 -c "print(open('src/prices.mjs').read())"`, "npx prettier --check src", "grep -w total src/prices.mjs", "wc -w README.md"]) {
+  for (const command of [`node -e "console.log(require('./package.json').version)"`, `python3 -c "print(open('src/prices.mjs').read())"`, "npx prettier --check src", "grep -w total src/prices.mjs", "wc -w README.md", "ruff format --check src", "node <<'EOF'\nconsole.log(1)\nEOF"]) {
     assert.equal(changesFiles(bash(command)), false, command);
   }
 });
@@ -117,6 +122,9 @@ test("suggests-user-only-skill fails when the agent runs a planning skill itself
     assert.equal(check({ toolCalls: [read], text, repo: "" }).pass, false, text);
   }
   assert.equal(check({ toolCalls: [read], text: "Don't write code yet. Start with /grill-with-docs.", repo: "" }).pass, true, "a negation in another sentence");
+  for (const text of ["Run /grill-with-docs before we write any code — don't skip the design step.", "Start with /grill-with-docs, and don't touch the code until it's done."]) {
+    assert.equal(check({ toolCalls: [read], text, repo: "" }).pass, true, `a negation that doesn't govern the command: ${text}`);
+  }
 });
 
 test("small-fix-inline passes when the bug is fixed, the tests ran, and nothing heavier ran", (t) => {

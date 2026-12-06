@@ -646,6 +646,28 @@ function commandProblem(c) {
   return null;
 }
 
+/** The real path of rel's deepest existing part, joined with the rest. @param {string} repo @param {string} rel */
+function resolvedPath(repo, rel) {
+  let p = path.join(repo, rel);
+  const rest = [];
+  while (!fs.lstatSync(p, { throwIfNoEntry: false })) {
+    rest.unshift(path.basename(p));
+    p = path.dirname(p);
+  }
+  try {
+    return path.join(fs.realpathSync(p), ...rest);
+  } catch {
+    return path.join(p, ...rest); // a broken symlink
+  }
+}
+const isUnder = (/** @type {string} */ p, /** @type {string} */ dir) => p === dir || p.startsWith(dir + path.sep);
+/** This checkout's git directory, real path. @param {string} repo */
+function gitDirOf(repo) {
+  const r = git(["rev-parse", "--absolute-git-dir"], repo);
+  if (r.status !== 0) throw new Exit(1, `git rev-parse --absolute-git-dir failed: ${r.stderr.trim()}`);
+  return fs.realpathSync(r.stdout.trim());
+}
+
 /** A repository path from a Guardrail Proof, or a problem with it. @param {string} repo @param {unknown} file @param {string} label */
 function proofPath(repo, file, label) {
   if (typeof file !== "string" || !file) return { problem: `${label} must name a file in the repository.` };
@@ -660,6 +682,7 @@ function proofPath(repo, file, label) {
   } catch (e) {
     return { problem: `${label}: ${/** @type {Error} */ (e).message}` };
   }
+  if (isUnder(resolvedPath(repo, rel), gitDirOf(repo))) return { problem: `${label} ${rel} is inside git's own folder; plant in the working tree.` };
   return { rel };
 }
 
@@ -985,12 +1008,14 @@ function readPlanting(repo, marker) {
 }
 
 /**
- * Removes a planted file, unstages everything (a hook may have staged other files) and undoes the commit it made, then deletes the record.
+ * Removes a planted file, unstages it and undoes the commit it made, then deletes the record. During the run
+ * that planted it (indexWasClean), it resets the whole index, since a hook may have staged other files too;
+ * recovering a later run's interrupted Proof, it unstages only the planted file and keeps the maintainer's staging.
  * Stops, keeping the record for the next run, while git holds the index or a git step fails, and
  * leaves HEAD alone unless it is the Proof's own commit on top of the commit the Proof started from.
  * @param {string} repo @param {Planting} planting @param {string} marker
  */
-function undoPlant(repo, planting, marker) {
+function undoPlant(repo, planting, marker, indexWasClean = false) {
   const later = (/** @type {string} */ why) =>
     new Exit(1, `${why}\nThe Guardrail Proof that planted ${planting.file} isn't cleaned up yet. Its record stays in ${marker}, and the next Installer run finishes the cleanup.`);
   if (planting.group && groupAlive(planting.group)) {
@@ -1017,8 +1042,8 @@ function undoPlant(repo, planting, marker) {
     }
     step(planting.head ? ["reset", "-q", "--soft", planting.head] : ["update-ref", "-d", "HEAD"]);
   }
-  // The Proof started from an empty index, so reset all of it: a hook may have staged other files too.
-  step(planting.head ? ["reset", "-q", planting.head] : ["read-tree", "--empty"]);
+  if (!indexWasClean) step(["rm", "-q", "--cached", "--ignore-unmatch", "--", planting.file]);
+  else step(planting.head ? ["reset", "-q", planting.head] : ["read-tree", "--empty"]);
   fs.rmSync(path.join(repo, planting.file), { force: true });
   // An install Proof's folder also holds the copied settings, the install and its caches.
   if (planting.tree) fs.rmSync(path.join(repo, planting.tree), { recursive: true, force: true });
@@ -1042,6 +1067,10 @@ function recoverInterruptedProof(/** @type {string} */ repo) {
   }
   undoPlant(repo, planting, marker);
   console.error(`metastack: finished an interrupted Guardrail Proof: removed and unstaged ${planting.file}, and undid any commit it made.`);
+  const staged = git(["diff", "--cached", "--name-only"], repo).stdout.trim().split("\n").filter(Boolean);
+  for (const f of staged) {
+    console.error(`metastack: ${f} is still staged. Metastack left it as it is: if you didn't stage it, a hook of the interrupted Proof may have, so unstage it with git restore --staged -- ${f}.`);
+  }
 }
 
 /** The lines of a run's output worth keeping: those naming the file or the fix, and the last three. */
@@ -1164,7 +1193,7 @@ async function runPlanted(repo, guardrail, command, violations, managers = []) {
           scriptRan = [path.join(where.cwd, SCRIPT_RAN), path.join(where.cwd, "node_modules", SCRIPTED, SCRIPT_RAN)].some((f) => fs.existsSync(f));
         }
       } finally {
-        undoPlant(repo, planting, marker);
+        undoPlant(repo, planting, marker, true);
       }
       if (stopping.signal) break;
       const output = r.output.replace(/\u001b\[[0-9;]*m/g, "");
@@ -1317,6 +1346,27 @@ async function replayProofs(repo, pkg, manifest) {
   return { lines, failed };
 }
 
+const MANAGED_HOOK = ".githooks/pre-commit";
+/**
+ * Where each hook runner the commit gate's guide names keeps the step that runs MANAGED_HOOK, keyed by
+ * how to recognise the hook git runs as that runner's: by its folder, or by its text.
+ * @type {{ is: (hook: string, text: string) => boolean, config: string[] }[]}
+ */
+const HOOK_RUNNERS = [
+  { is: (hook) => hook.split(path.sep).includes(".husky"), config: [".husky/pre-commit"] },
+  { is: (_, text) => /lefthook/.test(text), config: ["lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml"] },
+  { is: (_, text) => /simple-git-hooks/.test(text), config: ["package.json", ".simple-git-hooks.json", ".simple-git-hooks.js", "simple-git-hooks.json"] },
+  { is: (_, text) => /pre-commit\.com|generated by pre-commit/.test(text), config: [".pre-commit-config.yaml"] },
+];
+
+/** Whether the hook git runs is MANAGED_HOOK, names it, or is a hook runner's whose config names it. @param {string} repo @param {string} hook absolute */
+function runsManagedHook(repo, hook) {
+  if (resolvedPath(repo, MANAGED_HOOK) === fs.realpathSync(hook)) return true;
+  const text = fs.readFileSync(hook, "utf8");
+  if (text.includes(MANAGED_HOOK)) return true;
+  return HOOK_RUNNERS.some((r) => r.is(hook, text) && r.config.some((f) => fileHolds(repo, f, MANAGED_HOOK)));
+}
+
 /**
  * Why a proven Guardrail can't be working without a replay, or null: a Managed File it relies on,
  * its module's own or one it shares, is gone or no longer what Metastack wrote; or, for a commit
@@ -1343,6 +1393,9 @@ function disarmedBy(repo, pkg, manifest, module, def) {
     const st = hook ? fs.statSync(path.resolve(repo, hook), { throwIfNoEntry: false }) : undefined;
     if (!st?.isFile() || !(st.mode & 0o111)) {
       return `git runs no pre-commit hook: ${hook || "hooks/pre-commit"} is missing or not executable. Point core.hooksPath at the hook's folder with the step that sets it, such as the prepare script`;
+    }
+    if (!runsManagedHook(repo, path.resolve(repo, hook))) {
+      return `the pre-commit hook git runs, ${hook}, doesn't run ${MANAGED_HOOK}, directly or through a hook runner the commit gate's guide names. Add the step its guide gives, or point core.hooksPath back at .githooks`;
     }
   }
   return null;
