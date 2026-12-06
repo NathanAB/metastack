@@ -26,10 +26,11 @@ export const TESTED_PACKAGE = Object.freeze({
 /**
  * What the Bootstrap Skill hands the Installer after the interview, for a
  * single-package repository on the Tested Environment.
- * @param {{ packages?: Record<string, object>, choices?: Record<string, string>, repository?: object, repoOwned?: string[] }} [over]
+ * @param {{ packages?: Record<string, object>, choices?: Record<string, string>, repository?: object, repoOwned?: string[], modules?: string[] }} [over]
  */
 export function answers(over = {}) {
   return {
+    ...(over.modules ? { modules: over.modules } : {}),
     traits: {
       repository: over.repository ?? { ci: null, remote: null, instructionFiles: [], hookRunner: null, monorepo: null },
       packages: over.packages ?? { ".": TESTED_PACKAGE },
@@ -175,6 +176,9 @@ export function snapshot(dir, exclude) {
 export function guideFor(source, choices) {
   const defs = JSON.parse(fs.readFileSync(path.join(PACKAGE, "modules", "core", "choices.json"), "utf8"));
   return Buffer.from(
-    source.toString().replace(/\{\{metastack:([a-z0-9-]+)\}\}/g, (_, name) => defs[name].values[choices[name]]),
+    source
+      .toString()
+      .replace("{{metastack:sections}}\n\n", "")
+      .replace(/\{\{metastack:([a-z0-9-]+)\}\}/g, (_, name) => defs[name].values[choices[name]]),
   );
 }
