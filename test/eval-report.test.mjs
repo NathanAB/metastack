@@ -1,7 +1,7 @@
 // Pass rates, the minimum, and the printed report. No agent runs here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { belowMinimum, formatReport, summarize } from "../evals/bootstrap/report.mjs";
+import { belowMinimum, formatReport, releaseLine, summarize } from "../evals/bootstrap/report.mjs";
 
 /** @typedef {import("../evals/bootstrap/report.mjs").RunResult} RunResult */
 
@@ -93,4 +93,26 @@ test("the report says so when no run completed", () => {
   const out = formatReport({ results: ERRORS, min: 0.8, wallMs: 0 });
   assert.match(out, /No run completed/);
   assert.doesNotMatch(out, /Every check met the minimum/);
+});
+
+/** @param {string} sample @param {number} run @returns {RunResult} */
+const passing = (sample, run) => ({ sample, run, costUsd: 0, status: "checked", checks: { label: pass, rules: na } });
+
+test("the release line states the minimum, the runs, the model and the samples when every check met it", () => {
+  const results = ["shop", "ledger", "garden"].flatMap((s) => [1, 2, 3].map((n) => passing(s, n)));
+  assert.equal(
+    releaseLine({ results, min: 0.8, model: "sonnet" }),
+    "- Bootstrap evals: every check met the 80% minimum on each sample; 9 runs, 3 per sample, on sonnet; samples: garden, ledger, shop.",
+  );
+  assert.match(releaseLine({ results, min: 0.955, model: "opus" }) ?? "", /the 95% minimum/);
+});
+
+test("the release line leaves error runs out and gives the range when samples ran unevenly", () => {
+  const results = [passing("shop", 1), passing("shop", 2), passing("garden", 1), ...ERRORS];
+  assert.match(releaseLine({ results, min: 0.8, model: "sonnet" }) ?? "", /; 3 runs, 1 to 2 per sample, on sonnet; samples: garden, shop\.$/);
+});
+
+test("there is no release line when a check missed the minimum or no run completed", () => {
+  assert.equal(releaseLine({ results: RESULTS, min: 0.8, model: "sonnet" }), null);
+  assert.equal(releaseLine({ results: ERRORS, min: 0.8, model: "sonnet" }), null);
 });

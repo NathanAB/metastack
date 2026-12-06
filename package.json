@@ -8,6 +8,7 @@
   "scripts": {
     "test": "node --test \"test/*.test.mjs\"",
     "eval": "node evals/bootstrap/run.mjs",
-    "eval:routing": "node evals/routing/run.mjs"
+    "eval:routing": "node evals/routing/run.mjs",
+    "eval:update": "node evals/update/run.mjs"
   }
 }

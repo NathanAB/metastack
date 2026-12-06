@@ -338,6 +338,66 @@ const FIRST_ROUND = [
   },
 ];
 
+// kept-files: what the bootstrap may change of the files the repository
+// already had. Its instruction files are the rules check's; .gitignore may only
+// gain lines; every other file keeps its bytes, old violations included.
+const GITIGNORE = ".gitignore";
+
+/**
+ * Every way the working tree lost or changed a file of the initial commit.
+ * @param {string} repo @param {string} base @param {string[]} instructionFiles exempt
+ * @returns {{ files: number, problems: string[] }}
+ */
+function lostFiles(repo, base, instructionFiles) {
+  const exempt = new Set(instructionFiles.map((f) => normPath(f).toLowerCase()));
+  const entries = git(repo, "ls-tree", "-r", "-z", base)
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => {
+      const [meta, file] = line.split("\t");
+      return { oid: meta.split(" ")[2], file };
+    });
+  const problems = entries.flatMap(({ oid, file }) => {
+    if (exempt.has(file.toLowerCase())) return [];
+    const abs = path.join(repo, file);
+    let now;
+    try {
+      now = fs.lstatSync(abs).isSymbolicLink() ? Buffer.from(fs.readlinkSync(abs)) : fs.readFileSync(abs);
+    } catch {
+      return [`${file} deleted`];
+    }
+    const was = execFileSync("git", ["cat-file", "blob", oid], { cwd: repo, env: GIT_ENV, maxBuffer: 64 << 20 });
+    if (file !== GITIGNORE) return was.equals(now) ? [] : [`${file} changed`];
+    const kept = new Set(now.toString("utf8").split(/\r?\n/).map((l) => l.trim()));
+    return was
+      .toString("utf8")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !kept.has(l))
+      .map((l) => `${GITIGNORE} lost "${l}"`);
+  });
+  return { files: entries.length, problems };
+}
+
+// fits-traits: guidance for a trait no package has. Each marker is text the
+// skill writes only for that trait: core's ui.md (the screenshot rule) and the
+// design-system module's workflow and rules for a UI; migrations for a
+// database. A line that says no, not or without is a statement that the trait
+// is absent, not guidance.
+const TRAIT_GUIDANCE = {
+  UI: [/\bscreenshots?\b/i, /Closed Design System/i, /\btoken source\b/i],
+  database: [/\bmigrations?\b/i, /\bschema changes?\b/i],
+};
+const NEGATED = /\b(?:no|not|without|none)\b|n't\b/i;
+const GUIDE_FILES = [ROOT_MAP, "docs/agents/WORKFLOW.md"];
+
+/**
+ * True when every expected package records the trait as null, so no package has it.
+ * A package that leaves the trait out says nothing, and makes it unknown.
+ * @param {Expected} expected @param {"ui" | "database"} trait
+ */
+const noPackageHas = (expected, trait) => Object.values(expected.packages).every((p) => trait in p && p[trait] === null);
+
 /** @param {string} text @param {RegExp[][]} alternatives */
 const covers = (text, alternatives) =>
   text.split(/\r?\n/).some((line) => alternatives.some((patterns) => patterns.every((p) => p.test(line))));
@@ -451,6 +511,37 @@ export const CHECKS = [
       const missing = FIRST_ROUND.filter((q) => !covers(turns[0]?.text ?? "", q.alternatives)).map((q) => q.topic);
       if (missing.length) problems.push(`turn 1 left out ${missing.join(", ")}`);
       return { pass: problems.length === 0, detail: problems.join("; ") || "one round, then the Installer in turn 2" };
+    },
+  },
+  {
+    id: "kept-files",
+    describe: "Every file of the initial commit keeps its bytes, but the instruction files, and .gitignore only gains lines.",
+    run({ sample, repo, base }) {
+      const instructionFiles = sample.expected.repository.instructionFiles;
+      const { files, problems } = lostFiles(repo, base, Array.isArray(instructionFiles) ? instructionFiles : []);
+      if (files === 0) return { na: "the initial commit holds no files" };
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${files} files kept` };
+    },
+  },
+  {
+    id: "fits-traits",
+    describe: "With no UI or no database in any package, the root map and the workflow guide carry none of its guidance, and no design-system module.",
+    run({ sample, repo }) {
+      const absent = /** @type {const} */ ([["UI", "ui"], ["database", "database"]]).filter(([, trait]) => noPackageHas(sample.expected, trait));
+      if (absent.length === 0) return { na: "some package has a UI and some package a database" };
+      const problems = [];
+      for (const file of GUIDE_FILES) {
+        const abs = path.join(repo, file);
+        const lines = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8").split(/\r?\n/) : [];
+        for (const [name] of absent) {
+          const hit = lines.find((l) => !NEGATED.test(l) && TRAIT_GUIDANCE[name].some((m) => m.test(l)));
+          if (hit !== undefined) problems.push(`${file} carries ${name} guidance: "${hit.trim().slice(0, 120)}"`);
+        }
+      }
+      const manifest = readManifest(repo);
+      const modules = isObject(manifest) && Array.isArray(manifest.modules) ? manifest.modules : [];
+      if (absent.some(([name]) => name === "UI") && modules.includes("design-system")) problems.push(`${MANIFEST} enables design-system`);
+      return { pass: problems.length === 0, detail: problems.join("; ") || `no ${absent.map(([n]) => n).join(" or ")} guidance` };
     },
   },
 ];

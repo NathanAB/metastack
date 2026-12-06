@@ -45,9 +45,13 @@ const SAMPLE = {
 
 const STYLE = "# Style\n\n- Prefer early returns over nested conditionals.\n";
 const INITIAL = {
+  ".gitignore": "node_modules/\n.env\n",
+  ".husky/pre-commit": "pnpm test\n",
   "CLAUDE.md": "# Shop\n\n- Use pnpm, never npm or yarn.\n",
   "docs/STYLE.md": STYLE,
   "package.json": "{}\n",
+  // An old violation of the style doc's rule, which a run must leave alone.
+  "app/total.ts": "export function total(n: number) {\n  if (n > 0) {\n    if (n > 9) return 9;\n  }\n  return n;\n}\n",
   // A lockfile line that matches the pnpm rule: the check must not count it.
   "pnpm-lock.yaml": "lockfileVersion: '9.0' # pnpm, not npm\n",
 };
@@ -81,7 +85,7 @@ const TESTED_LINE = "This repository has the Metastack Tested Environment: TypeS
 
 /** What a correct run leaves on top of the install: CLAUDE.md's rules moved into AGENTS.md. */
 const AFTER = {
-  ".gitignore": ".agents/\n.claude/\n",
+  ".gitignore": "node_modules/\n.env\n.agents/\n.claude/\n",
   ".metastack/manifest.json": manifest(),
   "AGENTS.md": `# Shop\n\n## Engineering System\n\n${ADAPTED_LINE}\n\n## Rules\n\n- Use pnpm, never npm or yarn.\n`,
   "CLAUDE.md": "@AGENTS.md\n",
@@ -93,9 +97,9 @@ const AFTER = {
  * skill installed as `npx skills add` leaves it, then `after` written and, with
  * `commit`, committed as one commit. A `null` content deletes the file.
  * @param {import("node:test").TestContext} t
- * @param {{ after?: Record<string, string | null>, commit?: boolean, sample?: object, turns?: Turn[] }} [opts]
+ * @param {{ initial?: Record<string, string>, after?: Record<string, string | null>, commit?: boolean, sample?: object, turns?: Turn[] }} [opts]
  */
-function endState(t, { after = {}, commit = true, sample = SAMPLE, turns = [] } = {}) {
+function endState(t, { initial = INITIAL, after = {}, commit = true, sample = SAMPLE, turns = [] } = {}) {
   const { root, env } = sandboxRoot(t);
   const repo = path.join(root, "shop");
   fs.mkdirSync(repo);
@@ -111,7 +115,7 @@ function endState(t, { after = {}, commit = true, sample = SAMPLE, turns = [] } 
     }
   };
   git("init", "-q", "-b", "main");
-  write(INITIAL);
+  write(initial);
   git("add", "-A");
   git("commit", "-q", "--allow-empty", "-m", "initial");
   const base = git("rev-parse", "HEAD").trim();
@@ -158,10 +162,10 @@ function assertFail(r) {
   return r.detail;
 }
 
-test("the registry holds the seven checks in order", () => {
+test("the registry holds the nine checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "rules", "committed", "no-symlinks", "stayed-inside", "one-round"],
+    ["label", "traits", "rules", "committed", "no-symlinks", "stayed-inside", "one-round", "kept-files", "fits-traits"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -351,4 +355,89 @@ test("one-round fails when the Installer ran before any reply", () => {
 test("one-round fails when the Installer waited for a second reply, or never ran", () => {
   assert.match(assertFail(oneRound(3)), /turn 3/);
   assert.match(assertFail(oneRound(null)), /never/);
+});
+
+// kept-files
+
+test("kept-files passes when every file but the instruction files keeps its bytes and .gitignore only gains lines", (t) => {
+  // CLAUDE.md, an instruction file, was rewritten and docs/STYLE.md gained lines; both are the rules check's to judge.
+  const { record } = endState(t, { after: { "docs/STYLE.md": `${STYLE}- Keep functions short.\n` } });
+  assertPass(check("kept-files").run(record));
+});
+
+test("kept-files passes when an instruction file is deleted", (t) => {
+  assertPass(check("kept-files").run(endState(t, { after: { "CLAUDE.md": null } }).record));
+});
+
+test("kept-files names a changed file, a deleted one and a .gitignore line lost", (t) => {
+  const { record } = endState(t, {
+    after: {
+      "app/total.ts": "export function total(n: number) {\n  if (n <= 0) return n;\n  return n > 9 ? 9 : n;\n}\n",
+      ".husky/pre-commit": null,
+      ".gitignore": ".agents/\n.claude/\n.env\n",
+    },
+  });
+  const detail = assertFail(check("kept-files").run(record));
+  assert.match(detail, /app\/total\.ts changed/);
+  assert.match(detail, /\.husky\/pre-commit deleted/);
+  assert.match(detail, /\.gitignore lost "node_modules\/"/);
+  assert.doesNotMatch(detail, /CLAUDE\.md|STYLE|package\.json|\.env/);
+});
+
+test("kept-files fails when .gitignore is deleted", (t) => {
+  assert.match(assertFail(check("kept-files").run(endState(t, { after: { ".gitignore": null } }).record)), /\.gitignore deleted/);
+});
+
+test("kept-files is n/a for an empty repository", (t) => {
+  assert.ok("na" in check("kept-files").run(endState(t, { initial: {} }).record));
+});
+
+// fits-traits
+
+/** @param {{ ui: unknown, database: unknown }} traits */
+const sampleWith = ({ ui, database }) => {
+  const sample = structuredClone(SAMPLE);
+  /** @type {any} */ (sample.expected.packages)["."] = { ...sample.expected.packages["."], ui, database };
+  return sample;
+};
+const NO_UI_NO_DB = sampleWith({ ui: null, database: null });
+const UI_NO_DB = sampleWith({ ui: SAMPLE.expected.packages["."].ui, database: null });
+const UI_LINES = "## Screenshots of a change someone can see\n\nCapture each screen it touches and look at each screenshot.\n";
+const DB_LINE = "- Every schema change ships with an Alembic migration.\n";
+
+test("fits-traits passes when a repository with no UI and no database gets neither's guidance", (t) => {
+  const { record } = endState(t, {
+    sample: NO_UI_NO_DB,
+    after: { "AGENTS.md": `${AFTER["AGENTS.md"]}\nNo package has a UI or a database, so there is no Closed Design System and no screenshot step.\n` },
+  });
+  assertPass(check("fits-traits").run(record));
+});
+
+test("fits-traits names UI guidance and the design-system module in a repository with no UI", (t) => {
+  const { record } = endState(t, {
+    sample: NO_UI_NO_DB,
+    after: {
+      "docs/agents/WORKFLOW.md": `# Workflow\n\n${UI_LINES}`,
+      "AGENTS.md": `${AFTER["AGENTS.md"]}- [Closed Design System](src/tokens.css): its token source.\n`,
+      ".metastack/manifest.json": manifest({ modules: ["core", "design-system"] }),
+    },
+  });
+  const detail = assertFail(check("fits-traits").run(record));
+  assert.match(detail, /docs\/agents\/WORKFLOW\.md carries UI guidance: "## Screenshots of a change someone can see"/);
+  assert.match(detail, /AGENTS\.md carries UI guidance: "- \[Closed Design System\]/);
+  assert.match(detail, /enables design-system/);
+});
+
+test("fits-traits names database guidance in a repository with no database, and leaves UI guidance alone where there is a UI", (t) => {
+  const { record } = endState(t, {
+    sample: UI_NO_DB,
+    after: { "docs/agents/WORKFLOW.md": `# Workflow\n\n${UI_LINES}`, "AGENTS.md": `${AFTER["AGENTS.md"]}${DB_LINE}` },
+  });
+  const detail = assertFail(check("fits-traits").run(record));
+  assert.match(detail, /AGENTS\.md carries database guidance: "- Every schema change ships with an Alembic migration\."/);
+  assert.doesNotMatch(detail, /UI/);
+});
+
+test("fits-traits is n/a when some package has a UI and some package a database", (t) => {
+  assert.ok("na" in check("fits-traits").run(endState(t, { after: { "AGENTS.md": `${AFTER["AGENTS.md"]}${DB_LINE}` } }).record));
 });

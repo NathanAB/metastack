@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { commitsSince, runChecks } from "./checks.mjs";
 import { outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
-import { belowMinimum, formatReport, summarize } from "./report.mjs";
+import { belowMinimum, formatReport, releaseLine, summarize } from "./report.mjs";
 import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mjs";
 
@@ -298,7 +298,9 @@ export async function main(argv, deps = REAL) {
   if (kept.length) deps.out(["\nSample copies kept:", ...kept].join("\n") + "\n");
   deps.out(`\nResults: ${resultsFile}\n`);
   const completed = results.some((r) => r.status === "checked");
-  return !completed || belowMinimum(summary, opts.min).length ? 1 : 0;
+  if (!completed || belowMinimum(summary, opts.min).length) return 1;
+  deps.out(`\n${releaseLine({ results, min: opts.min, model: opts.model })}\n`);
+  return 0;
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

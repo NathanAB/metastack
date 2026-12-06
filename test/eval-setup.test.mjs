@@ -12,7 +12,7 @@ import { PACKAGE, sandboxRoot } from "./helpers.mjs";
 const git = (repo, ...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
 
 test("the kept samples load by name, and an unknown name is an error", () => {
-  assert.deepEqual(loadSamples().map((s) => s.name), ["garden", "recipe-box", "shop"]);
+  assert.deepEqual(loadSamples().map((s) => s.name), ["garden", "ledger", "recipe-box", "shop"]);
   assert.deepEqual(loadSamples(["shop"]).map((s) => s.name), ["shop"]);
   assert.throws(() => loadSamples(["nope"]), /nope/);
 });

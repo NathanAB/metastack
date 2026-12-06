@@ -116,3 +116,23 @@ export function formatReport({ results, min, wallMs }) {
   }
   return parts.join("\n\n") + "\n";
 }
+
+/**
+ * The line a release's notes quote when every check met the minimum, or null
+ * when one did not or no run completed. Runs are completed runs: error runs are
+ * in no count. Samples ran unevenly when some ended in an error, and then the
+ * runs per sample show as a range.
+ * @param {{ results: RunResult[], min: number, model: string }} args
+ * @returns {string | null}
+ */
+export function releaseLine({ results, min, model }) {
+  const done = checked(results);
+  if (!done.length || belowMinimum(summarize(results), min).length) return null;
+  const names = [...new Set(done.map((r) => r.sample))].sort();
+  const counts = names.map((n) => done.filter((r) => r.sample === n).length);
+  const [low, high] = [Math.min(...counts), Math.max(...counts)];
+  const perSample = low === high ? `${low}` : `${low} to ${high}`;
+  // Cut, never rounded up: a 95.5% minimum is not a 96% one.
+  const percent = Math.floor(Number((min * 100).toPrecision(12)));
+  return `- Bootstrap evals: every check met the ${percent}% minimum on each sample; ${done.length} runs, ${perSample} per sample, on ${model}; samples: ${names.join(", ")}.`;
+}

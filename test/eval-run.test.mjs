@@ -82,6 +82,10 @@ test("every check met exits 0, after the runs asked for", async (t) => {
     ["garden #1", "garden #2", "shop #1", "shop #2"],
   );
   assert.match(out, /Every check met the minimum/);
+  assert.equal(
+    out.trimEnd().split("\n").at(-1),
+    "- Bootstrap evals: every check met the 80% minimum on each sample; 4 runs, 2 per sample, on sonnet; samples: garden, shop.",
+  );
   const [results] = fs.readdirSync(root).filter((f) => f.startsWith("metastack-bootstrap-results-"));
   const saved = JSON.parse(fs.readFileSync(path.join(root, results, "results.json"), "utf8"));
   assert.equal(saved.runs.length, 4);
@@ -97,6 +101,7 @@ test("one check below the minimum for one sample exits 1, even when the overall 
   }));
   assert.equal(code, 1);
   assert.match(out, /^  shop label: 3\/5 \(60\.0%\)$/m);
+  assert.doesNotMatch(out, /Bootstrap evals:/);
   assert.doesNotMatch(out, /^  overall label/m);
 });
 

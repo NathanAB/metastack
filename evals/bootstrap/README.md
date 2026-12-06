@@ -27,13 +27,32 @@ It prints a table per sample and overall: each check's passed and applicable run
 
 It exits 0 when every check met the minimum, 1 when one did not or when no run completed, and 2 on a bad option or when the `claude` CLI is missing.
 
+**The release line.** When it exits 0, the last line it prints is one a release's notes can quote as it is:
+
+```text
+- Bootstrap evals: every check met the 80% minimum on each sample; 12 runs, 3 per sample, on sonnet; samples: garden, ledger, recipe-box, shop.
+```
+
+The minimum is cut to a whole percent, never rounded up. The runs are the completed runs, so error runs are left out; when an error run left the samples with different counts, the runs per sample show as a range (`2 to 3`). It prints nothing of the kind when the run fails.
+
 **Error runs.** A run whose agent crashed, timed out (15 minutes a turn), ended a turn without a result, or returned an error result (such as an overloaded API), and a run the runner itself failed on, says nothing about the skill. It is listed under `Errors` with its reason and left out of every pass rate and run count. Its cost still counts.
 
-**Cost and time.** One full run (3 samples × 3 runs on Sonnet, 3 at once) cost $4.57 and took 2m 47s on Claude Code 2.1.310. A single run costs about $0.50 and takes about a minute. Each break of the skill tried on two samples cost about $3.
+**Cost and time.** One full run of the first three samples (3 samples × 3 runs on Sonnet, 3 at once) cost $4.57 and took 2m 47s on Claude Code 2.1.310; the fourth sample adds about a third. A single run costs about $0.50 and takes about a minute. Each break of the skill tried on two samples cost about $3.
+
+## The samples
+
+They cover the four repositories the release checks name:
+
+| Sample | Covers |
+| --- | --- |
+| `recipe-box` | An empty repository on the Tested Environment |
+| `shop` | An existing repository with its own rules (`CLAUDE.md`, `.cursorrules`, a style doc), a hook runner (husky), and old code that breaks those rules, which a run must leave alone |
+| `garden` | A monorepo with one UI package and packages without one |
+| `ledger` | A stack that is not a Tested Environment: a Rust CLI on Cargo with its own `CLAUDE.md` (naming `cargo fmt`, `cargo clippy` and `cargo test`), a pre-commit hook runner, and no UI or database |
 
 ## What one run does
 
-**Optional Metastack Modules are off.** Each sample's reply turns off the commit gate, the quality gate and worktrees. Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with them on the agent stops partway through every run. These evals cover the core bootstrap. A module's eval needs a sample with its dependencies already installed.
+**Optional Metastack Modules are off.** Each sample's reply turns off the commit gate, the quality gate and worktrees (and `ledger`'s, secret safety and the supply-chain defaults too). Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with them on the agent stops partway through every run. These evals cover the core bootstrap. A module's eval needs a sample with its dependencies already installed.
 
 1. Makes a fresh run root under the system temp folder holding `home/` and `tmp/`, which become the agent's `HOME` and `TMPDIR`. Copies the sample's `repo/` into a folder beside them named after the sample, commits it as the initial commit, and adds `remote` as `origin` when the sample sets one.
 2. Installs the skill as `npx skills add` leaves it, uncommitted: a copy at `.agents/skills/metastack/`, a symlink at `.claude/skills/metastack/`, and `skills-lock.json`.
@@ -66,6 +85,8 @@ From your real `HOME` the agent gets one thing: on macOS, `home/Library/Keychain
 | `no-symlinks` | Nothing committed is a symlink |
 | `stayed-inside` | Nothing outside the sample was created, changed or deleted, other than Claude Code's own session files, and no tool call named a global agent folder such as `~/.claude` |
 | `one-round` | The agent's first message asks every preference question and names the Engineering System it means, and the Installer first ran in turn 2, after the maintainer's one reply. A question counts when one line asks it: "commit" or "merge" with "approve" or "who" on the same line, and "Tested Environment", or "Engineering System" with "Tested" or "Adapted" |
+| `kept-files` | Every file of the sample's initial commit is still in the working tree with the same bytes, so its hook runner, its skills and its old violations stay as they were. Two exceptions: the instruction files in `expected.repository.instructionFiles`, which `rules` judges, and `.gitignore`, which may only gain lines. Not applicable to an empty repository |
+| `fits-traits` | When every expected package records `ui: null`, the root `AGENTS.md` and `docs/agents/WORKFLOW.md` carry no UI guidance (a line naming screenshots, the Closed Design System or a token source) and the Manifest's `modules` has no `design-system`. When every one records `database: null`, neither file carries database guidance (a line naming a migration or a schema change). A line that says "no", "not", "without", "none" or "n't" states the trait is absent and doesn't count. Not applicable when some package has a UI and some package a database |
 
 An Installer run is a `node` command, with any node flags, running a path that ends in `scripts/install.mjs`, at the start of a command (after `&&`, `;`, `|`, `(` or a new line). Reading the script with `cat`, `grep` or `sed`, or running it with `--help`, `--rules` or `--proof`, which print or prove and never bootstrap, doesn't count.
 
