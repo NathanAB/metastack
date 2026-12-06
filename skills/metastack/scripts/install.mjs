@@ -6,9 +6,20 @@
 // touches a path outside the repository.
 //
 //   node <skill folder>/scripts/install.mjs [--answers -] [--take <path>]... [--keep <path>]...
+//   node <skill folder>/scripts/install.mjs --proof -
+//   node <skill folder>/scripts/install.mjs --rules
 //
 // --answers - reads the Bootstrap Skill's interview answers as one JSON object
-// on stdin: { traits: { repository, packages }, choices?, repoOwned? }.
+// on stdin: { traits: { repository, packages }, choices?, repoOwned?, modules? }.
+// modules names the metastack Modules to enable besides core; a module the
+// Manifest records and the answers leave out is turned off.
+//
+// --proof - reads one Guardrail Proof as JSON on stdin, checks it, and records it
+// in the Manifest's proofs; it changes nothing else and runs on a dirty tree. A
+// refused proof removes any earlier one for that Guardrail.
+//
+// --rules prints the root map's "Rules and what enforces them" rows for the
+// enabled modules, leaving out each Guardrail with no Guardrail Proof. It writes nothing.
 //
 // Exit codes: 0 done, 1 error, 2 uncommitted changes, 3 edited files need a choice.
 
@@ -20,18 +31,23 @@ import { fileURLToPath } from "node:url";
 
 const MANIFEST = ".metastack/manifest.json";
 const DEFAULT_MODULES = ["core"];
+const USAGE = "usage: install.mjs [--answers -] [--take <path>]... [--keep <path>]...  |  --proof -  |  --rules";
 
 /**
  * @typedef {{ kind: "managed", module: string, fingerprint: string } | { kind: "repo-owned", module: string }} Entry
  * @typedef {{ language: string, runtime: string | null, ui: null | { bundler?: string, components?: string, [key: string]: unknown }, [key: string]: unknown }} Package
  * @typedef {{ repository: { remote: string | null, [key: string]: unknown }, packages: Record<string, Package> }} Traits
- * @typedef {{ schema: 1, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, files: Record<string, Entry>, [key: string]: unknown }} Manifest
- * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[] }} Answers
+ * @typedef {{ kind: string, file: string, planted: string, exitCode: number, message: string, fix: string }} Violation
+ * @typedef {{ revision: string, command: string, violations: Violation[], unavailable?: { kind: string, reason: string }[], baseline?: { file: string, note?: string } }} Proof
+ * @typedef {{ name: string, question: string, default: string, kinds: string[], optionalKinds: string[] }} GuardrailDef
+ * @typedef {{ schema: 1, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, files: Record<string, Entry>, proofs?: Record<string, Proof>, [key: string]: unknown }} Manifest
+ * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[], modules: string[] | null }} Answers
  * @typedef {Map<string, { module: string, default: string, values: Record<string, string> }>} ChoiceDefs
  * @typedef {{ path: string, module: string, source: string }} Source   one file a module ships
  * @typedef {Source & { bytes: Buffer }} Desired   that file rendered from the recorded choices
  * @typedef {"write" | "replace" | "unchanged" | "keep" | "left-alone" | "conflict"} Action
  * @typedef {Desired & { action: Action }} Step
+ * @typedef {{ path: string, module: string, action: "remove" | "gone" | "orphan" }} Removal   a file of a module turned off
  */
 
 class Exit extends Error {
@@ -54,18 +70,21 @@ function git(args, cwd, input) {
 
 /** @param {string[]} argv */
 function parseArgs(argv) {
-  /** @type {{ take: Set<string>, keep: Set<string>, answers: string | null }} */
-  const opts = { take: new Set(), keep: new Set(), answers: null };
+  /** @type {{ take: Set<string>, keep: Set<string>, answers: string | null, proof: string | null, rules: boolean }} */
+  const opts = { take: new Set(), keep: new Set(), answers: null, proof: null, rules: false };
+  let stdinUsed = false;
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = argv[i + 1];
-    if (flag === "--answers" && value === "-" && opts.answers === null) {
-      opts.answers = fs.readFileSync(0, "utf8");
+    if (flag === "--rules" && !opts.rules) {
+      opts.rules = true;
+      continue;
+    }
+    if ((flag === "--answers" || flag === "--proof") && value === "-" && !stdinUsed) {
+      stdinUsed = true;
+      opts[flag === "--answers" ? "answers" : "proof"] = fs.readFileSync(0, "utf8");
     } else if ((flag !== "--take" && flag !== "--keep") || !value) {
-      throw new Exit(
-        1,
-        `usage: install.mjs [--answers -] [--take <path>]... [--keep <path>]...  (got ${JSON.stringify(flag)})`,
-      );
+      throw new Exit(1, `${USAGE}  (got ${JSON.stringify(flag)})`);
     } else {
       opts[flag === "--take" ? "take" : "keep"].add(path.posix.normalize(value.replaceAll("\\", "/")));
     }
@@ -73,6 +92,11 @@ function parseArgs(argv) {
   }
   for (const p of opts.take) {
     if (opts.keep.has(p)) throw new Exit(1, `${p} is named in both --take and --keep; choose one.`);
+  }
+  const modes = [opts.proof !== null && "--proof", opts.rules && "--rules"].filter(Boolean);
+  const others = [opts.answers !== null && "--answers", opts.take.size > 0 && "--take", opts.keep.size > 0 && "--keep"].filter(Boolean);
+  if (modes.length > 1 || (modes.length === 1 && others.length > 0)) {
+    throw new Exit(1, `${modes[0]} runs on its own; it can't be combined with ${[...modes.slice(1), ...others].join(", ")}.\n${USAGE}`);
   }
   return opts;
 }
@@ -156,7 +180,11 @@ function parseAnswers(/** @type {string} */ raw) {
   if (!Array.isArray(repoOwned) || repoOwned.some((p) => typeof p !== "string" || !p)) {
     throw new Exit(1, "repoOwned must be a list of repository paths.");
   }
-  return /** @type {Answers} */ ({ traits: validateTraits(a.traits), choices, repoOwned });
+  const modules = a.modules ?? null;
+  if (modules !== null && (!Array.isArray(modules) || modules.some((m) => typeof m !== "string"))) {
+    throw new Exit(1, "modules must be a list of metastack Module names.");
+  }
+  return /** @type {Answers} */ ({ traits: validateTraits(a.traits), choices, repoOwned, modules });
 }
 
 /** @param {Traits} traits */
@@ -311,11 +339,14 @@ function desiredFiles(/** @type {string} */ pkg, /** @type {string[]} */ modules
   /** @type {Map<string, Source>} */
   const out = new Map();
   for (const module of modules) {
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(module)) {
-      throw new Exit(1, `the Manifest enables module ${JSON.stringify(module)}, which isn't a plain module name.`);
+    if (!isModule(pkg, module)) {
+      throw new Exit(
+        1,
+        `the Manifest enables module ${JSON.stringify(module)}, which this metastack revision doesn't ship; it offers ${offeredModules(pkg).join(", ")}.`,
+      );
     }
     const root = path.join(pkg, "modules", module, "files");
-    if (!fs.existsSync(root)) throw new Exit(1, `the Manifest enables module "${module}", which this metastack revision doesn't ship.`);
+    if (!fs.existsSync(root)) continue;
     for (const rel of fs.readdirSync(root, { recursive: true, encoding: "utf8" })) {
       const source = path.join(root, rel);
       if (!fs.statSync(source).isFile()) continue;
@@ -326,6 +357,96 @@ function desiredFiles(/** @type {string} */ pkg, /** @type {string[]} */ modules
     }
   }
   return [...out.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+/** @param {string} pkg */
+const offeredModules = (pkg) =>
+  fs
+    .readdirSync(path.join(pkg, "modules"), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+
+/** A plain name with a folder under the package's modules/. @param {string} pkg @param {string} name */
+const isModule = (pkg, name) =>
+  /^[a-z0-9][a-z0-9-]*$/.test(name) &&
+  fs.statSync(path.join(pkg, "modules", name), { throwIfNoEntry: false })?.isDirectory() === true;
+
+/**
+ * The enabled modules: core first, then the answers' modules deduped and sorted.
+ * With no modules in the answers, the Manifest's stand (core alone on a first run).
+ * @param {string} pkg @param {Manifest | null} manifest @param {Answers | null} answers
+ */
+function resolveModules(pkg, manifest, answers) {
+  if (!answers?.modules) return manifest?.modules ?? DEFAULT_MODULES;
+  for (const m of answers.modules) {
+    if (!isModule(pkg, m)) {
+      throw new Exit(1, `there is no metastack Module named ${JSON.stringify(m)}; the modules on offer are ${offeredModules(pkg).join(", ")}.`);
+    }
+  }
+  return ["core", ...[...new Set(answers.modules)].filter((m) => m !== "core").sort()];
+}
+
+/** A Guardrail module's guardrail.json, or null for a module that isn't a Guardrail. */
+function readGuardrail(/** @type {string} */ pkg, /** @type {string} */ module) {
+  const file = path.join(pkg, "modules", module, "guardrail.json");
+  if (!isModule(pkg, module) || !fs.existsSync(file)) return null;
+  return /** @type {GuardrailDef} */ (JSON.parse(fs.readFileSync(file, "utf8")));
+}
+
+/** The names of the enabled Guardrails with no recorded Guardrail Proof. */
+function unproven(/** @type {string} */ pkg, /** @type {string[]} */ modules, /** @type {unknown} */ proofs) {
+  return modules.flatMap((m) => {
+    const def = readGuardrail(pkg, m);
+    return def && !(isObject(proofs) && Object.hasOwn(proofs, m)) ? [def.name] : [];
+  });
+}
+
+/** A script (it starts with "#!") is executable; any other Managed File is not. Judged by content, since copies may lose modes. */
+const modeFor = (/** @type {Buffer} */ bytes) => (bytes.subarray(0, 2).toString("latin1") === "#!" ? 0o755 : 0o644);
+
+/** Gives an existing Managed File its executable bit, or takes it away, when it is wrong. */
+function fixMode(/** @type {string} */ dest, /** @type {Buffer} */ bytes) {
+  const want = modeFor(bytes);
+  if ((fs.statSync(dest).mode & 0o111) !== (want & 0o111)) fs.chmodSync(dest, want);
+}
+
+/**
+ * The Managed Files of modules no longer enabled: unedited ones are removed, edited ones become Repo-owned.
+ * @param {string} repo @param {Record<string, Entry>} recorded @param {string[]} modules @param {Desired[]} desired
+ * @returns {Removal[]}
+ */
+function planRemovals(repo, recorded, modules, desired) {
+  /** @type {Removal[]} */
+  const out = [];
+  for (const [p, e] of Object.entries(recorded).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (e.kind !== "managed" || modules.includes(e.module) || desired.some((d) => d.path === p)) continue;
+    assertInside(repo, p);
+    const disk = path.join(repo, p);
+    const action = !fs.existsSync(disk) ? "gone" : fingerprint(fs.readFileSync(disk)) === e.fingerprint ? "remove" : "orphan";
+    out.push({ path: p, module: e.module, action });
+  }
+  return out;
+}
+
+/** Deletes each unedited file (and the folders it leaves empty) and updates the Manifest's entries. */
+function applyRemovals(/** @type {string} */ repo, /** @type {Removal[]} */ removals, /** @type {Record<string, Entry>} */ files) {
+  for (const r of removals) {
+    if (r.action === "orphan") {
+      files[r.path] = { kind: "repo-owned", module: r.module };
+      continue;
+    }
+    delete files[r.path];
+    if (r.action !== "remove") continue;
+    fs.unlinkSync(path.join(repo, r.path));
+    for (let d = path.dirname(path.join(repo, r.path)); d !== repo; d = path.dirname(d)) {
+      try {
+        fs.rmdirSync(d); // only succeeds on an empty folder
+      } catch {
+        break;
+      }
+    }
+  }
 }
 
 /**
@@ -357,13 +478,184 @@ function plan(repo, desired, recorded, opts) {
 }
 
 /**
+ * The Manifest's text, keys in a fixed order; proofs are left out when there are none.
+ * A proofs value that isn't an object isn't one this Installer wrote, so it passes through untouched.
+ * @param {Record<string, unknown>} m
+ */
+function manifestText(m) {
+  const { schema, revision, modules, environment, traits, choices, files, proofs, ...rest } = m;
+  /** @type {Record<string, unknown>} */
+  const out = { schema, revision, modules, environment, traits, choices, files };
+  if (isObject(proofs)) {
+    const names = Object.keys(proofs).sort();
+    if (names.length > 0) out.proofs = Object.fromEntries(names.map((k) => [k, proofs[k]]));
+  } else if (proofs !== undefined) rest.proofs = proofs;
+  return JSON.stringify({ ...out, ...rest }, null, 2) + "\n";
+}
+
+/**
  * @param {Manifest | null} old
  * @param {{ revision: string, modules: string[], environment: string, traits: Traits, choices: Record<string, string>, files: Record<string, Entry> }} next
  */
-function serializeManifest(old, { revision, modules, environment, traits, choices, files }) {
-  const sorted = Object.fromEntries(Object.keys(files).sort().map((k) => [k, files[k]]));
-  const { schema: _s, revision: _r, modules: _m, environment: _e, traits: _t, choices: _c, files: _f, ...rest } = old ?? {};
-  return JSON.stringify({ schema: 1, revision, modules, environment, traits, choices, files: sorted, ...rest }, null, 2) + "\n";
+function serializeManifest(old, next) {
+  const files = Object.fromEntries(Object.keys(next.files).sort().map((k) => [k, next.files[k]]));
+  const proofs = isObject(old?.proofs) ? Object.fromEntries(Object.entries(old.proofs).filter(([g]) => next.modules.includes(g))) : old?.proofs;
+  return manifestText({ ...old, ...next, schema: 1, files, proofs });
+}
+
+const notEnforced = (/** @type {string} */ name) => `${name} is not enforced. Leave its row out of the root map and tell the maintainer.`;
+
+/** A repository path from a Guardrail Proof, or a problem with it. @param {string} repo @param {unknown} file @param {string} label */
+function proofPath(repo, file, label) {
+  if (typeof file !== "string" || !file) return { problem: `${label} must name a file in the repository.` };
+  const p = file.replaceAll("\\", "/");
+  if (path.posix.isAbsolute(p) || path.win32.isAbsolute(file) || p.split("/").includes("..")) {
+    return { problem: `${label} ${file} must be relative to the repository, with no "..".` };
+  }
+  const rel = path.posix.normalize(p);
+  try {
+    assertInside(repo, rel);
+  } catch (e) {
+    return { problem: `${label}: ${/** @type {Error} */ (e).message}` };
+  }
+  return { rel };
+}
+
+/**
+ * Checks one Guardrail Proof and records it in the Manifest's proofs, or refuses it
+ * and removes any earlier proof for that Guardrail. Writes nothing else.
+ * @param {string} repo @param {string} pkg @param {Manifest} manifest @param {string} raw
+ */
+function proveGuardrail(repo, pkg, manifest, raw) {
+  let p;
+  try {
+    p = JSON.parse(raw);
+  } catch (e) {
+    throw new Exit(1, `the Guardrail Proof isn't valid JSON: ${/** @type {Error} */ (e).message}\n${notEnforced("This Guardrail")}`);
+  }
+  if (!isObject(p) || typeof p.guardrail !== "string" || !p.guardrail) {
+    throw new Exit(1, `the Guardrail Proof must be one JSON object whose "guardrail" names a Guardrail module.\n${notEnforced("This Guardrail")}`);
+  }
+  const g = p.guardrail;
+  const def = readGuardrail(pkg, g);
+  const name = def?.name ?? g;
+  const proofs = isObject(manifest.proofs) ? manifest.proofs : {};
+  const refuse = (/** @type {string[]} */ problems) => {
+    if (Object.hasOwn(proofs, g)) {
+      delete proofs[g];
+      fs.writeFileSync(path.join(repo, MANIFEST), manifestText({ ...manifest, proofs }));
+      problems.push(`The earlier Guardrail Proof for ${name} was removed from ${MANIFEST}.`);
+    }
+    throw new Exit(1, `the Guardrail Proof for ${name} was refused:\n${problems.map((x) => `  - ${x}\n`).join("")}${notEnforced(name)}`);
+  };
+  if (!manifest.modules.includes(g)) {
+    refuse([`"${g}" is not an enabled metastack Module; the Manifest enables ${manifest.modules.join(", ")}.`]);
+  }
+  if (!def) refuse([`"${g}" is not a Guardrail module, so it takes no Guardrail Proof.`]);
+  const guardrail = /** @type {GuardrailDef} */ (def);
+  const allowed = [...guardrail.kinds, ...guardrail.optionalKinds];
+
+  /** @type {string[]} */
+  const problems = [];
+  if (typeof p.command !== "string" || !p.command.trim()) problems.push("command must name the command that runs the check, such as git commit.");
+  const violations = Array.isArray(p.violations) ? p.violations : [];
+  if (violations.length === 0) problems.push("violations must list at least one planted violation the check refused.");
+  /** @type {Violation[]} */
+  const recorded = [];
+  violations.forEach((v, i) => {
+    const at = `violations[${i}]`;
+    if (!isObject(v)) return problems.push(`${at} must be an object.`);
+    if (typeof v.kind !== "string" || !allowed.includes(v.kind)) {
+      problems.push(`${at}.kind ${JSON.stringify(v.kind)} isn't a kind ${name} checks; it checks ${allowed.join(", ")}.`);
+    }
+    if (!Number.isInteger(v.exitCode) || v.exitCode === 0) {
+      problems.push(`${at}.exitCode is ${JSON.stringify(v.exitCode)}: a refused violation exits with a non-zero integer, so the check let it through.`);
+    }
+    if (typeof v.message !== "string" || !v.message.trim()) problems.push(`${at}.message must hold what the check printed.`);
+    if (typeof v.fix !== "string" || !v.fix.trim()) problems.push(`${at}.fix must quote the part of the message that names the fix.`);
+    else if (typeof v.message === "string" && !v.message.includes(v.fix)) {
+      problems.push(`${at}.fix ${JSON.stringify(v.fix)} isn't in its message, so the message doesn't name that fix.`);
+    }
+    const planted = typeof v.planted === "string" && v.planted ? v.planted : null;
+    if (!planted) problems.push(`${at}.planted must hold the planted text.`);
+    const { rel, problem } = proofPath(repo, v.file, `${at}.file`);
+    if (problem) problems.push(problem);
+    if (rel && planted) {
+      const disk = path.join(repo, rel);
+      if (fs.statSync(disk, { throwIfNoEntry: false })?.isFile() && fs.readFileSync(disk, "utf8").includes(planted)) {
+        problems.push(`${rel} still holds the planted violation; remove it from the working tree.`);
+      }
+      const staged = git(["show", `:${rel}`], repo);
+      if (staged.status === 0 && staged.stdout.includes(planted)) {
+        problems.push(`the staged version of ${rel} still holds the planted violation; unstage it with git restore --staged ${rel}.`);
+      }
+    }
+    if (rel) recorded.push({ kind: v.kind, file: rel, planted: v.planted, exitCode: v.exitCode, message: v.message, fix: v.fix });
+  });
+
+  const unavailable = p.unavailable ?? [];
+  if (!Array.isArray(unavailable)) problems.push("unavailable must be a list of { kind, reason }.");
+  /** @type {{ kind: string, reason: string }[]} */
+  const excused = [];
+  for (const [i, u] of (Array.isArray(unavailable) ? unavailable : []).entries()) {
+    if (!isObject(u) || typeof u.kind !== "string" || !allowed.includes(u.kind)) {
+      problems.push(`unavailable[${i}].kind ${JSON.stringify(isObject(u) ? u.kind : u)} isn't a kind ${name} checks; it checks ${allowed.join(", ")}.`);
+    } else if (typeof u.reason !== "string" || !u.reason.trim()) {
+      problems.push(`unavailable[${i}] lists ${u.kind} with no reason; say why this repository can't check it.`);
+    } else excused.push({ kind: u.kind, reason: u.reason });
+  }
+  for (const kind of guardrail.kinds) {
+    if (!violations.some((v) => isObject(v) && v.kind === kind) && !excused.some((u) => u.kind === kind)) {
+      problems.push(`no planted violation covers ${kind}, and unavailable doesn't list it with a reason.`);
+    }
+  }
+
+  /** @type {Proof["baseline"]} */
+  let baseline;
+  if (p.baseline !== undefined) {
+    const b = p.baseline;
+    const { rel, problem } = isObject(b) ? proofPath(repo, b.file, "baseline.file") : { rel: null, problem: "baseline must be { file, note }." };
+    if (problem) problems.push(problem);
+    else if (rel && !fs.existsSync(path.join(repo, rel))) problems.push(`baseline.file ${rel} isn't in the repository.`);
+    else if (rel && isObject(b)) baseline = { file: rel, ...(typeof b.note === "string" ? { note: b.note } : {}) };
+  }
+
+  if (problems.length > 0) refuse(problems);
+
+  /** @type {Proof} */
+  const proof = { revision: manifest.revision, command: /** @type {string} */ (p.command), violations: recorded };
+  if (excused.length > 0) proof.unavailable = excused;
+  if (baseline) proof.baseline = baseline;
+  fs.writeFileSync(path.join(repo, MANIFEST), manifestText({ ...manifest, proofs: { ...proofs, [g]: proof } }));
+  console.log(`${name} is proven: ${recorded.length} planted violations were each refused. Recorded in ${MANIFEST}.`);
+  for (const u of excused) console.log(`${name} does not check ${u.kind}: ${u.reason}.`);
+  return 0;
+}
+
+/** Prints the root map's rule rows for the enabled modules; a Guardrail's only once it is proven. */
+function printRules(/** @type {string} */ pkg, /** @type {Manifest} */ manifest) {
+  /** @type {string[]} */
+  const lines = [];
+  /** @type {string[]} */
+  const notes = [];
+  const proofs = isObject(manifest.proofs) ? manifest.proofs : {};
+  for (const module of manifest.modules) {
+    if (!isModule(pkg, module)) throw new Exit(1, `the Manifest enables module ${JSON.stringify(module)}, which this metastack revision doesn't ship.`);
+    const def = readGuardrail(pkg, module);
+    const proof = def && Object.hasOwn(proofs, module) ? /** @type {Proof} */ (proofs[module]) : null;
+    if (def && !proof) continue;
+    const file = path.join(pkg, "modules", module, "rules.md");
+    const rows = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter((l) => l.trim()) : [];
+    for (const row of rows) lines.push(proof ? row.replaceAll("{{command}}", proof.command) : row);
+    for (const u of proof?.unavailable ?? []) notes.push(`${def?.name} does not check ${u.kind}: ${u.reason}.`);
+  }
+  const missing = unproven(pkg, manifest.modules, proofs);
+  if (missing.length > 0) {
+    notes.unshift(`Not enforced, no Guardrail Proof recorded: ${missing.join(", ")}. Leave its row out of the root map and tell the maintainer.`);
+  }
+  if (notes.length > 0) lines.push("", ...notes);
+  console.log(lines.join("\n"));
+  return 0;
 }
 
 function main() {
@@ -397,6 +689,10 @@ function main() {
         "update the metastack skill first: npx skills update metastack",
     );
   }
+  if (opts.proof !== null || opts.rules) {
+    if (!manifest) throw new Exit(1, `${MANIFEST} doesn't exist yet; run the Installer with --answers first.`);
+    return opts.rules ? printRules(pkg, manifest) : proveGuardrail(repo, pkg, manifest, opts.proof ?? "");
+  }
 
   const answers = opts.answers === null ? null : parseAnswers(opts.answers);
   if (!answers && !manifest?.traits) {
@@ -408,7 +704,7 @@ function main() {
   }
   const traits = answers?.traits ?? validateTraits(manifest?.traits);
   const environment = environmentOf(traits);
-  const modules = manifest?.modules ?? DEFAULT_MODULES;
+  const modules = resolveModules(pkg, manifest, answers);
   const files = { ...(manifest?.files ?? {}) };
   const sources = desiredFiles(pkg, modules);
   const defs = readChoiceDefs(pkg, modules);
@@ -434,6 +730,7 @@ function main() {
 
   for (const d of desired) assertInside(repo, d.path);
   const steps = plan(repo, desired, files, opts);
+  const removals = planRemovals(repo, files, modules, desired);
 
   const conflicts = steps.filter((s) => s.action === "conflict");
   if (conflicts.length > 0) {
@@ -453,12 +750,15 @@ function main() {
     return 3;
   }
 
+  applyRemovals(repo, removals, files);
   for (const s of steps) {
+    const dest = path.join(repo, s.path);
     if (s.action === "write" || s.action === "replace") {
-      const dest = path.join(repo, s.path);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, s.bytes);
+      fs.chmodSync(dest, modeFor(s.bytes));
     }
+    if (s.action === "unchanged") fixMode(dest, s.bytes);
     if (s.action === "keep") files[s.path] = { kind: "repo-owned", module: s.module };
     else if (s.action !== "left-alone") {
       files[s.path] = { kind: "managed", module: s.module, fingerprint: fingerprint(s.bytes) };
@@ -485,6 +785,14 @@ function main() {
   console.log(`Engineering System: ${environment}`);
   for (const note of notes) console.log(note);
   for (const s of steps) console.log(`  ${s.path}: ${labels[s.action]}`);
+  const removed = {
+    remove: "removed",
+    gone: "removed from the Manifest; it was already gone",
+    orphan: "kept, since it was edited since recorded; it is now a Repo-owned File. Delete it yourself if you don't want it",
+  };
+  for (const r of removals) console.log(`  ${r.path}: ${removed[r.action]} (module "${r.module}" is turned off)`);
+  const missing = unproven(pkg, modules, manifest?.proofs);
+  if (missing.length > 0) console.log(`Guardrails with no Guardrail Proof yet: ${missing.join(", ")}`);
   const suggestions = changes.flatMap((s) => s.suggestions);
   if (suggestions.length > 0) {
     console.log("\nSuggestions for Repo-owned Files (metastack left these files as they are; apply any you want):");
