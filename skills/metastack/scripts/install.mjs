@@ -11,7 +11,8 @@
 //
 // --answers - reads the Bootstrap Skill's interview answers as one JSON object
 // on stdin; --answers <file> reads them from a file inside the repository and
-// deletes it, so it never counts as uncommitted work or lands in the commit: { traits: { repository, packages }, choices?, repoOwned?, modules?, commands? }.
+// deletes it, so it never counts as uncommitted work or lands in the commit: { traits: { repository, packages }, choices?, repoOwned?, modules?, commands?, skills? }.
+// skills is the maintainer's change to the recommended Upstream Skills; the workflow guide lists the user-only ones installed.
 // commands gives the command of each enabled Guardrail that runs a command, such as the quality gate.
 // modules names the Metastack Modules to enable besides core; a module the
 // Manifest records and the answers leave out is turned off.
@@ -35,11 +36,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { guideBlocks } from "./guide.mjs";
+import { Exit } from "./skills.mjs";
 
 const MANIFEST = ".metastack/manifest.json";
 const DEFAULT_MODULES = ["core"];
-// The core guide's marker for the enabled modules' sections, each from modules/<m>/workflow.md.
-const SECTIONS = "sections";
 const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path>]... [--keep <path>]...  |  --proof [-]  |  --rules";
 
 /**
@@ -53,7 +54,7 @@ const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path
  * @typedef {{ kind: string, file: string, planted: string, fix: string }} Plant
  * @typedef {{ kind: string, file: string, head: string | null, dirs: string[], group?: number }} Planting   a Proof in progress; group: its Guardrail run's process group
  * @typedef {{ schema: 1, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, commands?: Record<string, string>, files: Record<string, Entry>, proofs?: Record<string, Proof>, [key: string]: unknown }} Manifest
- * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[], modules: string[] | null, commands: Record<string, string> | null }} Answers
+ * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[], modules: string[] | null, commands: Record<string, string> | null, skills: { packs?: string[], add?: string[], drop?: string[] } | null }} Answers
  * @typedef {Map<string, { module: string, default: string, values: Record<string, string> }>} ChoiceDefs
  * @typedef {{ path: string, module: string, source: string }} Source   one file a module ships
  * @typedef {Source & { bytes: Buffer }} Desired   that file rendered from the recorded choices
@@ -62,13 +63,6 @@ const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path
  * @typedef {{ path: string, module: string, action: "remove" | "gone" | "edited" | "repo-owned" }} Removal
  */
 
-class Exit extends Error {
-  /** @param {number} code @param {string} message */
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
 
 /** @param {Buffer} bytes */
 const fingerprint = (bytes) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
@@ -206,7 +200,9 @@ function parseAnswers(/** @type {string} */ raw) {
   if (commands !== null && (!isObject(commands) || Object.values(commands).some((c) => typeof c !== "string"))) {
     throw new Exit(1, "commands must map each Guardrail module to the command that runs it.");
   }
-  return /** @type {Answers} */ ({ traits: validateTraits(a.traits), choices, repoOwned, modules, commands });
+  const skills = a.skills ?? null;
+  if (skills !== null && !isObject(skills)) throw new Exit(1, "skills must be one object: { packs, add, drop }.");
+  return /** @type {Answers} */ ({ traits: validateTraits(a.traits), choices, repoOwned, modules, commands, skills });
 }
 
 /** @param {Traits} traits */
@@ -266,19 +262,23 @@ function resolveChoices(defs, stored, given) {
 }
 
 /**
- * A module source with its {{metastack:sections}} line replaced by the enabled modules' sections,
- * then each {{metastack:<name>}} replaced by the recorded choice's text.
- * @param {Buffer} source @param {ChoiceDefs} defs @param {Record<string, string>} choices @param {string} sections
+ * A module source with each block line (`{{metastack:<block>}}` and a blank line) replaced by
+ * that block's text, each other block marker by its text, then each {{metastack:<name>}} replaced by the recorded choice's text.
+ * The blocks: "sections", the enabled modules' sections, and those of guide.mjs.
+ * @param {Buffer} source @param {ChoiceDefs} defs @param {Record<string, string>} choices @param {Record<string, string>} blocks
  */
-function render(source, defs, choices, sections) {
+function render(source, defs, choices, blocks) {
   const text = source.toString("utf8");
   if (!text.includes("{{metastack:")) return source;
   return Buffer.from(
-    text.replace(`{{metastack:${SECTIONS}}}\n\n`, sections).replace(/\{\{metastack:([^}]*)\}\}/g, (_, name) => {
-      const def = defs.get(name);
-      if (!def) throw new Exit(1, `a Managed File names the choice "${name}", which no enabled module defines.`);
-      return def.values[choices[name]];
-    }),
+    text
+      .replace(/^\{\{metastack:([^}]*)\}\}\n\n/gm, (line, name) => (Object.hasOwn(blocks, name) ? blocks[name] : line))
+      .replace(/\{\{metastack:([^}]*)\}\}/g, (_, name) => {
+        if (Object.hasOwn(blocks, name)) return blocks[name];
+        const def = defs.get(name);
+        if (!def) throw new Exit(1, `a Managed File names the choice "${name}", which no enabled module defines.`);
+        return def.values[choices[name]];
+      }),
   );
 }
 
@@ -1218,8 +1218,11 @@ async function main() {
   const sources = desiredFiles(pkg, modules);
   const defs = readChoiceDefs(pkg, modules);
   const { choices, notes } = resolveChoices(defs, manifest?.choices ?? {}, answers?.choices ?? {});
-  const sections = moduleSections(pkg, modules);
-  const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices, sections) }));
+  const blocks = {
+    sections: moduleSections(pkg, modules),
+    ...guideBlocks({ pkg, traits, modules, skills: answers?.skills ? { given: answers.skills } : { recorded: manifest?.skills?.choice } }),
+  };
+  const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices, blocks) }));
   recordRepoOwned(repo, pkg, modules, answers?.repoOwned ?? [], desired, files);
 
   const dirty = dirtyPaths(repo, path.basename(pkg));

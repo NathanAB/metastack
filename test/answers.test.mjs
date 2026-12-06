@@ -39,7 +39,8 @@ test("the workflow guide states who approves commits and merges, as recorded", (
   const choices = { "commit-approval": "agent", "merge-approval": "maintainer" };
   assert.equal(agentCommits.bootstrap(answers({ choices })).status, 0);
   assert.equal(maintainerCommits.bootstrap(answers({ choices: { ...choices, "commit-approval": "maintainer" } })).status, 0);
-  const other = answers({ choices, packages: { ".": pkg({ language: "python", ui: null }) } });
+  // Another stack and remote, but a UI too: whether a UI exists is the one trait the guide reads.
+  const other = answers({ choices, packages: { ".": pkg({ language: "python", runtime: "python", packageManager: "uv" }) } });
   other.traits.repository = { ci: "github-actions", remote: "github.com/acme/other", instructionFiles: ["CLAUDE.md"], hookRunner: "husky", monorepo: null };
   assert.equal(sameChoicesOtherRepo.bootstrap(other).status, 0);
 
@@ -52,7 +53,7 @@ test("the workflow guide states who approves commits and merges, as recorded", (
   assert.deepEqual(agentCommits.manifest().choices, choices);
   assert.equal(agentCommits.manifest().files[WORKFLOW].fingerprint, fingerprint(agentCommits.read(WORKFLOW)));
 
-  // Same revision and choices, different repository: the same bytes.
+  // Same revision, choices and skills, different repository: the same bytes.
   assert.deepEqual(sameChoicesOtherRepo.read(WORKFLOW), agentCommits.read(WORKFLOW));
 });
 

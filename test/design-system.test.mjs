@@ -81,7 +81,8 @@ test("the visual-restraint rules are added only when the maintainer picks them",
 test("declined, or turned off later, the module leaves nothing behind", (t) => {
   const declined = sandbox(t);
   assert.equal(declined.bootstrap(withModules([])).status, 0);
-  assert.doesNotMatch(guide(declined), /Closed Design System|design system/i);
+  assert.doesNotMatch(guide(declined), SECTION_HEADING);
+  assert.doesNotMatch(guide(declined), /Closed Design System/);
   assert.equal("design-system" in (declined.manifest().commands ?? {}), false);
 
   const sb = sandbox(t);
@@ -89,7 +90,9 @@ test("declined, or turned off later, the module leaves nothing behind", (t) => {
   sb.commitAll("on");
   const off = sb.bootstrap(withModules([]));
   assert.equal(off.status, 0, off.output);
+  assert.doesNotMatch(guide(sb), SECTION_HEADING);
   assert.doesNotMatch(guide(sb), /Closed Design System/);
+  assert.doesNotMatch(guide(sb), RESTRAINT);
   const m = sb.manifest();
   assert.deepEqual(m.modules, ["core"]);
   assert.equal("design-system" in (m.commands ?? {}), false);

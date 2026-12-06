@@ -40,19 +40,25 @@
           "name": "setup-matt-pocock-skills",
           "path": "skills/engineering/setup-matt-pocock-skills",
           "computedHash": "0d2b7c2a7568994b4243ed68a3c00e21997fe961907830a8a3a22e6dfa7b1a23",
-          "why": "Writes the issue-tracker, triage-label and domain-doc config the planning skills read."
+          "why": "Writes the issue-tracker, triage-label and domain-doc config the planning skills read.",
+          "userOnly": true,
+          "suggest": "when the issue tracker, the triage labels or where the glossary and ADRs live has changed, or a planning skill can't find its settings."
         },
         {
           "name": "ask-matt",
           "path": "skills/engineering/ask-matt",
           "computedHash": "516f7650d0077f3f473aa21f3cdda6d7525c06c1163dfd7ce152405a8bac52e5",
-          "why": "The map of the planning flow, for the maintainer to ask which skill fits."
+          "why": "The map of the planning flow, for the maintainer to ask which skill fits.",
+          "userOnly": true,
+          "suggest": "when the maintainer isn't sure which planning step comes next."
         },
         {
           "name": "grill-with-docs",
           "path": "skills/engineering/grill-with-docs",
           "computedHash": "02e258f41d210f9b2e7cce9faf62b3c59e8fcebe5d2736369c3cd07d471324f8",
-          "why": "The entry point for planning: grills a plan against the glossary and ADRs."
+          "why": "The entry point for planning: grills a plan against the glossary and ADRs.",
+          "userOnly": true,
+          "suggest": "before building anything bigger than one session's work, or when a request leaves open what to build or what its terms mean."
         },
         {
           "name": "grilling",
@@ -70,25 +76,33 @@
           "name": "to-spec",
           "path": "skills/engineering/to-spec",
           "computedHash": "eb934b5eda9523c7853a2741544bd4721ee1bea471f5a04f8397827f67bdbdda",
-          "why": "Turns a settled plan into a spec issue."
+          "why": "Turns a settled plan into a spec issue.",
+          "userOnly": true,
+          "suggest": "when a plan is settled in conversation but not yet written down, and the grill didn't already write it."
         },
         {
           "name": "to-tickets",
           "path": "skills/engineering/to-tickets",
           "computedHash": "47fd8213fdeb06518742443d9acee53deeded22572a88d8528dfca523234503b",
-          "why": "Splits a spec into tickets with their blocking order."
+          "why": "Splits a spec into tickets with their blocking order.",
+          "userOnly": true,
+          "suggest": "when a spec exists whose work isn't split into tickets yet."
         },
         {
           "name": "triage",
           "path": "skills/engineering/triage",
           "computedHash": "4342a07c9ebe0696713ec93a883c46e56503a587a34d824fabab5ca61e3bdfbb",
-          "why": "Moves issues through the triage labels and writes agent briefs."
+          "why": "Moves issues through the triage labels and writes agent briefs.",
+          "userOnly": true,
+          "suggest": "when issues wait with no triage label, or before building from a bug report someone else filed that isn't marked ready for an agent."
         },
         {
           "name": "wayfinder",
           "path": "skills/engineering/wayfinder",
           "computedHash": "1759f6f809537f973152b04fef4f4391fae0cf488051426af68c247e1a7f3e11",
-          "why": "Plans work too big for one session as a chain of decision tickets."
+          "why": "Plans work too big for one session as a chain of decision tickets.",
+          "userOnly": true,
+          "suggest": "when the work is too big or too unclear for one spec: many decisions that have to be made in order."
         },
         {
           "name": "prototype",
@@ -124,19 +138,25 @@
           "name": "improve-codebase-architecture",
           "path": "skills/engineering/improve-codebase-architecture",
           "computedHash": "5d69191136d3a0d622ff3a4a07dfa96ec286326380946b8a5e335d5cb6f6b8bc",
-          "why": "Finds a clean seam when a change has no good place to be tested."
+          "why": "Finds a clean seam when a change has no good place to be tested.",
+          "userOnly": true,
+          "suggest": "when a fix or a review finding has no clean place to be tested."
         },
         {
           "name": "to-questionnaire",
           "path": "skills/productivity/to-questionnaire",
           "computedHash": "0bcb2b31a45a3d176daa07c16d6532ee7819b802de081090c3fa856702767b13",
-          "why": "Turns open questions into a questionnaire for someone outside the session."
+          "why": "Turns open questions into a questionnaire for someone outside the session.",
+          "userOnly": true,
+          "suggest": "when open questions need answers from someone outside this session."
         },
         {
           "name": "retro",
           "path": "skills/engineering/retro",
           "computedHash": "b8a9784599cae6ee8fcb214ae02ed857a1b36503ea1bc82bbe9fd8c149a87aaf",
-          "why": "Turns a finished piece of work into lessons; it reads the machine's session logs, outside the repository."
+          "why": "Turns a finished piece of work into lessons; it reads the machine's session logs, outside the repository.",
+          "userOnly": true,
+          "suggest": "after a bug fix, after a build that took two or more rounds of review fixes or failed CI after a push, and after the maintainer corrected you."
         }
       ],
       "excluded": [

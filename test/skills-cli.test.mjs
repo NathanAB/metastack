@@ -119,3 +119,40 @@ test("every Catalog entry resolves at its pin", { skip: NETWORK, timeout: 600_00
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /^FAIL/m);
 });
+
+/** The `description` of a SKILL.md's frontmatter, folded block or one line. */
+const descriptionOf = (/** @type {string} */ md) => {
+  const fm = md.split(/^---\s*$/m)[1] ?? "";
+  const m = fm.match(/^description:\s*(?:[>|][-+]?\s*\n((?:[ \t]+.*\n?)+)|(.*))$/m);
+  return (m?.[1] ?? m?.[2] ?? "").replace(/^["']|["']$/g, "").replace(/\s+/g, " ").trim();
+};
+/** Lowercase words, so a reworded case or punctuation still matches. */
+const words = (/** @type {string} */ s) => s.toLowerCase().match(/[a-z0-9'-]+/g) ?? [];
+
+test("each Catalog skill's userOnly matches its pinned SKILL.md, and the guide restates no description the agent already sees", {
+  skip: NETWORK,
+  timeout: 300_000,
+}, async (t) => {
+  const { validateCatalog, selectSkills, userOnlyIn } = await import("../skills/metastack/scripts/skills.mjs");
+  const catalog = validateCatalog(JSON.parse(fs.readFileSync(path.join(CHECKOUT, "skills", "metastack", "catalog.json"), "utf8")));
+  const sb = sandbox(t);
+  // A UI repository, so the UI packs and their joins are in the guide too.
+  const a = answers();
+  assert.equal(sb.bootstrap(a).status, 0);
+  const guide = words(sb.read(WORKFLOW).toString()).join(" ");
+  const installed = new Set(selectSkills(catalog, a.traits, undefined));
+  for (const e of catalog.sources) {
+    for (const s of e.skills) {
+      const md = await (await fetch(`https://raw.githubusercontent.com/${e.source}/${e.revision}/${s.path}/SKILL.md`)).text();
+      assert.equal(userOnlyIn(md), s.userOnly === true, `${s.name}: userOnly in the Catalog disagrees with its SKILL.md`);
+      if (s.userOnly || !installed.has(s.name)) continue;
+      const d = words(descriptionOf(md));
+      assert.ok(d.length > 0, `${s.name}: no description found`);
+      // Any run of six words from the description, found in the guide, is a restatement.
+      for (let i = 0; i + 6 <= d.length; i++) {
+        const run = d.slice(i, i + 6).join(" ");
+        assert.ok(!guide.includes(run), `the guide restates ${s.name}'s description: "${run}"`);
+      }
+    }
+  }
+});
