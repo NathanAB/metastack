@@ -169,13 +169,17 @@ test("main exits 0 and prints the CHANGELOG line when every task meets the minim
   const { code, out, jobs } = await runMain(t, [], verdicts((job) => job.run !== 3));
   assert.equal(jobs.length, 9);
   assert.equal(code, 0, out);
-  assert.equal(out.trimEnd().split("\n").at(-1), "- Routing: 6 of 9 runs passed (66.6%), 3 runs per task on sonnet, minimum 66%.");
+  assert.equal(
+    out.trimEnd().split("\n").at(-1),
+    "- Routing: 6 of 9 runs passed (66.6%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 2 of 3, small-fix-inline 2 of 3.",
+  );
 });
 
 test("main exits 1 when one task is below the minimum, or no run completed", async (t) => {
   const low = await runMain(t, [], verdicts((job) => job.task.id !== "small-fix-inline" || job.run === 1));
   assert.equal(low.code, 1);
   assert.match(low.out, /small-fix-inline routed: 1\/3/);
+  assert.doesNotMatch(low.out, /- Routing:/, "a run below the minimum prints no line to publish");
   const none = await runMain(t, [], (job) => ({ sample: job.task.id, run: job.run, costUsd: 0, status: "error", error: "boom" }));
   assert.equal(none.code, 1);
   assert.doesNotMatch(none.out, /- Routing:/);
@@ -190,13 +194,13 @@ test("main exits 2 on a bad option or a missing claude, and runs nothing", async
   assert.equal(missing.jobs.length + bad.jobs.length, 0);
 });
 
-test("changelogLine counts only completed runs", () => {
+test("changelogLine counts only completed runs, overall and per task", () => {
   /** @type {RunResult[]} */
   const results = [
     { sample: "a", run: 1, costUsd: 0, status: "checked", checks: { routed: { pass: true, detail: "" } } },
     { sample: "a", run: 2, costUsd: 0, status: "checked", checks: { routed: { pass: false, detail: "" } } },
     { sample: "a", run: 3, costUsd: 0, status: "error", error: "x" },
   ];
-  assert.equal(changelogLine({ results, runs: 3, model: "opus", min: 0.8 }), "- Routing: 1 of 2 runs passed (50.0%), 3 runs per task on opus, minimum 80%.");
+  assert.equal(changelogLine({ results, runs: 3, model: "opus", min: 0.8 }), "- Routing: 1 of 2 runs passed (50.0%), 3 runs per task on opus, minimum 80%; per task: a 1 of 2.");
   assert.equal(changelogLine({ results: [results[2]], runs: 3, model: "opus", min: 0.8 }), null);
 });

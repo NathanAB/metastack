@@ -263,7 +263,7 @@ function resolveChoices(defs, stored, given) {
 
 /**
  * A module source with each block line (`{{metastack:<block>}}` and a blank line) replaced by
- * that block's text, then each {{metastack:<name>}} replaced by the recorded choice's text.
+ * that block's text, each other block marker by its text, then each {{metastack:<name>}} replaced by the recorded choice's text.
  * The blocks: "sections", the enabled modules' sections, and those of guide.mjs.
  * @param {Buffer} source @param {ChoiceDefs} defs @param {Record<string, string>} choices @param {Record<string, string>} blocks
  */
@@ -274,6 +274,7 @@ function render(source, defs, choices, blocks) {
     text
       .replace(/^\{\{metastack:([^}]*)\}\}\n\n/gm, (line, name) => (Object.hasOwn(blocks, name) ? blocks[name] : line))
       .replace(/\{\{metastack:([^}]*)\}\}/g, (_, name) => {
+        if (Object.hasOwn(blocks, name)) return blocks[name];
         const def = defs.get(name);
         if (!def) throw new Exit(1, `a Managed File names the choice "${name}", which no enabled module defines.`);
         return def.values[choices[name]];

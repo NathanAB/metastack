@@ -183,6 +183,6 @@ export function guideFor(source, choices, traits = answers().traits) {
     source
       .toString()
       .replace(/^\{\{metastack:([a-z-]+)\}\}\n\n/gm, (_, name) => blocks[name])
-      .replace(/\{\{metastack:([a-z0-9-]+)\}\}/g, (_, name) => defs[name].values[choices[name]]),
+      .replace(/\{\{metastack:([a-z0-9-]+)\}\}/g, (_, name) => blocks[name] ?? defs[name].values[choices[name]]),
   );
 }

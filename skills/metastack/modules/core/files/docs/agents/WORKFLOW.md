@@ -4,8 +4,8 @@ This file is a Metastack Managed File. An Update replaces it, so don't edit it h
 
 ## How work moves
 
-1. **Plan** what to build and why, for work bigger than one session or with open questions: a grill, then a spec, then tickets. The planning skills that start each step are in "Skills only the maintainer can start".
-2. **Build.** Planning hands off to building once the maintainer approves the tickets, or at once for work too small to plan. Building starts in poteto mode: load the `poteto-mode` skill and follow the playbook it matches, through opening the pull request.
+{{metastack:plan}}
+{{metastack:build}}
 3. **Review** the whole change before asking a person to.
 4. **Merge** once the change has the approval named in "Who approves what".
 
@@ -14,13 +14,12 @@ This file is a Metastack Managed File. An Update replaces it, so don't edit it h
 The planning skills own what to build and why. pstack owns how it is built and proved. Where both have a habit for the same moment, this rule wins:
 
 - **Specs and tickets say what, not how.** A spec holds outcomes a person can observe, policies with their reasons, and risks written as what must never happen. A ticket's criteria are outcomes a reviewer can check from outside the code. Library versions, settings, file names and test cases stay out: the build chooses them. This wins over a planning skill that asks for more.
-- **One pull request format.** poteto mode's playbook for opening a pull request writes every pull request. A Harness's own "create PR" step doesn't replace it.
 {{metastack:joins}}
 
 ## Size the ceremony to the risk
 
 - **Small and bounded** (a typo, a dependency bump, a fix of a few lines in one place): make it inline in this session with its own checks. No spec, no ticket, no subagent, no fresh session.
-- **Bigger:** plan it, then build each ticket in poteto mode.
+- **Bigger:** plan it, then build each ticket as "How work moves" says.
 - **Critical:** a change touching money, secrets, access control or anything that can't be undone in production skips nothing: every check, review and approval stop runs, however small the diff.
 
 ## Design and checks

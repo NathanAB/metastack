@@ -54,6 +54,30 @@ test("a user-only skill the maintainer dropped is not listed, and no join names 
   for (const n of ["retro", "diagnosing-bugs", "frontend-design"]) assert.ok(!named(text).includes(n), `${n} is named`);
 });
 
+test("dropping any skill the guide names removes every mention of it and keeps every rule that doesn't need it", (t) => {
+  const full = guide(t, answers()).text;
+  const bullets = (/** @type {string} */ text) => text.split("\n").filter((l) => /^(- |\d\. )/.test(l));
+  const mentions = [...new Set(named(full)), "poteto-mode"];
+  for (const name of mentions) {
+    const { text } = guide(t, { ...answers(), skills: { drop: [name] } });
+    assert.ok(!named(text).includes(name), `${name} is still named`);
+    if (name === "poteto-mode") assert.doesNotMatch(text, /poteto/i, "poteto mode is still named");
+    // A rule that never named this skill is still there, word for word.
+    for (const b of bullets(full)) {
+      if (b.includes(`\`${name}\``) || b.includes(`\`/${name}\``) || (name === "poteto-mode" && /poteto/i.test(b))) continue;
+      if (/^\d\. \*\*Plan\*\*/.test(b) && USER_ONLY.includes(name)) continue;
+      assert.ok(text.includes(b), `dropping ${name} lost: ${b}`);
+    }
+  }
+});
+
+test("with the planning skills dropped, the Plan step points to no skill", (t) => {
+  const { text } = guide(t, { ...answers(), skills: { drop: ["grill-with-docs", "to-spec", "to-tickets"] } });
+  const plan = text.split("\n").find((l) => l.startsWith("1. **Plan**"));
+  assert.ok(plan);
+  assert.doesNotMatch(plan, /maintainer can start|grill/i);
+});
+
 test("every skill the guide names is installed in this repository", (t) => {
   for (const pkg of [TESTED_PACKAGE, NO_UI]) {
     const { text } = guide(t, answers({ packages: { ".": pkg } }));
@@ -88,9 +112,11 @@ test("the guide states the handoff, poteto mode, one rule per known conflict, ce
     ["each fact written once", /each fact written once/i],
     ["What others do in every ADR", /every ADR[^\n]*"What others do"/i],
     ["focused checks, then the full gate once", /focused checks during the work[^\n]*full quality gate once at the end/i],
-    ["retro, reflect and correct", /`retro`[^\n]*`correct`[^\n]*`reflect`/],
+    ["retro then correct", /`retro`[^\n]*`correct`/],
+    ["retro then reflect", /`retro`[^\n]*`reflect`/],
     ["diagnosing-bugs and the bug playbook", /bug playbook[^\n]*`diagnosing-bugs`/],
-    ["writing-for-agents, technical-writing and unslop", /`writing-for-agents`[^\n]*`technical-writing`[^\n]*`unslop`/],
+    ["writing-for-agents against technical-writing", /`writing-for-agents`[^\n]*`technical-writing`/],
+    ["unslop as the last pass", /`unslop` is the last pass/],
     ["domain-modeling and principle-model-the-domain", /`domain-modeling`[^\n]*`principle-model-the-domain`/],
   ])) assert.match(text, re, rule);
 });

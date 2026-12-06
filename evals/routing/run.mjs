@@ -109,8 +109,13 @@ const rate = (passed, total) => (Math.floor((passed * 1000) / total) / 10).toFix
 export function changelogLine({ results, runs, model, min }) {
   const done = results.filter((r) => r.status === "checked");
   if (!done.length) return null;
-  const passed = done.filter((r) => r.status === "checked" && "pass" in r.checks[CHECK] && r.checks[CHECK].pass).length;
-  return `- Routing: ${passed} of ${done.length} runs passed (${rate(passed, done.length)}%), ${runs} runs per task on ${model}, minimum ${Number((min * 100).toPrecision(12))}%.`;
+  const passes = (/** @type {RunResult} */ r) => r.status === "checked" && "pass" in r.checks[CHECK] && r.checks[CHECK].pass;
+  const passed = done.filter(passes).length;
+  const tasks = [...new Set(done.map((r) => r.sample))].map((id) => {
+    const mine = done.filter((r) => r.sample === id);
+    return `${id} ${mine.filter(passes).length} of ${mine.length}`;
+  });
+  return `- Routing: ${passed} of ${done.length} runs passed (${rate(passed, done.length)}%), ${runs} runs per task on ${model}, minimum ${Number((min * 100).toPrecision(12))}%; per task: ${tasks.join(", ")}.`;
 }
 
 /** @param {string} line */
@@ -270,7 +275,9 @@ export async function main(argv, deps = REAL) {
   if (!opts.keep) fs.rmSync(workDir, { recursive: true, force: true });
 
   const summary = summarize(results);
-  const line = changelogLine({ results, runs: opts.runs, model: opts.model, min: opts.min });
+  // Only a run that meets the minimum, per task and overall, has a line to publish.
+  const met = belowMinimum(summary, opts.min).length === 0;
+  const line = met ? changelogLine({ results, runs: opts.runs, model: opts.model, min: opts.min }) : null;
   const { tasks, ...shown } = opts;
   fs.writeFileSync(path.join(resultsDir, "results.json"), JSON.stringify({ options: { ...shown, tasks: tasks.map((t) => t.id) }, wallMs, summary, changelog: line, runs: results }, null, 2) + "\n");
 
@@ -279,7 +286,7 @@ export async function main(argv, deps = REAL) {
   if (kept.length) deps.out(["\nRepository copies kept:", ...kept].join("\n") + "\n");
   deps.out(`\nResults: ${path.join(resultsDir, "results.json")}\n`);
   if (line) deps.out(`\nFor the CHANGELOG:\n${line}\n`);
-  return line === null || belowMinimum(summary, opts.min).length ? 1 : 0;
+  return line === null ? 1 : 0;
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

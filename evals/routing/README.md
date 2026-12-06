@@ -39,10 +39,10 @@ Once per command, the runner copies [`fixture/repo`](fixture/repo), a plain Node
 
 ## The minimum
 
-0.66: two of three runs, per task and overall. The command exits 1 below it.
+0.66: two of three runs, per task and overall. Below it the command exits 1 and prints no line to publish. The line it prints at or above the minimum gives the overall count and each task's count.
 
 **Cost and time.** A full run (3 tasks × 3 runs on Sonnet, 3 at once) cost $0.92 to $1.29 and took 1 to 2.5 minutes on Claude Code 2.1.310, about 7 seconds of it preparing the repository. The implement task costs the most, about $0.30 a run once it loads poteto mode; the other two cost about $0.10 a run.
 
 ## Before a release
 
-Run `npm run eval:routing` and paste its last line into the new revision's section of `skills/metastack/CHANGELOG.md`; `npm test` refuses a newest revision whose routing line is missing or below the minimum.
+Run `npm run eval:routing` and paste its last line into the new revision's section of `skills/metastack/CHANGELOG.md`; `npm test` refuses a newest revision whose routing line is missing, lacks a task of the fixed set, or has a task or the overall rate below the minimum.
