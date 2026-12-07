@@ -30,6 +30,7 @@ test("pass rates count passes over applicable runs, per sample and overall, leav
       "recipe-box": { label: { passed: 0, applicable: 1 }, rules: { passed: 0, applicable: 0 } },
     },
     overall: { label: { passed: 2, applicable: 3 }, rules: { passed: 1, applicable: 2 } },
+    runs: 3,
   });
 });
 
@@ -43,7 +44,7 @@ test("the minimum applies per check across all runs, and a sample fails a check 
     { scope: "overall", id: "rules", passed: 1, applicable: 2 },
   ]);
   assert.deepEqual(belowMinimum(summarize(RESULTS), 0), [{ scope: "recipe-box", id: "label", passed: 0, applicable: 1 }], "a sample that failed every run of a check misses it at any minimum");
-  assert.deepEqual(belowMinimum({ samples: {}, overall: { rules: { passed: 0, applicable: 0 } } }, 1), []);
+  assert.deepEqual(belowMinimum({ samples: {}, overall: { rules: { passed: 0, applicable: 0 } }, runs: 1 }, 1), []);
 });
 
 test("the report prints each rate, the cost, the time, each failure and each miss", () => {
@@ -122,4 +123,16 @@ test("skill-unchanged must pass on every run: one failure is below the minimum w
   const below = belowMinimum(summarize(/** @type {any} */ (runs)), 0.8);
   assert.deepEqual(below.map((b) => `${b.scope} ${b.id}`), ["a skill-unchanged", "overall skill-unchanged"]);
   assert.equal(releaseLine({ results: /** @type {any} */ (runs), min: 0.8, model: "sonnet" }), null);
+});
+
+test("skills-installed must apply on at least the minimum share of runs: blocked everywhere is no release line", () => {
+  const ok = { pass: true, detail: "" };
+  const blocked = { na: "the skills step was blocked, and the closing report says so" };
+  const runs = (/** @type {number} */ applied) =>
+    /** @type {any} */ ([1, 2, 3, 4, 5].map((run) => ({ sample: "a", run, costUsd: 0, status: "checked", checks: { label: ok, "skills-installed": run <= applied ? ok : blocked } })));
+  assert.deepEqual(belowMinimum(summarize(runs(0)), 0.8), [{ scope: "overall", id: "skills-installed", passed: 0, applicable: 0, runs: 5 }]);
+  assert.equal(releaseLine({ results: runs(0), min: 0.8, model: "sonnet" }), null);
+  assert.match(formatReport({ results: runs(0), min: 0.8, wallMs: 0 }), /overall skills-installed: applied in 0 of 5 runs/);
+  assert.equal(belowMinimum(summarize(runs(3)), 0.8).length, 1, "3 of 5 applicable is under 80%");
+  assert.deepEqual(belowMinimum(summarize(runs(4)), 0.8), [], "4 of 5 applicable meets 80%");
 });

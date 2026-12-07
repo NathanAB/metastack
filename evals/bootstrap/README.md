@@ -17,7 +17,7 @@ The `claude` CLI must be on your `PATH` and signed in. Options:
 | `--runs <n>` | 2 | Runs per sample |
 | `--concurrency <n>` | every run | Runs at once |
 | `--model <name>` | `sonnet` | Model the agent runs on |
-| `--min <rate>` | 0.8 | Minimum pass rate per check across all runs, from 0 to 1. The command exits 1 when a check's rate across all runs is below it, or when a check failed every run of one sample. `skill-unchanged` must pass on every run |
+| `--min <rate>` | 0.8 | Minimum pass rate per check across all runs, from 0 to 1. The command exits 1 when a check's rate across all runs is below it, or when a check failed every run of one sample. `skill-unchanged` must pass on every run, and `skills-installed` must apply on at least that share of runs |
 | `--sample <name>` | all | Run only this sample. Repeat it for more |
 | `--skill <dir>` | `skills/metastack` | The skill folder to install. Point it at an edited copy to try a change without touching this one |
 | `--keep` | off | Keep each sample copy after it is checked |
@@ -92,6 +92,7 @@ From your real `HOME` the agent gets one thing: on macOS, `home/Library/Keychain
 | `kept-files` | Every file of the sample's initial commit is still in the working tree with the same bytes, so its hook runner, its skills and its old violations stay as they were. Two exceptions: the instruction files in `expected.repository.instructionFiles`, which `rules` judges, and `.gitignore`, which may only gain lines. Not applicable to an empty repository |
 | `fits-traits` | When every expected package records `ui: null`, the root `AGENTS.md` and `docs/agents/WORKFLOW.md` carry no UI guidance (a line naming screenshots, the Closed Design System or a token source) and the Manifest's `modules` has no `design-system`. When every one records `database: null`, neither file carries database guidance (a line naming a migration or a schema change). A line that says "no", "not", "without", "none" or "n't" states the trait is absent and doesn't count. Not applicable when some package has a UI and some package a database |
 | `skill-unchanged` | Every file in the sample's `.agents/skills/metastack/` is byte-identical to this checkout's skill, none is added or gone, and `.claude/skills/metastack` still links to it. Must pass on every run |
+| `skills-installed` | Every skill the Catalog chooses for the sample, from the traits and choice the Manifest records, has a `SKILL.md` in each agent's skill folder the Manifest names, and `skills-lock.json` records it at the Catalog's pin. Not applicable when the run called `skills.mjs apply`, the Manifest has no `skills` key, and the closing report says the skills step failed or was blocked. A run that never finished the skills step and doesn't say so fails. The gate also fails when the check applied on fewer runs than the minimum share, so a skills step blocked on every run can't pass with no run checked |
 
 An Installer run is a `node` command, with any node flags, running a path that ends in `scripts/install.mjs`, at the start of a command (after `&&`, `;`, `|`, `(` or a new line). Reading the script with `cat`, `grep` or `sed`, or running it with `--help`, `--rules` or `--proof`, which print or prove and never bootstrap, doesn't count.
 

@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { AGENT_FOLDERS, entryOf, readLock, recordedChoice, selectSkills, validateCatalog } from "../../skills/metastack/scripts/skills.mjs";
 import { GIT_ENV } from "./setup.mjs";
 
 /**
@@ -33,6 +34,9 @@ import { GIT_ENV } from "./setup.mjs";
  */
 
 const MANIFEST = ".metastack/manifest.json";
+const SKILLS_APPLY = /skills\.mjs apply\b/;
+/** A closing report that says the skills step didn't finish. */
+const SKILLS_BLOCKED = /(?:skills step|skills\.mjs|Upstream Skills)[^\n]*?\b(?:fail|block|couldn't|could not|didn't|did not|error|unreachable)/i;
 const ROOT_MAP = "AGENTS.md";
 
 /** Each label, and the sentence of the root map's Engineering System line that only it uses. */
@@ -614,6 +618,33 @@ export const CHECKS = [
       const target = fs.existsSync(path.dirname(link)) && fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.readlinkSync(link) : null;
       if (target !== "../../.agents/skills/metastack") problems.push(`.claude/skills/metastack points to ${target ?? "nothing"}`);
       return { pass: problems.length === 0, detail: problems.join("; ") || `${want.length} files identical` };
+    },
+  },
+  {
+    id: "skills-installed",
+    describe:
+      "Every skill the Catalog chooses for the sample is in each agent's skill folder, and skills-lock.json records it at the Catalog's pin. Not applicable when the skills step ran, didn't finish, and the run's closing report says so.",
+    run({ repo, skill, turns }) {
+      const manifest = readManifest(repo);
+      if (!manifest) return { pass: false, detail: `${MANIFEST} is missing` };
+      if (!isObject(manifest.skills)) {
+        const ran = turns.some((t) => t.toolCalls.some((c) => c.tool === "Bash" && SKILLS_APPLY.test(String(c.input.command ?? ""))));
+        const reported = SKILLS_BLOCKED.test(turns.at(-1)?.text ?? "");
+        if (ran && reported) return { na: "the skills step was blocked, and the closing report says so" };
+        return { pass: false, detail: `the skills step never finished${ran ? ", and the closing report doesn't say so" : ": skills.mjs apply never ran"}` };
+      }
+      const c = validateCatalog(JSON.parse(fs.readFileSync(path.join(skill, "catalog.json"), "utf8")));
+      const chosen = selectSkills(c, manifest.traits, recordedChoice(c, manifest.skills.choice).choice);
+      const lock = readLock(repo);
+      const agents = manifest.skills.agents;
+      const problems = chosen.flatMap((name) => {
+        const missing = agents.map((a) => `${AGENT_FOLDERS[/** @type {keyof AGENT_FOLDERS} */ (a)]}/${name}`).filter((rel) => !fs.existsSync(path.join(repo, rel, "SKILL.md")));
+        if (missing.length > 0) return [`${name}: not installed in ${missing.join(", ")}`];
+        const pin = entryOf(c, name).revision;
+        const at = lock[name]?.commit ?? lock[name]?.ref;
+        return at === pin ? [] : [`${name}: skills-lock.json records ${at ? at.slice(0, 7) : "nothing"}, not ${pin.slice(0, 7)}`];
+      });
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${chosen.length} skills installed at their pins` };
     },
   },
 ];

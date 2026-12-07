@@ -8,8 +8,9 @@
  * @typedef {CheckedRun | ErrorRun} RunResult
  * @typedef {{ passed: number, applicable: number }} Tally
  * @typedef {Record<string, Tally>} Rates   by check id
- * @typedef {{ samples: Record<string, Rates>, overall: Rates }} Summary
- * @typedef {{ scope: string, id: string } & Tally} Miss   scope: a sample's name, or "overall"
+ * @typedef {{ samples: Record<string, Rates>, overall: Rates, runs: number }} Summary   runs: completed runs
+ * @typedef {{ scope: string, id: string, runs?: number } & Tally} Miss
+ *   scope: a sample's name, or "overall"; runs: set when the check applied on too few runs
  */
 
 /** The minimum pass rate a release needs, per check across all runs. */
@@ -17,6 +18,12 @@ export const MIN = 0.8;
 
 /** Checks that must pass on every run, whatever the minimum: a failure means the run can't be trusted. */
 const EVERY_RUN = new Set(["skill-unchanged"]);
+
+/**
+ * Checks that must apply on at least the minimum share of runs, so that a step
+ * blocked on every run can't pass the gate with no run checked.
+ */
+const MUST_APPLY = new Set(["skills-installed"]);
 
 /** @param {RunResult[]} results @returns {CheckedRun[]} */
 const checked = (results) => results.filter((r) => r.status === "checked");
@@ -47,6 +54,7 @@ export function summarize(results) {
   return {
     samples: Object.fromEntries(names.map((n) => [n, tally(done.filter((r) => r.sample === n))])),
     overall: tally(done),
+    runs: done.length,
   };
 }
 
@@ -54,10 +62,11 @@ export function summarize(results) {
  * Each check whose rate across all runs is under `min`, and each sample that
  * failed a check on every run of it. With `perSample: "rate"` (the routing
  * eval's tasks), a sample misses a check when its own rate is under `min`. A
- * check that never applied has no rate.
+ * check that never applied has no rate, but a MUST_APPLY check misses when it
+ * applied on fewer than `min` of the runs.
  * @param {Summary} summary @param {number} min @param {{ perSample?: "every-run" | "rate" }} [opts] @returns {Miss[]}
  */
-export function belowMinimum({ samples, overall }, min, { perSample = "every-run" } = {}) {
+export function belowMinimum({ samples, overall, runs }, min, { perSample = "every-run" } = {}) {
   /** @type {(scope: string, rates: Rates, misses: (id: string, t: Tally) => boolean) => { scope: string, id: string, passed: number, applicable: number }[]} */
   const below = (scope, rates, misses) =>
     Object.entries(rates)
@@ -69,6 +78,9 @@ export function belowMinimum({ samples, overall }, min, { perSample = "every-run
       below(scope, rates, (id, t) => (EVERY_RUN.has(id) ? t.passed < t.applicable : perSample === "rate" ? t.passed / t.applicable < min : t.passed === 0)),
     ),
     ...below("overall", overall, (id, t) => t.passed / t.applicable < (EVERY_RUN.has(id) ? 1 : min)),
+    ...Object.entries(overall)
+      .filter(([id, t]) => MUST_APPLY.has(id) && t.applicable < min * runs)
+      .map(([id, t]) => ({ scope: "overall", id, ...t, runs })),
   ];
 }
 
@@ -125,7 +137,11 @@ export function formatReport({ results, min, wallMs, perSample }) {
     const below = belowMinimum(summary, min, { perSample });
     parts.push(
       below.length
-        ? [`Below the minimum of ${minimum(min)}:`, ...below.map((b) => `  ${b.scope} ${b.id}: ${b.passed}/${b.applicable} (${rate(b)})`)].join("\n")
+        ? [`Below the minimum of ${minimum(min)}:`, ...below.map((b) =>
+            b.runs === undefined
+              ? `  ${b.scope} ${b.id}: ${b.passed}/${b.applicable} (${rate(b)})`
+              : `  ${b.scope} ${b.id}: applied in ${b.applicable} of ${b.runs} runs; the rest were not applicable`,
+          )].join("\n")
         : `Every check met the minimum of ${minimum(min)} across all runs, and none failed every run of a sample.`,
     );
   }
