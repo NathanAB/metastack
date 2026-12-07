@@ -555,6 +555,8 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers });
 
   const saved = snapshot(repo, [LOCK, ...agents.map((a) => AGENT_FOLDERS[a])]);
+  // Metastack's own skill folder, installed by `npx skills add` before this step, is ignored with the rest.
+  const SELF = "metastack";
   /** @type {string[]} the .gitignore lines ignored skill folders still need */
   let ignoreLines = [];
   try {
@@ -580,7 +582,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
     });
     if (wrong.length > 0) throw new Exit(1, `the skills CLI didn't leave these skills as the Catalog pins them:\n${wrong.map((l) => `  ${l}`).join("\n")}`);
     if (folders === "ignored") {
-      ignoreLines = p.marks.flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0).map((r) => `/${r}`);
+      ignoreLines = [...p.marks, SELF].flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0).map((r) => `/${r}`);
     }
   } catch (e) {
     restore(repo, saved);

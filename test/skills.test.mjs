@@ -745,6 +745,8 @@ test("in ignored mode, the step adds the .gitignore line for each skill folder g
   assert.ok(ignore.startsWith("node_modules/\n"), "the file's own lines are kept, and the last one ended");
   assert.match(ignore, /^\/\.agents\/skills\/grilling$/m);
   assert.match(ignore, /^\/\.claude\/skills\/grilling$/m);
+  assert.match(ignore, /^\/\.agents\/skills\/metastack$/m, "Metastack's own skill folder is ignored too");
+  assert.match(ignore, /^\/\.claude\/skills\/metastack$/m);
   assert.equal(sb.git("check-ignore", "-q", "--", ".agents/skills/grilling"), "");
   assert.ok(lines.some((l) => /^Added \d+ lines to \.gitignore/.test(l)), lines.join("\n"));
   assert.equal(lines.at(-1), "Done: the skills step finished.");
