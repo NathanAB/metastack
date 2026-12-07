@@ -82,22 +82,83 @@ test("every check met exits 0, after the runs asked for", async (t) => {
     ["garden #1", "garden #2", "shop #1", "shop #2"],
   );
   assert.match(out, /Every check met the minimum/);
+  assert.equal(
+    out.trimEnd().split("\n").at(-1),
+    "- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 4 runs, 2 per sample, on sonnet; samples: garden, shop.",
+  );
   const [results] = fs.readdirSync(root).filter((f) => f.startsWith("metastack-bootstrap-results-"));
   const saved = JSON.parse(fs.readFileSync(path.join(root, results, "results.json"), "utf8"));
   assert.equal(saved.runs.length, 4);
 });
 
-test("one check below the minimum for one sample exits 1, even when the overall rate meets it", async (t) => {
-  const { code, out } = await run(t, ["--sample", "shop", "--sample", "garden", "--runs", "5", "--min", "0.7"], (job) => ({
+test("runs go at once by default, and a stray temp file is blamed only on the run whose tool calls wrote it", async (t) => {
+  let active = 0;
+  let most = 0;
+  const { root } = sandboxRoot(t);
+  const shared = fs.realpathSync("/tmp");
+  const stray = { path: `${shared}/claude-${process.getuid?.() ?? 0}/x`, type: "file", change: "created" };
+  /** @type {Record<string, any>} */
+  const results = {};
+  const code = await main(["--sample", "shop", "--runs", "2"], {
+    runOne: async (job) => {
+      most = Math.max(most, ++active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      const command = job.run === 1 ? 'echo "const a = 1;;" > $TMPDIR/x' : "ls";
+      const record = { turns: [{ toolCalls: [{ tool: "Bash", input: { command } }] }], outside: { home: `${root}/h${job.run}`, tmp: `${root}/t${job.run}`, sharedTmp: shared, changed: [stray] } };
+      return { sample: job.sample.name, run: job.run, costUsd: 0, status: "checked", checks: { label: pass, "stayed-inside": { pass: false, detail: "created" } }, record };
+    },
+    claudeVersion: () => "2.1.310 (Claude Code)",
+    now: () => 0,
+    tmp: root,
+    out: () => {},
+    err: () => {},
+  });
+  assert.equal(most, 2);
+  assert.equal(code, 1, "the writer's run still fails stayed-inside");
+  const [saved] = fs.readdirSync(root).filter((f) => f.startsWith("metastack-bootstrap-results-"));
+  for (const r of JSON.parse(fs.readFileSync(path.join(root, saved, "results.json"), "utf8")).runs) results[r.run] = r.checks["stayed-inside"];
+  assert.equal(results[1].pass, false);
+  assert.match(results[1].detail, /created \S*\/x\b/);
+  assert.equal(results[2].pass, true, results[2].detail);
+});
+
+test("with no --runs, each sample runs twice", async (t) => {
+  const { jobs } = await run(t, ["--sample", "shop"]);
+  assert.equal(jobs.length, 2);
+});
+
+test("--concurrency limits the runs at once", async (t) => {
+  const { code } = await run(t, ["--sample", "shop", "--sample", "garden", "--concurrency", "1"], (job) => ({ sample: job.sample.name, run: job.run, costUsd: 0, status: "checked", checks: { label: pass } }));
+  assert.equal(code, 0);
+  const { jobs } = await run(t, ["--sample", "shop", "--concurrency", "0"]);
+  assert.equal(jobs.length, 0, "--concurrency 0 is refused");
+});
+
+test("a check that fails some runs of a sample but meets the minimum across all runs passes the gate", async (t) => {
+  const { code, out } = await run(t, ["--sample", "shop", "--sample", "garden", "--runs", "5", "--min", "0.8"], (job) => ({
     sample: job.sample.name,
     run: job.run,
     costUsd: 0,
     status: "checked",
     checks: { label: job.sample.name === "shop" && job.run <= 2 ? { pass: false, detail: "no" } : pass },
   }));
+  assert.equal(code, 0, out);
+  assert.match(out, /- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 5 per sample/);
+});
+
+test("a check that fails both runs of one sample exits 1, even when the rate across all runs meets the minimum", async (t) => {
+  const { code, out } = await run(t, ["--min", "0.8"], (job) => ({
+    sample: job.sample.name,
+    run: job.run,
+    costUsd: 0,
+    status: "checked",
+    checks: { label: job.sample.name === "shop" ? { pass: false, detail: "no" } : pass },
+  }));
   assert.equal(code, 1);
-  assert.match(out, /^  shop label: 3\/5 \(60\.0%\)$/m);
-  assert.doesNotMatch(out, /^  overall label/m);
+  assert.match(out, /^  shop label: 0\/2 \(0\.0%\)$/m);
+  assert.doesNotMatch(out, /^  overall label/m, "8 of 10 meets the minimum across all runs");
+  assert.doesNotMatch(out, /Bootstrap evals:/);
 });
 
 test("runs that all ended in an error exit 1", async (t) => {
@@ -119,4 +180,17 @@ test("a run whose function throws is an error run, not a crash of the whole eval
   });
   assert.equal(code, 0, out);
   assert.match(out, /shop #1: the run crashed: disk full/);
+});
+
+test("--dry-run prints each copy's command and the environment the agent gets: HOME, TMPDIR and npm's cache in the run root, and the skill-folder lock", async (t) => {
+  const { code, out, jobs } = await run(t, ["--dry-run", "--sample", "recipe-box"]);
+  assert.equal(code, 0);
+  assert.equal(jobs.length, 0, "nothing was sent to an agent");
+  const repo = /^recipe-box: (\S+)$/m.exec(out)?.[1] ?? "";
+  const root = path.dirname(repo);
+  assert.match(out, new RegExp(`HOME=${root}/home\\b`));
+  assert.match(out, new RegExp(`TMPDIR=${root}/tmp\\b`));
+  assert.match(out, new RegExp(`npm_config_cache=${root}/npm-cache\\b`));
+  assert.ok(out.includes(`${repo}/.agents/skills`) && out.includes(`${repo}/.claude/skills`), "the lock paths");
+  assert.ok(out.includes("node .agents/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json"));
 });

@@ -1,0 +1,4 @@
+{
+  "ignoreFiles": ["lint-staged.secret-safety.config.mjs"],
+  "ignoreDependencies": ["varlock", "secretlint", "@secretlint/secretlint-rule-preset-recommend"]
+}

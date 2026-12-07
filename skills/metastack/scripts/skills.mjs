@@ -7,8 +7,8 @@
 // skill at its pin with the Catalog's content, or puts the skill folders and
 // skills-lock.json back as they were.
 //
-//   node <skill folder>/scripts/skills.mjs offer [--answers -] [--full] [--catalog <path>]
-//   node <skill folder>/scripts/skills.mjs apply [--answers -] [--take <skill>]... [--keep <skill>]... [--catalog <path>]
+//   node <skill folder>/scripts/skills.mjs offer [--answers - | --answers <file>] [--full] [--catalog <path>]
+//   node <skill folder>/scripts/skills.mjs apply [--answers - | --answers <file>] [--take <skill>]... [--keep <skill>]... [--catalog <path>]
 //   node <skill folder>/scripts/skills.mjs check [--catalog <path>]
 //
 // --answers - reads the interview's answers as one JSON object on stdin:
@@ -21,6 +21,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { takeAnswersFile } from "./answers-file.mjs";
 
 const MANIFEST = ".metastack/manifest.json";
 const LOCK = "skills-lock.json";
@@ -554,6 +555,10 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers });
 
   const saved = snapshot(repo, [LOCK, ...agents.map((a) => AGENT_FOLDERS[a])]);
+  // Metastack's own skill folder, installed by `npx skills add` before this step, is ignored with the rest.
+  const SELF = "metastack";
+  /** @type {string[]} the .gitignore lines ignored skill folders still need */
+  let ignoreLines = [];
   try {
     for (const args of p.commands) {
       const r = run("npx", ["-y", c.cli, ...args], { cwd: repo });
@@ -577,10 +582,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
     });
     if (wrong.length > 0) throw new Exit(1, `the skills CLI didn't leave these skills as the Catalog pins them:\n${wrong.map((l) => `  ${l}`).join("\n")}`);
     if (folders === "ignored") {
-      const tracked = p.marks.flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0);
-      if (tracked.length > 0) {
-        throw new Exit(1, `skillFolders is "ignored", but git doesn't ignore these skill folders. Add these lines to .gitignore, then run this again:\n${tracked.map((r) => `/${r}`).join("\n")}`);
-      }
+      ignoreLines = [...p.marks, SELF].flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0).map((r) => `/${r}`);
     }
   } catch (e) {
     restore(repo, saved);
@@ -588,6 +590,13 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
     throw new Exit(e.code, `${e.message}\nThe skill folders and ${LOCK} are back as they were, and the Manifest is unchanged.`);
   } finally {
     fs.rmSync(saved.dir, { recursive: true, force: true });
+  }
+
+  // Ignored skill folders get their .gitignore lines here, so nothing is left for the agent to add.
+  if (ignoreLines.length > 0) {
+    const gitignore = path.join(repo, ".gitignore");
+    const had = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, "utf8") : "";
+    fs.writeFileSync(gitignore, `${had}${had && !had.endsWith("\n") ? "\n" : ""}${ignoreLines.join("\n")}\n`);
   }
 
   const next = { ...manifest, skills: { folders, agents, choice, installed: p.marks } };
@@ -599,7 +608,9 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   for (const s of p.steps) lines.push(`  ${s.name}: ${LABELS[s.action](s)}`);
   for (const n of keep) if (!p.steps.some((s) => s.name === n)) lines.push(`  ${n}: ${LABELS.kept({ name: n, action: "kept" })}`);
   if (p.steps.length === 0 && keep.length === 0) lines.push("  none chosen");
+  if (ignoreLines.length > 0) lines.push(`Added ${ignoreLines.length} lines to .gitignore, one per ignored skill folder.`);
   if (p.setup.length > 0) lines.push(`Run these setup skills now: ${p.setup.join(", ")}`);
+  lines.push("Done: the skills step finished.");
   return lines;
 }
 
@@ -702,15 +713,16 @@ function liveGitHub() {
 
 /** @param {string[]} argv */
 function parseArgs(argv) {
-  const usage = "usage: skills.mjs offer|apply|check [--answers -] [--full] [--take <skill>]... [--keep <skill>]... [--catalog <path>]";
+  const usage = "usage: skills.mjs offer|apply|check [--answers - | --answers <file>] [--full] [--take <skill>]... [--keep <skill>]... [--catalog <path>]";
   const [command, ...rest] = argv;
   if (!["offer", "apply", "check"].includes(command)) throw new Exit(1, usage);
-  /** @type {{ command: string, answers: string | null, full: boolean, catalog: string | null, take: string[], keep: string[] }} */
-  const opts = { command, answers: null, full: false, catalog: null, take: [], keep: [] };
+  /** @type {{ command: string, answers: string | null, answersFile: string | null, full: boolean, catalog: string | null, take: string[], keep: string[] }} */
+  const opts = { command, answers: null, answersFile: null, full: false, catalog: null, take: [], keep: [] };
   for (let i = 0; i < rest.length; i++) {
     const [flag, value] = [rest[i], rest[i + 1]];
     if (flag === "--full" && command === "offer") opts.full = true;
     else if (flag === "--answers" && value === "-" && command !== "check") (opts.answers = fs.readFileSync(0, "utf8")), i++;
+    else if (flag === "--answers" && value && command !== "check") (opts.answersFile = value), i++;
     else if (flag === "--catalog" && value) (opts.catalog = value), i++;
     else if ((flag === "--take" || flag === "--keep") && value && command === "apply") opts[flag === "--take" ? "take" : "keep"].push(value), i++;
     else throw new Exit(1, `${usage}  (got ${JSON.stringify(flag)})`);
@@ -740,6 +752,7 @@ async function main() {
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
   if (top.status !== 0) throw new Exit(1, "run this from inside a git repository.");
   const repo = fs.realpathSync(top.stdout.trim());
+  if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile, (m) => new Exit(1, m));
   let answers = null;
   if (opts.answers !== null) {
     try {

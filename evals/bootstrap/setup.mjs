@@ -8,6 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { NPM_CACHE } from "./outside.mjs";
 
 /** @typedef {import("./checks.mjs").Sample} Sample */
 
@@ -42,7 +43,9 @@ export function agentEnv({ home, tmp, parent = process.env }) {
     const value = parent[name];
     if (value !== undefined) env[name] = value;
   }
-  return { ...env, HOME: home, TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, TMPPREFIX: `${tmp}/zsh`, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  // npm's cache goes to the run root's npm-cache, beside HOME, so the skills
+  // step's npx writes nothing in HOME (outside.mjs leaves that folder out).
+  return { ...env, HOME: home, npm_config_cache: path.join(path.dirname(home), NPM_CACHE), TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, TMPPREFIX: `${tmp}/zsh`, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 }
 
 /**
@@ -97,6 +100,8 @@ export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
   const agentTmp = path.join(root, "tmp");
   fs.mkdirSync(home);
   fs.mkdirSync(agentTmp);
+  const npmCache = path.join(root, NPM_CACHE);
+  fs.mkdirSync(npmCache);
   linkKeychains(home);
   const repo = path.join(root, sample.name);
   const src = path.join(SAMPLES, sample.name, "repo");
@@ -116,18 +121,36 @@ export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
   fs.mkdirSync(path.join(repo, ".claude", "skills"), { recursive: true });
   fs.symlinkSync("../../.agents/skills/metastack", path.join(repo, ".claude", "skills", "metastack"));
   fs.writeFileSync(path.join(repo, "skills-lock.json"), '{ "version": 1, "skills": { "metastack": {} } }\n');
-  return { root, repo, base, home, tmp: agentTmp };
+  return { root, repo, base, home, tmp: agentTmp, npmCache };
 }
+
+// The skills step runs outside the sandbox: it fetches from the npm registry and
+// GitHub, and writes under .claude/skills, a path the sandbox protects. Only the
+// exact command the skill gives leaves it, with no other arguments, and the agent
+// can't change the code it runs: sandboxed commands and the edit tools can't
+// write the skill folders (.agents/skills, .claude/skills), and skill-unchanged compares the
+// copy with the checkout's at the end. It runs with the run's own HOME and TMPDIR.
+const SKILLS_STEP = [".agents", ".claude"].map((d) => `node ${d}/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json`);
+const SKILL_FOLDERS = [".agents/skills", ".claude/skills"];
 
 /**
  * The `claude -p` arguments for one turn. Project and local settings only, so
  * the user's own CLAUDE.md, skills and plugins stay out; no MCP servers; Bash
- * sandboxed to limit damage. The sandbox blocks writes to HOME but not to /tmp,
- * so stayed-inside measures writes rather than trusting it.
- * @param {{ reply: string, sessionId: string | null, model: string }} args
+ * sandboxed to limit damage. With `repo`, the sample's skills step runs outside
+ * the sandbox and the skill folders are locked; without it (routing), nothing
+ * leaves the sandbox. The sandbox blocks writes to HOME but not to /tmp, so
+ * stayed-inside measures writes rather than trusting it.
+ * @param {{ reply: string, sessionId: string | null, model: string, repo?: string }} args
  * @returns {string[]}
  */
-export function claudeArgs({ reply, sessionId, model }) {
+export function claudeArgs({ reply, sessionId, model, repo }) {
+  const sandbox = { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false };
+  const settings = repo
+    ? {
+        sandbox: { ...sandbox, excludedCommands: SKILLS_STEP, filesystem: { denyWrite: SKILL_FOLDERS.map((d) => `${repo}/${d}`) } },
+        permissions: { allow: SKILLS_STEP.map((c) => `Bash(${c})`), deny: SKILL_FOLDERS.map((d) => `Edit(/${repo}/${d}/**)`) },
+      }
+    : { sandbox };
   return [
     "-p",
     reply,
@@ -145,6 +168,6 @@ export function claudeArgs({ reply, sessionId, model }) {
     "--disallowedTools",
     "AskUserQuestion",
     "--settings",
-    JSON.stringify({ sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false } }),
+    JSON.stringify(settings),
   ];
 }

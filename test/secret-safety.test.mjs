@@ -142,6 +142,7 @@ describe("secret safety with the real tools", { skip: !on && "set METASTACK_TEST
     const proof = { guardrail: "secret-safety", violations: [{ kind: "staged-secret", file, planted, fix }] };
     const r = run(sb, process.execPath, [path.join(sb.pkg, "scripts", "install.mjs"), "--proof", "-"], JSON.stringify(proof));
     assert.equal(r.status, 0, r.output);
+    assert.match(r.output, /Secret safety is proven: the Installer planted 1 violation and git commit refused it\./);
     const output = sb.manifest().proofs["secret-safety"].violations[0].output;
     assert.match(output, /move the value into \.env\.local/);
 

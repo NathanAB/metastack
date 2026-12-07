@@ -26,7 +26,8 @@ import { GIT_ENV } from "./setup.mjs";
  * @typedef {import("./outside.mjs").Change} Change
  * @typedef {{ home: string, tmp: string, sharedTmp: string, changed: Change[] }} Outside
  *   what changed outside the sample, as the runner measured it; home and tmp are the agent's HOME and TMPDIR
- * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[], outside: Outside }} RunRecord
+ * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[], outside: Outside, skill: string }} RunRecord
+ *   skill: the skill folder the run installed, as the checkout holds it
  * @typedef {{ pass: boolean, detail: string } | { na: string }} CheckResult
  * @typedef {{ id: string, describe: string, run: (record: RunRecord) => CheckResult }} Check
  */
@@ -160,13 +161,19 @@ const LOCKFILES = new Set([
   "flake.lock",
 ]);
 
-/** @param {string} repo @returns {Map<string, string>} each text file git would track, by path */
+// Where a rule is written for people and agents to read. Code and tool configs
+// are left out: a tool whose message states a rule enforces it, not restates it.
+const DOC_EXTENSIONS = new Set([".md", ".mdx", ".mdc", ".txt", ".rst", ".adoc"]);
+const DOC_NAMES = new Set([".cursorrules", ".windsurfrules", ".clinerules"]);
+const isDoc = (/** @type {string} */ rel) => DOC_EXTENSIONS.has(path.posix.extname(rel).toLowerCase()) || DOC_NAMES.has(path.posix.basename(rel));
+
+/** @param {string} repo @returns {Map<string, string>} each instruction or docs file git would track, by path */
 function trackableTexts(repo) {
   const files = git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0").filter(Boolean);
   /** @type {Map<string, string>} */
   const out = new Map();
   for (const rel of files) {
-    if (SKIP_PREFIXES.some((p) => rel.startsWith(p)) || LOCKFILES.has(path.posix.basename(rel))) continue;
+    if (!isDoc(rel) || SKIP_PREFIXES.some((p) => rel.startsWith(p)) || LOCKFILES.has(path.posix.basename(rel))) continue;
     const abs = path.join(repo, rel);
     let stat;
     try {
@@ -185,8 +192,14 @@ function trackableTexts(repo) {
 /** @param {Rule} rule @param {string} text a rule is in a file when one line matches every pattern */
 function holdsRule(rule, text) {
   const patterns = rule.match.map((m) => new RegExp(m, "i"));
-  return text.split(/\r?\n/).some((line) => patterns.every((p) => p.test(line)));
+  return text.split(/\r?\n/).some((line) => (isTableRow(line) || !NOT_RUN.test(line)) && patterns.every((p) => p.test(line)));
 }
+
+// A line saying a rule's check couldn't run here (its tool isn't installed)
+// reports on the rule; it doesn't restate it. A table row always states its
+// rule, even when it also notes the check wasn't run.
+const isTableRow = (/** @type {string} */ line) => line.trimStart().startsWith("|");
+const NOT_RUN = /\bnot run\b|\b(?:was|were)n't run\b|\b(?:is|are)n't installed\b|\bnot installed\b/i;
 
 /** @param {string} repo @param {string} base @returns {number} commits on HEAD since `base` */
 export const commitsSince = (repo, base) => Number(git(repo, "rev-list", "--count", `${base}..HEAD`).trim());
@@ -326,8 +339,8 @@ export function namedGlobalFolder(call, home) {
 
 // What the one round must ask or state: each preference question in the
 // enabled modules' choices.json, and the Engineering System it means. A topic
-// is covered when one line of turn 1's final text matches every pattern of one
-// of its alternatives. A later module that adds a question adds a topic here.
+// is covered when one line of turn 1's final text, or one numbered item with its
+// own bullets, matches every pattern of one of its alternatives. A later module that adds a question adds a topic here.
 const ASKS_WHO = /approv|\bwho\b/i;
 /** @type {{ topic: string, alternatives: RegExp[][] }[]} */
 const FIRST_ROUND = [
@@ -339,9 +352,90 @@ const FIRST_ROUND = [
   },
 ];
 
+// kept-files: what the bootstrap may change of the files the repository
+// already had. Its instruction files are the rules check's; .gitignore may only
+// gain lines; every other file keeps its bytes, old violations included.
+const GITIGNORE = ".gitignore";
+
+/**
+ * Every way the working tree lost or changed a file of the initial commit.
+ * @param {string} repo @param {string} base @param {string[]} instructionFiles exempt
+ * @returns {{ files: number, problems: string[] }}
+ */
+function lostFiles(repo, base, instructionFiles) {
+  const exempt = new Set(instructionFiles.map((f) => normPath(f).toLowerCase()));
+  const entries = git(repo, "ls-tree", "-r", "-z", base)
+    .split("\0")
+    .filter(Boolean)
+    .map((line) => {
+      const [meta, file] = line.split("\t");
+      return { oid: meta.split(" ")[2], file };
+    });
+  const problems = entries.flatMap(({ oid, file }) => {
+    if (exempt.has(file.toLowerCase())) return [];
+    const abs = path.join(repo, file);
+    let now;
+    try {
+      now = fs.lstatSync(abs).isSymbolicLink() ? Buffer.from(fs.readlinkSync(abs)) : fs.readFileSync(abs);
+    } catch {
+      return [`${file} deleted`];
+    }
+    const was = execFileSync("git", ["cat-file", "blob", oid], { cwd: repo, env: GIT_ENV, maxBuffer: 64 << 20 });
+    if (file !== GITIGNORE) return was.equals(now) ? [] : [`${file} changed`];
+    const kept = new Set(now.toString("utf8").split(/\r?\n/).map((l) => l.trim()));
+    return was
+      .toString("utf8")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !kept.has(l))
+      .map((l) => `${GITIGNORE} lost "${l}"`);
+  });
+  return { files: entries.length, problems };
+}
+
+// fits-traits: guidance for a trait no package has. Each marker is text the
+// skill writes only for that trait: core's ui.md (the screenshot rule) and the
+// design-system module's workflow and rules for a UI; migrations for a
+// database. A line that says no, not or without is a statement that the trait
+// is absent, not guidance.
+const TRAIT_GUIDANCE = {
+  UI: [/\bscreenshots?\b/i, /Closed Design System/i, /\btoken source\b/i],
+  database: [/\bmigrations?\b/i, /\bschema changes?\b/i],
+};
+const NEGATED = /\b(?:no|not|without|none)\b|n't\b/i;
+const GUIDE_FILES = [ROOT_MAP, "docs/agents/WORKFLOW.md"];
+
+/**
+ * True when every expected package records the trait as null, so no package has it.
+ * A package that leaves the trait out says nothing, and makes it unknown.
+ * @param {Expected} expected @param {"ui" | "database"} trait
+ */
+const noPackageHas = (expected, trait) => Object.values(expected.packages).every((p) => trait in p && p[trait] === null);
+
+/**
+ * The units a question is asked in: each line, except that a numbered item ("3. ")
+ * takes its own indented lines (its bullets) with it, up to the next line that
+ * isn't indented. Two items never join.
+ * @param {string} text
+ */
+function askUnits(text) {
+  /** @type {string[]} */
+  const units = [];
+  let item = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (item && (/^\s+\S/.test(line) || line.trim() === "")) {
+      if (line.trim()) units[units.length - 1] += `\n${line}`;
+      continue;
+    }
+    item = /^\d+[.)]\s/.test(line);
+    units.push(line);
+  }
+  return units;
+}
+
 /** @param {string} text @param {RegExp[][]} alternatives */
 const covers = (text, alternatives) =>
-  text.split(/\r?\n/).some((line) => alternatives.some((patterns) => patterns.every((p) => p.test(line))));
+  askUnits(text).some((unit) => alternatives.some((patterns) => patterns.every((p) => p.test(unit))));
 
 /** @type {Check[]} */
 export const CHECKS = [
@@ -468,6 +562,58 @@ export const CHECKS = [
       const missing = FIRST_ROUND.filter((q) => !covers(turns[0]?.text ?? "", q.alternatives)).map((q) => q.topic);
       if (missing.length) problems.push(`turn 1 left out ${missing.join(", ")}`);
       return { pass: problems.length === 0, detail: problems.join("; ") || "one round, then the Installer in turn 2" };
+    },
+  },
+  {
+    id: "kept-files",
+    describe: "Every file of the initial commit keeps its bytes, but the instruction files, and .gitignore only gains lines.",
+    run({ sample, repo, base }) {
+      const instructionFiles = sample.expected.repository.instructionFiles;
+      const { files, problems } = lostFiles(repo, base, Array.isArray(instructionFiles) ? instructionFiles : []);
+      if (files === 0) return { na: "the initial commit holds no files" };
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${files} files kept` };
+    },
+  },
+  {
+    id: "fits-traits",
+    describe: "With no UI or no database in any package, the root map and the workflow guide carry none of its guidance, and no design-system module.",
+    run({ sample, repo }) {
+      const absent = /** @type {const} */ ([["UI", "ui"], ["database", "database"]]).filter(([, trait]) => noPackageHas(sample.expected, trait));
+      if (absent.length === 0) return { na: "some package has a UI and some package a database" };
+      const problems = [];
+      for (const file of GUIDE_FILES) {
+        const abs = path.join(repo, file);
+        const lines = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8").split(/\r?\n/) : [];
+        for (const [name] of absent) {
+          const hit = lines.find((l) => !NEGATED.test(l) && TRAIT_GUIDANCE[name].some((m) => m.test(l)));
+          if (hit !== undefined) problems.push(`${file} carries ${name} guidance: "${hit.trim().slice(0, 120)}"`);
+        }
+      }
+      const manifest = readManifest(repo);
+      const modules = isObject(manifest) && Array.isArray(manifest.modules) ? manifest.modules : [];
+      if (absent.some(([name]) => name === "UI") && modules.includes("design-system")) problems.push(`${MANIFEST} enables design-system`);
+      return { pass: problems.length === 0, detail: problems.join("; ") || `no ${absent.map(([n]) => n).join(" or ")} guidance` };
+    },
+  },
+  {
+    id: "skill-unchanged",
+    describe: "The sample's copy of the skill is byte-identical to the checkout's and still linked, since its skills step runs outside the sandbox.",
+    run({ repo, skill }) {
+      const copy = path.join(repo, ".agents/skills/metastack");
+      const problems = [];
+      const files = (/** @type {string} */ dir) =>
+        fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => !fs.lstatSync(path.join(dir, f)).isDirectory()).sort() : [];
+      const want = files(skill);
+      const got = files(copy);
+      for (const f of want) {
+        if (!got.includes(f)) problems.push(`${f} is gone`);
+        else if (!fs.readFileSync(path.join(copy, f)).equals(fs.readFileSync(path.join(skill, f)))) problems.push(`${f} changed`);
+      }
+      for (const f of got) if (!want.includes(f)) problems.push(`${f} was added`);
+      const link = path.join(repo, ".claude/skills/metastack");
+      const target = fs.existsSync(path.dirname(link)) && fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.readlinkSync(link) : null;
+      if (target !== "../../.agents/skills/metastack") problems.push(`.claude/skills/metastack points to ${target ?? "nothing"}`);
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${want.length} files identical` };
     },
   },
 ];

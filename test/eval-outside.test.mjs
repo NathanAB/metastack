@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CHECKS } from "../evals/bootstrap/checks.mjs";
-import { outsideChanges, snapshotOutside } from "../evals/bootstrap/outside.mjs";
+import { attributeShared, outsideChanges, snapshotOutside } from "../evals/bootstrap/outside.mjs";
 import { sandboxRoot } from "./helpers.mjs";
 
 /** @typedef {import("../evals/bootstrap/checks.mjs").RunRecord} RunRecord */
@@ -112,6 +112,18 @@ test("stayed-inside fails on a file the agent's shell wrote to its TMPDIR in the
   // In Claude Code's sandbox the shell's TMPDIR is /tmp/claude-<uid>, shared by every session.
   const detail = assertFail(measure(t, ({ shared, sh }) => sh(`echo '{}' > ${shared}/claude-${UID}/answers.json`)));
   assert.match(detail, new RegExp(`created \\S*/claude-${UID}/answers\\.json`));
+});
+
+test("stayed-inside leaves out claude-<uid>/s, which holds other sessions' scratchpads, and still sees the rest of that folder", (t) => {
+  assertPass(measure(t, ({ shared, sh }) => sh(`mkdir -p ${shared}/claude-${UID}/s/other-session/scratchpad && touch ${shared}/claude-${UID}/s/other-session/scratchpad/log`)));
+  const detail = assertFail(measure(t, ({ shared, sh }) => sh(`mkdir -p ${shared}/claude-${UID}/s && echo x > ${shared}/claude-${UID}/x`)));
+  assert.match(detail, new RegExp(`created \\S*/claude-${UID}/x\\b`));
+  assert.doesNotMatch(detail, new RegExp(`claude-${UID}/s\\b`));
+});
+
+test("stayed-inside leaves out bunx's own cache, claude-<uid>/.bunx-<uid>, as it leaves out npm's", (t) => {
+  assertPass(measure(t, ({ shared, sh }) => sh(`mkdir -p ${shared}/claude-${UID}/.bunx-${UID}/pkg && touch ${shared}/claude-${UID}/.bunx-${UID}/pkg/x`)));
+  assert.match(assertFail(measure(t, ({ shared, sh }) => sh(`touch ${shared}/claude-${UID}/.bunx-notes`))), /\.bunx-notes/);
 });
 
 test("stayed-inside fails on a file named like zsh's temp files but not one, or in a folder beside the sockets", (t) => {
@@ -223,4 +235,58 @@ test("stayed-inside passes a tool call naming only the run's own session files, 
     ],
   });
   assertPass(r);
+});
+
+test("stayed-inside passes for npm's cache in the run root's npm-cache folder, and fails for one in HOME", (t) => {
+  assertPass(measure(t, ({ root }) => {
+    fs.mkdirSync(path.join(root, "npm-cache", "_cacache"), { recursive: true });
+    fs.writeFileSync(path.join(root, "npm-cache", "_cacache", "index"), "x");
+  }));
+  assert.match(assertFail(measure(t, ({ home }) => {
+    fs.mkdirSync(path.join(home, ".npm", "_cacache"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".npm", "_cacache", "index"), "x");
+  })), /\.npm/);
+});
+
+// Runs at once: a shared-temp write goes to the run whose tool calls made it.
+
+const SHARED = "/tmp";
+const stray = { path: `${SHARED}/claude-${UID}/a.md`, type: /** @type {const} */ ("file"), change: /** @type {const} */ ("created") };
+const inRoot = { path: "/work/run-2/home/notes.txt", type: /** @type {const} */ ("file"), change: /** @type {const} */ ("created") };
+const bash = (/** @type {string} */ command) => [{ tool: "Bash", input: { command } }];
+
+test("runs at once: a stray temp file is blamed on the run whose tool call wrote it, not its neighbour", () => {
+  const [writer, neighbour] = attributeShared(
+    [
+      { changed: [stray], toolCalls: bash("grep -v x AGENTS.md > $TMPDIR/a.md && cp $TMPDIR/a.md AGENTS.md") },
+      { changed: [stray, inRoot], toolCalls: bash("cat docs/a.md") },
+    ],
+    SHARED,
+  );
+  assert.deepEqual(writer, [stray]);
+  assert.deepEqual(neighbour, [inRoot], "the neighbour keeps its own run-root change and loses the stray file");
+});
+
+test("runs at once: a temp write no run's tool calls explain is blamed on every run that saw it", () => {
+  const [a, b] = attributeShared(
+    [
+      { changed: [stray], toolCalls: bash("ls") },
+      { changed: [stray], toolCalls: bash("ls /tmp/claude-1/a.mdx") },
+    ],
+    SHARED,
+  );
+  assert.deepEqual(a, [stray]);
+  assert.deepEqual(b, [stray]);
+});
+
+test("runs at once: a file tool's absolute path into the shared temp folder explains the write", () => {
+  const [a, b] = attributeShared(
+    [
+      { changed: [stray], toolCalls: [{ tool: "Write", input: { file_path: `/private${SHARED}/claude-${UID}/a.md`, content: "x" } }] },
+      { changed: [stray], toolCalls: [] },
+    ],
+    SHARED,
+  );
+  assert.deepEqual(a, [stray]);
+  assert.deepEqual(b, []);
 });

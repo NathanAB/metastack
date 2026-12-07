@@ -380,6 +380,15 @@ test("output that doesn't name the planted file is refused", (t) => {
   assert.match(r.stderr, /doesn't name src\/planted-types\.ts/);
 });
 
+test("a Guardrail never proven gets no row from --rules, which names it as not enforced", (t) => {
+  const sb = armed(t);
+  const listed = rules(sb);
+  assert.equal(listed.status, 0, listed.output);
+  for (const row of [...COMMIT_ROWS, ...QUALITY_ROWS]) assert.ok(!listed.stdout.includes(row), `an unproven Guardrail's row is printed: ${row}`);
+  for (const row of CORE_ROWS) assert.ok(listed.stdout.includes(row), row);
+  assert.match(listed.stdout, /Not enforced, no Guardrail Proof recorded: Commit gate, Quality gate\./);
+});
+
 test("a check deleted after proving: --rules stops listing the gate, and replaying drops its Proof", (t) => {
   const sb = armed(t);
   assert.equal(prove(sb, commitProof()).status, 0);

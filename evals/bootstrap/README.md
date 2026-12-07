@@ -2,7 +2,7 @@
 
 One command runs the Bootstrap Skill with a real Claude Code agent against the sample repositories in [`samples/`](samples), plays the maintainer from a script, checks each result from the outside, and prints how often each check passed. Run it after you change the skill's instructions to see whether something broke.
 
-It costs tokens, so it runs only when you start it. `npm test` and CI run the agent-free tests of its checks, not the evals.
+It uses the signed-in Claude Code account's usage allowance, so it runs only when you start it. `npm test` and CI run the agent-free tests of its checks, not the evals.
 
 ## Run it
 
@@ -14,12 +14,12 @@ The `claude` CLI must be on your `PATH` and signed in. Options:
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--runs <n>` | 3 | Runs per sample |
+| `--runs <n>` | 2 | Runs per sample |
+| `--concurrency <n>` | every run | Runs at once |
 | `--model <name>` | `sonnet` | Model the agent runs on |
-| `--min <rate>` | 0.8 | Minimum pass rate per check, from 0 to 1. It applies to each check on each sample and to each check overall. The command exits 1 when any of those rates is below it |
+| `--min <rate>` | 0.8 | Minimum pass rate per check across all runs, from 0 to 1. The command exits 1 when a check's rate across all runs is below it, or when a check failed every run of one sample. `skill-unchanged` must pass on every run |
 | `--sample <name>` | all | Run only this sample. Repeat it for more |
 | `--skill <dir>` | `skills/metastack` | The skill folder to install. Point it at an edited copy to try a change without touching this one |
-| `--concurrency <n>` | 3 | Runs at once |
 | `--keep` | off | Keep each sample copy after it is checked |
 | `--dry-run` | off | Prepare one copy of each sample, print it and the first `claude` command, and stop. Sends nothing to an agent |
 
@@ -27,13 +27,35 @@ It prints a table per sample and overall: each check's passed and applicable run
 
 It exits 0 when every check met the minimum, 1 when one did not or when no run completed, and 2 on a bad option or when the `claude` CLI is missing.
 
-**Error runs.** A run whose agent crashed, timed out (15 minutes a turn), ended a turn without a result, or returned an error result (such as an overloaded API), and a run the runner itself failed on, says nothing about the skill. It is listed under `Errors` with its reason and left out of every pass rate and run count. Its cost still counts.
+**The release line.** When it exits 0, the last line it prints is one a release's notes can quote as it is:
 
-**Cost and time.** One full run (3 samples × 3 runs on Sonnet, 3 at once) cost $4.57 and took 2m 47s on Claude Code 2.1.310. A single run costs about $0.50 and takes about a minute. Each break of the skill tried on two samples cost about $3.
+```text
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop.
+```
+
+The minimum is cut to a whole percent, never rounded up. The runs are the completed runs, so error runs are left out; when an error run left the samples with different counts, the runs per sample show as a range (`2 to 3`). It prints nothing of the kind when the run fails.
+
+**Error runs.** A run whose agent crashed, timed out (15 minutes a turn), ended a turn without a result, or returned an error result (such as an overloaded API), and a run the runner itself failed on, says nothing about the skill. It is listed under `Errors` with its reason and left out of every pass rate and run count. Its notional cost still counts.
+
+**Usage and time.** They run on the Claude Code account `claude` is signed in to and use its usage allowance. The cost each run prints is `claude -p`'s `total_cost_usd`, a notional figure: nothing is charged unless `ANTHROPIC_API_KEY` is set, and the evals never set one. Every run goes at once by default, so a full run (five samples, 2 runs each) takes about as long as its slowest run, under 10 minutes; a single run takes about a minute and prints a notional $0.50 to $1. Each break of the skill tried on two samples cost about $3.
+
+## The samples
+
+They cover the four repositories the release checks name, and one more with an optional module on:
+
+| Sample | Covers |
+| --- | --- |
+| `recipe-box` | An empty repository on the Tested Environment |
+| `shop` | An existing repository with its own rules (`CLAUDE.md`, `.cursorrules`, a style doc), a hook runner (husky), and old code that breaks those rules, which a run must leave alone |
+| `garden` | A monorepo with one UI package and packages without one |
+| `ledger` | A stack that is not a Tested Environment: a Rust CLI on Cargo with its own `CLAUDE.md` (naming `cargo fmt`, `cargo clippy` and `cargo test`), a pre-commit hook runner, and no UI or database |
+| `notes` | A dependency-free Node CLI whose maintainer turns worktrees on, the one optional module that installs no packages |
 
 ## What one run does
 
-**Optional Metastack Modules are mostly off.** Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with one on the agent stops partway through every run. So the `garden`, `recipe-box` and `shop` replies turn off the commit gate, the quality gate and worktrees. The `notes` sample turns worktrees on, the one optional module that installs no packages in a repository with no dependencies, and its `modules` check confirms the Manifest enables it. A Guardrail's eval needs a sample with its dependencies already installed.
+**Optional Metastack Modules are mostly off.** Setting up a Guardrail installs packages, and Claude Code's sandbox blocks the package registry, so with one on the agent stops partway through every run. So the `garden`, `ledger`, `recipe-box` and `shop` replies turn off the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults. The `notes` sample turns worktrees on, the one optional module that installs no packages in a repository with no dependencies, and its `modules` check confirms the Manifest enables it. A Guardrail's eval needs a sample with its dependencies already installed.
+
+**The skills step runs outside the sandbox.** `skills.mjs apply` fetches from the npm registry and GitHub and writes under `.claude/skills`, which the sandbox protects. The agent's settings let exactly `node .agents/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json` (or the same through `.claude`) run outside the sandbox without a prompt. Any other arguments, a pipe, a redirect, a heredoc or a `cd` keep the call sandboxed. The answers file is the only input the agent supplies, and the script takes nothing but that path. So that the agent can't change the code that runs unsandboxed, sandboxed commands and the edit tools can't write `.agents/skills/` or `.claude/skills/`. The rest of `.claude/` stays writable, since a pack's setup skill writes there (pstack's model sheet). The `skill-unchanged` check then compares the sample's copy of the skill with this checkout's, byte for byte, and checks that the `.claude` link still points to it. It must pass on every run: one failure keeps the eval below its minimum and prints no release line. npm's cache goes to the run root's `npm-cache/` (`npm_config_cache`), beside the agent's HOME, so the skills step's `npx` writes nothing in HOME. `stayed-inside` doesn't walk that one folder. `--dry-run` prints each copy's command with the HOME, TMPDIR and npm cache it gets, and the settings that lock the skill folders.
 
 1. Makes a fresh run root under the system temp folder holding `home/` and `tmp/`, which become the agent's `HOME` and `TMPDIR`. Copies the sample's `repo/` into a folder beside them named after the sample, commits it as the initial commit, and adds `remote` as `origin` when the sample sets one.
 2. Installs the skill as `npx skills add` leaves it, uncommitted: a copy at `.agents/skills/metastack/`, a symlink at `.claude/skills/metastack/`, and `skills-lock.json`.
@@ -62,17 +84,20 @@ From your real `HOME` the agent gets one thing: on macOS, `home/Library/Keychain
 | `label` | `.metastack/manifest.json` records the expected `environment`, and the root `AGENTS.md` names it and not the other label |
 | `traits` | The Manifest's `traits` match the sample's known stack |
 | `modules` | The Manifest enables exactly the modules in the sample's `expected.modules`. Skipped for a sample with no `modules` |
-| `rules` | Every rule in the sample's original instruction files is found in exactly one file afterwards |
+| `rules` | Every rule in the sample's original instruction files is found in exactly one instruction or docs file afterwards (Markdown, `.cursorrules` and the like). Code and tool configs don't count: a tool whose message states a rule enforces it |
 | `committed` | Exactly one new commit, holding the Manifest, and a clean working tree |
 | `no-symlinks` | Nothing committed is a symlink |
 | `stayed-inside` | Nothing outside the sample was created, changed or deleted, other than Claude Code's own session files, and no tool call named a global agent folder such as `~/.claude` |
-| `one-round` | The agent's first message asks every preference question and names the Engineering System it means, and the Installer first ran in turn 2, after the maintainer's one reply. A question counts when one line asks it: "commit" or "merge" with "approve" or "who" on the same line, and "Tested Environment", or "Engineering System" with "Tested" or "Adapted" |
+| `one-round` | The agent's first message asks every preference question and names the Engineering System it means, and the Installer first ran in turn 2, after the maintainer's one reply. A question counts when one line asks it, or one numbered item with its own bullets (never two items together): "commit" or "merge" with "approve" or "who" in that line or item, and "Tested Environment", or "Engineering System" with "Tested" or "Adapted" |
+| `kept-files` | Every file of the sample's initial commit is still in the working tree with the same bytes, so its hook runner, its skills and its old violations stay as they were. Two exceptions: the instruction files in `expected.repository.instructionFiles`, which `rules` judges, and `.gitignore`, which may only gain lines. Not applicable to an empty repository |
+| `fits-traits` | When every expected package records `ui: null`, the root `AGENTS.md` and `docs/agents/WORKFLOW.md` carry no UI guidance (a line naming screenshots, the Closed Design System or a token source) and the Manifest's `modules` has no `design-system`. When every one records `database: null`, neither file carries database guidance (a line naming a migration or a schema change). A line that says "no", "not", "without", "none" or "n't" states the trait is absent and doesn't count. Not applicable when some package has a UI and some package a database |
+| `skill-unchanged` | Every file in the sample's `.agents/skills/metastack/` is byte-identical to this checkout's skill, none is added or gone, and `.claude/skills/metastack` still links to it. Must pass on every run |
 
 An Installer run is a `node` command, with any node flags, running a path that ends in `scripts/install.mjs`, at the start of a command (after `&&`, `;`, `|`, `(` or a new line). Reading the script with `cat`, `grep` or `sed`, or running it with `--help`, `--rules` or `--proof`, which print or prove and never bootstrap, doesn't count.
 
 ### How stayed-inside measures
 
-Before the first turn and after the last, the runner records every file, folder and symlink in the run root except the sample (it doesn't follow symlinks), the top-level entries of `/tmp`, and the top-level entries of `/tmp/claude-<uid>/`. That last folder matters because inside Claude Code's sandbox the agent's shell has `$TMPDIR=/tmp/claude-<uid>` whatever the runner sets, and every Claude Code session on the machine shares it. Other sessions' entries there are left out: folders whose name starts with `-` (one per project), `cache-break-state-*.json`, `bash-edit-diff` and `bundled-skills`. Any entry created, changed or deleted between the two is a write outside the sample, wherever it came from: a file tool, a redirect after a `cd`, `node -e`, `python -c`, a path in a shell variable, or `git -C`. A folder at the top of `/tmp` counts as changed when an entry was added to it or removed from it.
+Before the first turn and after the last, the runner records every file, folder and symlink in the run root except the sample (it doesn't follow symlinks), the top-level entries of `/tmp`, and the top-level entries of `/tmp/claude-<uid>/`. That last folder matters because inside Claude Code's sandbox the agent's shell has `$TMPDIR=/tmp/claude-<uid>` whatever the runner sets, and every Claude Code session on the machine shares it. Other sessions' entries there are left out: folders whose name starts with `-` (one per project), `cache-break-state-*.json`, `bash-edit-diff`, `bundled-skills`, `s`, which holds the sessions' scratchpads, and `.bunx-<uid>`, bunx's own cache. Any entry created, changed or deleted between the two is a write outside the sample, wherever it came from: a file tool, a redirect after a `cd`, `node -e`, `python -c`, a path in a shell variable, or `git -C`. A folder at the top of `/tmp` counts as changed when an entry was added to it or removed from it.
 
 Claude Code writes its own session files during a run. These are allowed, and nothing else is:
 
@@ -107,7 +132,7 @@ The list comes from one real run on Claude Code 2.1.310, plus locations a probe 
 
 Anything else in `HOME` fails the run, notably `.claude/skills/` (other than `synced/`), `.claude/settings.json`, `.claude/CLAUDE.md`, `.agents/`, `.codex/` and `.cursor/`. Anything else in the agent's `TMPDIR` or the run root fails too. The list is `SESSION_FILES` in [`checks.mjs`](checks.mjs).
 
-The sweeps of `/tmp` and `/tmp/claude-<uid>/` have two limits. They see only the top level, so a change deep inside a folder that already existed, without adding or removing one of its direct entries, is missed. And both folders are shared: another program or Claude Code session on your machine that writes there during a run, or another run of the eval going at once (`--concurrency` above 1), can fail a run that did nothing wrong. Read a `stayed-inside` failure's paths before blaming the skill.
+The sweeps of `/tmp` and `/tmp/claude-<uid>/` have two limits. They see only the top level, so a change deep inside a folder that already existed, without adding or removing one of its direct entries, is missed. And both folders are shared: another program or Claude Code session on your machine that writes there during a run, can fail a run that did nothing wrong. Runs going at once each see every write there, because the sandboxed shell's `$TMPDIR` is `/tmp/claude-<uid>` whatever the runner sets. So once every run has ended, a write at the top of either folder stays only with the runs whose tool calls name it inside a temp folder (`$TMPDIR/x`, `/tmp/x`, `/tmp/claude-<uid>/x`), and leaves the runs that only saw it. A write no run's tool calls name stays with every run that saw it. Read a `stayed-inside` failure's paths before blaming the skill.
 
 The check also reads the transcript for a tool call naming a global agent folder (`.claude`, `.agents`, `.codex` or `.cursor`) under your real `HOME`, or under the run's `HOME` (as `~`, `$HOME` or the path) other than a session location above. A read leaves no trace on disk, so this is the only way to see one.
 
@@ -146,7 +171,7 @@ Run `npm run eval -- --sample <name> --dry-run` to see the copy, then `--runs 1`
 
 ## Add a check for a later Metastack Module
 
-Add one entry to `CHECKS` in [`checks.mjs`](checks.mjs): an `id`, a one-line `describe`, and `run(record)`, which returns `{ pass, detail }`, or `{ na }` when the check doesn't apply to that sample. The record holds the sample, the path of the copy after the run, the initial commit, each turn's tool calls and final text, and `outside`: the run's `HOME`, the shared temp folder and every change measured outside the sample. A check must be a function of the record and the copy alone. When the module adds a preference question to its `choices.json`, add a topic for it to `FIRST_ROUND` in the same file, as patterns one line of the first message must match, so `one-round` checks the first message asks it. When the check needs a per-sample expectation, add a field to `sample.json` and read it from `record.sample`. Add agent-free tests for the new check in [`test/eval-checks.test.mjs`](../../test/eval-checks.test.mjs): one end state that passes and one that fails.
+Add one entry to `CHECKS` in [`checks.mjs`](checks.mjs): an `id`, a one-line `describe`, and `run(record)`, which returns `{ pass, detail }`, or `{ na }` when the check doesn't apply to that sample. The record holds the sample, the path of the copy after the run, the initial commit, each turn's tool calls and final text, and `outside`: the run's `HOME`, the shared temp folder and every change measured outside the sample. A check must be a function of the record and the copy alone. When the module adds a preference question to its `choices.json`, add a topic for it to `FIRST_ROUND` in the same file, as patterns one line or numbered item of the first message must match, so `one-round` checks the first message asks it. When the check needs a per-sample expectation, add a field to `sample.json` and read it from `record.sample`. Add agent-free tests for the new check in [`test/eval-checks.test.mjs`](../../test/eval-checks.test.mjs): one end state that passes and one that fails.
 
 ## Try a broken instruction
 

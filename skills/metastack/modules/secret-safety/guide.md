@@ -20,7 +20,8 @@ Starters are in `modules/secret-safety/repo-owned/`; the `package.json` lines ar
 3. Merge `package-fragment.json` into `package.json`. With the commit gate on, or a hook runner already present, leave out `prepare`.
 4. Copy `repo-owned/.secretlintrc.json`, `repo-owned/.secretlintignore`, `repo-owned/lint-staged.secret-safety.config.mjs` and `repo-owned/.githooks/pre-commit.d/secret-safety` (executable). `.secretlintignore` leaves out `.metastack/manifest.json`, whose recorded Proof holds the made-up credential the Proof planted. Add any test fixture that holds a fake key on purpose, one path per line.
 5. Wire `.githooks/pre-commit` into every clone the way the commit gate's guide says, under "On the Tested Environment" steps 5 and 6 or "With a hook runner already". Skip this when the commit gate already did it.
-6. Run `bun install`, then commit nothing yet: the Proof comes first.
+6. **With the quality gate on,** merge `knip-fragment.json` into `knip.json`, adding each list's entries to the same key. The hook runs `lint-staged.secret-safety.config.mjs`, secretlint and varlock by name, which knip can't see, so without these entries the quality gate fails straight after setup. With the commit gate off, add `lint-staged` to `ignoreDependencies` too.
+7. Run `bun install`, then commit nothing yet: the Proof comes first.
 
 ## On any other stack
 

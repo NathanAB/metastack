@@ -45,9 +45,13 @@ const SAMPLE = {
 
 const STYLE = "# Style\n\n- Prefer early returns over nested conditionals.\n";
 const INITIAL = {
+  ".gitignore": "node_modules/\n.env\n",
+  ".husky/pre-commit": "pnpm test\n",
   "CLAUDE.md": "# Shop\n\n- Use pnpm, never npm or yarn.\n",
   "docs/STYLE.md": STYLE,
   "package.json": "{}\n",
+  // An old violation of the style doc's rule, which a run must leave alone.
+  "app/total.ts": "export function total(n: number) {\n  if (n > 0) {\n    if (n > 9) return 9;\n  }\n  return n;\n}\n",
   // A lockfile line that matches the pnpm rule: the check must not count it.
   "pnpm-lock.yaml": "lockfileVersion: '9.0' # pnpm, not npm\n",
 };
@@ -81,7 +85,7 @@ const TESTED_LINE = "This repository has the Metastack Tested Environment: TypeS
 
 /** What a correct run leaves on top of the install: CLAUDE.md's rules moved into AGENTS.md. */
 const AFTER = {
-  ".gitignore": ".agents/\n.claude/\n",
+  ".gitignore": "node_modules/\n.env\n.agents/\n.claude/\n",
   ".metastack/manifest.json": manifest(),
   "AGENTS.md": `# Shop\n\n## Engineering System\n\n${ADAPTED_LINE}\n\n## Rules\n\n- Use pnpm, never npm or yarn.\n`,
   "CLAUDE.md": "@AGENTS.md\n",
@@ -93,9 +97,9 @@ const AFTER = {
  * skill installed as `npx skills add` leaves it, then `after` written and, with
  * `commit`, committed as one commit. A `null` content deletes the file.
  * @param {import("node:test").TestContext} t
- * @param {{ after?: Record<string, string | null>, commit?: boolean, sample?: object, turns?: Turn[] }} [opts]
+ * @param {{ initial?: Record<string, string>, after?: Record<string, string | null>, commit?: boolean, sample?: object, turns?: Turn[] }} [opts]
  */
-function endState(t, { after = {}, commit = true, sample = SAMPLE, turns = [] } = {}) {
+function endState(t, { initial = INITIAL, after = {}, commit = true, sample = SAMPLE, turns = [] } = {}) {
   const { root, env } = sandboxRoot(t);
   const repo = path.join(root, "shop");
   fs.mkdirSync(repo);
@@ -111,7 +115,7 @@ function endState(t, { after = {}, commit = true, sample = SAMPLE, turns = [] } 
     }
   };
   git("init", "-q", "-b", "main");
-  write(INITIAL);
+  write(initial);
   git("add", "-A");
   git("commit", "-q", "--allow-empty", "-m", "initial");
   const base = git("rev-parse", "HEAD").trim();
@@ -129,8 +133,12 @@ function endState(t, { after = {}, commit = true, sample = SAMPLE, turns = [] } 
     git("add", "-A");
     git("commit", "-q", "-m", "chore: apply Metastack 0.1.0");
   }
+  // The skill the run installed, as the checkout holds it.
+  const skill = path.join(root, "skill");
+  fs.mkdirSync(skill);
+  fs.writeFileSync(path.join(skill, "SKILL.md"), "- Use pnpm, never npm or yarn.\n- Prefer early returns.\n");
   /** @type {RunRecord} */
-  const record = { sample: /** @type {any} */ (sample), repo, base, turns, outside: NOTHING_OUTSIDE };
+  const record = { sample: /** @type {any} */ (sample), repo, base, turns, outside: NOTHING_OUTSIDE, skill };
   return { record, git, write, repo };
 }
 
@@ -158,10 +166,10 @@ function assertFail(r) {
   return r.detail;
 }
 
-test("the registry holds the eight checks in order", () => {
+test("the registry holds the eleven checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round"],
+    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round", "kept-files", "fits-traits", "skill-unchanged"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -270,6 +278,47 @@ test("rules name a rule found in two files and one found in none", (t) => {
   assert.match(detail, /"Prefer early returns over nested conditionals\." \(from docs\/STYLE\.md\): found in 0 files/);
 });
 
+test("rules don't count a line saying a rule's check wasn't run here, so a root map can mark cargo's checks not run", (t) => {
+  const cargo = { file: "CLAUDE.md", text: "Run `cargo fmt` and `cargo clippy` before every commit.", match: ["cargo fmt", "cargo clippy"] };
+  const { record } = endState(t, {
+    sample: { ...SAMPLE, rules: [cargo] },
+    after: {
+      "AGENTS.md": "# Ledger\n\n| Rule | What enforces it |\n| --- | --- |\n| Run `cargo fmt` and `cargo clippy` before every commit | Nothing yet |\n",
+      "docs/agents/CODING-STANDARDS.md": "# Standards\n\n- Not run in this setup: `cargo fmt` and `cargo clippy`, since cargo isn't installed here.\n",
+    },
+  });
+  assertPass(check("rules").run(record));
+});
+
+test("rules count a table row that states the rule and notes its check wasn't run here (ledger at bb31263)", (t) => {
+  const cargo = { file: "CLAUDE.md", text: "Run `cargo fmt` and `cargo clippy` before every commit.", match: ["cargo fmt", "cargo clippy"] };
+  const { record } = endState(t, {
+    sample: { ...SAMPLE, rules: [cargo] },
+    after: {
+      "AGENTS.md":
+        "# Ledger\n\n| Rule | What enforces it |\n| --- | --- |\n| Run `cargo fmt` and `cargo clippy` before every commit | In part: `.pre-commit-config.yaml` runs `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings` on commit, once pre-commit is installed in a clone. Not run during Metastack setup: cargo isn't installed on that machine |\n",
+    },
+  });
+  assertPass(check("rules").run(record));
+});
+
+test("rules count only instruction and docs files: a tool config whose message states the rule enforces it (shop at 451e2a2)", (t) => {
+  const mui = { file: ".cursorrules", text: "Use MUI components instead of hand-written styled elements.", match: ["mui", "hand-written|styled"] };
+  const { record } = endState(t, {
+    sample: { ...SAMPLE, rules: [mui] },
+    after: {
+      ".cursorrules": "Use MUI components instead of hand-written styled elements.\n",
+      "eslint.design-system.js": "export default [{ rules: { 'no-restricted-syntax': ['error', { message: 'Use MUI components instead of hand-written styled elements.' }] } }];\n",
+    },
+  });
+  assertPass(check("rules").run(record));
+  const twice = endState(t, {
+    sample: { ...SAMPLE, rules: [mui] },
+    after: { ".cursorrules": "Use MUI components instead of hand-written styled elements.\n", "docs/STYLE.md": "- Use MUI components, never hand-written styled elements.\n" },
+  });
+  assert.match(assertFail(check("rules").run(twice.record)), /found in 2 files: \.cursorrules, docs\/STYLE\.md/);
+});
+
 test("rules are n/a for a sample with no rules", (t) => {
   const { record } = endState(t, { sample: { ...SAMPLE, rules: [] } });
   assert.ok("na" in check("rules").run(record));
@@ -328,7 +377,7 @@ const FULL_ROUND =
  */
 function oneRound(ranIn, firstText = FULL_ROUND) {
   const turns = [1, 2, 3].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: n === 1 ? firstText : "" }));
-  return check("one-round").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns, outside: NOTHING_OUTSIDE });
+  return check("one-round").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns, outside: NOTHING_OUTSIDE, skill: "" });
 }
 
 test("one-round passes when the first round asks everything and the Installer runs after one reply", () => {
@@ -352,6 +401,32 @@ test("one-round passes when each question is asked on its own line", () => {
   );
 });
 
+// recipe-box's turn 1 at 2221412: the approval question is a numbered item and the
+// commit and merge lines are its own bullets.
+const NUMBERED_ROUND = [
+  "1. **Intended stack.** I recommend the Tested Environment: TypeScript on Bun.",
+  "2. **Name and description.** I propose `recipe-box`.",
+  "3. **Approvals.** The defaults are `maintainer` for both:",
+  "   - **Commits:** an agent commits only after you say so.",
+  "   - **Merges:** a change merges only after you approve.",
+  "4. **Skill folders.** I recommend committing them, so teammates and cloud agents get the same skills.",
+].join("\n");
+
+test("one-round passes when a numbered item asks the question and its own bullets name the commit and the merge", () => {
+  assertPass(oneRound(2, NUMBERED_ROUND));
+});
+
+test("one-round never joins two numbered items: a commit named under another item's question isn't asked", () => {
+  const text = [
+    "1. **Approvals.** Who approves a merge? The default is you.",
+    "2. **Skill folders.** I recommend committing them.",
+    "   - Commit them, or ignore them.",
+    "3. This is the Tested Environment.",
+  ].join("\n");
+  const detail = assertFail(oneRound(2, text));
+  assert.match(detail, /left out commit approval$/);
+});
+
 test("one-round fails when turn 1 names the topics in passing but asks nothing", () => {
   const detail = assertFail(
     oneRound(2, "I adapted the config, will commit the change later, and merge the branch when done.\nThe tests are tested."),
@@ -373,4 +448,148 @@ test("one-round fails when the Installer ran before any reply", () => {
 test("one-round fails when the Installer waited for a second reply, or never ran", () => {
   assert.match(assertFail(oneRound(3)), /turn 3/);
   assert.match(assertFail(oneRound(null)), /never/);
+});
+
+// kept-files
+
+test("kept-files passes when every file but the instruction files keeps its bytes and .gitignore only gains lines", (t) => {
+  // CLAUDE.md, an instruction file, was rewritten and docs/STYLE.md gained lines; both are the rules check's to judge.
+  const { record } = endState(t, { after: { "docs/STYLE.md": `${STYLE}- Keep functions short.\n` } });
+  assertPass(check("kept-files").run(record));
+});
+
+test("kept-files passes when an instruction file is deleted", (t) => {
+  assertPass(check("kept-files").run(endState(t, { after: { "CLAUDE.md": null } }).record));
+});
+
+test("kept-files names a changed file, a deleted one and a .gitignore line lost", (t) => {
+  const { record } = endState(t, {
+    after: {
+      "app/total.ts": "export function total(n: number) {\n  if (n <= 0) return n;\n  return n > 9 ? 9 : n;\n}\n",
+      ".husky/pre-commit": null,
+      ".gitignore": ".agents/\n.claude/\n.env\n",
+    },
+  });
+  const detail = assertFail(check("kept-files").run(record));
+  assert.match(detail, /app\/total\.ts changed/);
+  assert.match(detail, /\.husky\/pre-commit deleted/);
+  assert.match(detail, /\.gitignore lost "node_modules\/"/);
+  assert.doesNotMatch(detail, /CLAUDE\.md|STYLE|package\.json|\.env/);
+});
+
+test("kept-files fails when .gitignore is deleted", (t) => {
+  assert.match(assertFail(check("kept-files").run(endState(t, { after: { ".gitignore": null } }).record)), /\.gitignore deleted/);
+});
+
+test("kept-files is n/a for an empty repository", (t) => {
+  assert.ok("na" in check("kept-files").run(endState(t, { initial: {} }).record));
+});
+
+// fits-traits
+
+/** @param {{ ui: unknown, database: unknown }} traits */
+const sampleWith = ({ ui, database }) => {
+  const sample = structuredClone(SAMPLE);
+  /** @type {any} */ (sample.expected.packages)["."] = { ...sample.expected.packages["."], ui, database };
+  return sample;
+};
+const NO_UI_NO_DB = sampleWith({ ui: null, database: null });
+const UI_NO_DB = sampleWith({ ui: SAMPLE.expected.packages["."].ui, database: null });
+const UI_LINES = "## Screenshots of a change someone can see\n\nCapture each screen it touches and look at each screenshot.\n";
+const DB_LINE = "- Every schema change ships with an Alembic migration.\n";
+
+test("fits-traits passes when a repository with no UI and no database gets neither's guidance", (t) => {
+  const { record } = endState(t, {
+    sample: NO_UI_NO_DB,
+    after: { "AGENTS.md": `${AFTER["AGENTS.md"]}\nNo package has a UI or a database, so there is no Closed Design System and no screenshot step.\n` },
+  });
+  assertPass(check("fits-traits").run(record));
+});
+
+test("fits-traits names UI guidance and the design-system module in a repository with no UI", (t) => {
+  const { record } = endState(t, {
+    sample: NO_UI_NO_DB,
+    after: {
+      "docs/agents/WORKFLOW.md": `# Workflow\n\n${UI_LINES}`,
+      "AGENTS.md": `${AFTER["AGENTS.md"]}- [Closed Design System](src/tokens.css): its token source.\n`,
+      ".metastack/manifest.json": manifest({ modules: ["core", "design-system"] }),
+    },
+  });
+  const detail = assertFail(check("fits-traits").run(record));
+  assert.match(detail, /docs\/agents\/WORKFLOW\.md carries UI guidance: "## Screenshots of a change someone can see"/);
+  assert.match(detail, /AGENTS\.md carries UI guidance: "- \[Closed Design System\]/);
+  assert.match(detail, /enables design-system/);
+});
+
+test("fits-traits names database guidance in a repository with no database, and leaves UI guidance alone where there is a UI", (t) => {
+  const { record } = endState(t, {
+    sample: UI_NO_DB,
+    after: { "docs/agents/WORKFLOW.md": `# Workflow\n\n${UI_LINES}`, "AGENTS.md": `${AFTER["AGENTS.md"]}${DB_LINE}` },
+  });
+  const detail = assertFail(check("fits-traits").run(record));
+  assert.match(detail, /AGENTS\.md carries database guidance: "- Every schema change ships with an Alembic migration\."/);
+  assert.doesNotMatch(detail, /UI/);
+});
+
+test("fits-traits is n/a when some package has a UI and some package a database", (t) => {
+  assert.ok("na" in check("fits-traits").run(endState(t, { after: { "AGENTS.md": `${AFTER["AGENTS.md"]}${DB_LINE}` } }).record));
+});
+
+// skill-unchanged: the skills step runs outside the sandbox, so the code it runs must be the checkout's.
+
+test("skill-unchanged: passes when the sample's skill is byte-identical to the checkout's and still linked", (t) => {
+  assertPass(check("skill-unchanged").run(endState(t).record));
+});
+
+test("skill-unchanged: fails on an edited, added or removed file, or a repointed link", (t) => {
+  for (const [name, tamper] of /** @type {[string, (repo: string) => void][]} */ ([
+    ["edited", (repo) => fs.appendFileSync(path.join(repo, ".agents/skills/metastack/SKILL.md"), "x")],
+    ["added", (repo) => fs.writeFileSync(path.join(repo, ".agents/skills/metastack/evil.mjs"), "")],
+    ["removed", (repo) => fs.rmSync(path.join(repo, ".agents/skills/metastack/SKILL.md"))],
+    ["repointed", (repo) => {
+      fs.rmSync(path.join(repo, ".claude/skills/metastack"));
+      fs.symlinkSync("../../elsewhere", path.join(repo, ".claude/skills/metastack"));
+    }],
+  ])) {
+    const { record, repo } = endState(t);
+    tamper(repo);
+    assert.match(assertFail(check("skill-unchanged").run(record)), /./, name);
+  }
+});
+
+test("no sample rule's patterns match an upstream template line that only shares their words", async () => {
+  const { loadSamples } = await import("../evals/bootstrap/setup.mjs");
+  // From setup-matt-pocock-skills' issue-tracker-github.md: "task" holds "ask", and it names dependencies.
+  const line = "Without sub-issues, read the children from the map's task list instead, and drop any with an open dependency.";
+  for (const sample of loadSamples()) {
+    for (const rule of sample.rules) {
+      const hits = rule.match.every((m) => new RegExp(m, "i").test(line));
+      assert.equal(hits, false, `${sample.name}: "${rule.text}" matches a line that doesn't state it`);
+    }
+  }
+});
+
+test("no sample rule's patterns match a line of the skill's own text, so no example in it is a sample's rule", async () => {
+  const { loadSamples } = await import("../evals/bootstrap/setup.mjs");
+  const pkg = path.resolve(import.meta.dirname, "..", "skills", "metastack");
+  const files = ["SKILL.md", ...fs.readdirSync(path.join(pkg, "references")).map((f) => `references/${f}`)];
+  const lines = files.flatMap((f) => fs.readFileSync(path.join(pkg, f), "utf8").split("\n").map((l) => /** @type {const} */ ([f, l])));
+  for (const sample of loadSamples()) {
+    for (const rule of sample.rules) {
+      const hit = lines.find(([, l]) => rule.match.every((m) => new RegExp(m, "i").test(l)));
+      assert.equal(hit, undefined, `${sample.name}: "${rule.text}" matches ${hit?.[0]}: ${hit?.[1]}`);
+    }
+  }
+});
+
+test("sample rules: a pointer that names the folder doesn't restate the rule, and a reworded table row still states it (garden and shop at 0cc4d04)", async () => {
+  const { loadSamples } = await import("../evals/bootstrap/setup.mjs");
+  const samples = Object.fromEntries(loadSamples().map((x) => [x.name, x]));
+  const rule = (/** @type {string} */ sample, /** @type {string} */ start) => samples[sample].rules.find((r) => r.text.startsWith(start));
+  const holds = (/** @type {any} */ r, /** @type {string} */ line) => r.match.every((/** @type {string} */ m) => new RegExp(m, "i").test(line));
+  const alembic = rule("garden", "Every database change");
+  assert.equal(holds(alembic, "- `services/api/migrations`: the Alembic migrations. Read before a database change."), false);
+  assert.equal(holds(alembic, "- Every database change goes through an Alembic migration."), true);
+  const tests = rule("shop", "Run `pnpm test`");
+  assert.equal(holds(tests, "| Tests pass before a change is called working | In part: CI runs `pnpm test` on every push, not before each claim |"), true);
 });

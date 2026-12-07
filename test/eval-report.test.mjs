@@ -1,7 +1,7 @@
 // Pass rates, the minimum, and the printed report. No agent runs here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { belowMinimum, formatReport, summarize } from "../evals/bootstrap/report.mjs";
+import { belowMinimum, formatReport, releaseLine, summarize } from "../evals/bootstrap/report.mjs";
 
 /** @typedef {import("../evals/bootstrap/report.mjs").RunResult} RunResult */
 
@@ -37,13 +37,12 @@ test("error runs count in no pass rate", () => {
   assert.deepEqual(summarize([...RESULTS, ...ERRORS]), summarize(RESULTS));
 });
 
-test("the minimum applies per check per sample and overall; a check that never applied has no rate", () => {
+test("the minimum applies per check across all runs, and a sample fails a check only when it failed every run of it", () => {
   assert.deepEqual(belowMinimum(summarize(RESULTS), 0.6), [
-    { scope: "shop", id: "rules", passed: 1, applicable: 2 },
     { scope: "recipe-box", id: "label", passed: 0, applicable: 1 },
     { scope: "overall", id: "rules", passed: 1, applicable: 2 },
   ]);
-  assert.deepEqual(belowMinimum(summarize(RESULTS), 0), []);
+  assert.deepEqual(belowMinimum(summarize(RESULTS), 0), [{ scope: "recipe-box", id: "label", passed: 0, applicable: 1 }], "a sample that failed every run of a check misses it at any minimum");
   assert.deepEqual(belowMinimum({ samples: {}, overall: { rules: { passed: 0, applicable: 0 } } }, 1), []);
 });
 
@@ -59,7 +58,7 @@ test("the report prints each rate, the cost, the time, each failure and each mis
   assert.match(out, /shop #1 rules: rule X found in 2 files/);
   assert.match(out, /recipe-box #1 label: Manifest records Adapted/);
   assert.match(out, /Below the minimum of 80%:/);
-  assert.match(out, /^  shop rules: 1\/2 \(50\.0%\)$/m);
+  assert.doesNotMatch(out, /^  shop rules/m, "shop passed rules once, so only the overall rate counts");
   assert.match(out, /^  recipe-box label: 0\/1 \(0\.0%\)$/m);
   assert.match(out, /^  overall label: 2\/3 \(66\.6%\)$/m);
   assert.match(out, /^  overall rules: 1\/2 \(50\.0%\)$/m);
@@ -77,7 +76,7 @@ test("a rate is truncated, never rounded up to the minimum", () => {
   }));
   const out = formatReport({ results, min: 0.8, wallMs: 0 });
   assert.match(out, /label\s+39\/49\s+79\.5%/);
-  assert.match(out, /^  shop label: 39\/49 \(79\.5%\)$/m);
+  assert.match(out, /^  overall label: 39\/49 \(79\.5%\)$/m);
   assert.doesNotMatch(out, /Every check met the minimum/);
 });
 
@@ -93,4 +92,34 @@ test("the report says so when no run completed", () => {
   const out = formatReport({ results: ERRORS, min: 0.8, wallMs: 0 });
   assert.match(out, /No run completed/);
   assert.doesNotMatch(out, /Every check met the minimum/);
+});
+
+/** @param {string} sample @param {number} run @returns {RunResult} */
+const passing = (sample, run) => ({ sample, run, costUsd: 0, status: "checked", checks: { label: pass, rules: na } });
+
+test("the release line states the minimum, the runs, the model and the samples when every check met it", () => {
+  const results = ["shop", "ledger", "garden"].flatMap((s) => [1, 2, 3].map((n) => passing(s, n)));
+  assert.equal(
+    releaseLine({ results, min: 0.8, model: "sonnet" }),
+    "- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 9 runs, 3 per sample, on sonnet; samples: garden, ledger, shop.",
+  );
+  assert.match(releaseLine({ results, min: 0.955, model: "opus" }) ?? "", /the 95% minimum/);
+});
+
+test("the release line leaves error runs out and gives the range when samples ran unevenly", () => {
+  const results = [passing("shop", 1), passing("shop", 2), passing("garden", 1), ...ERRORS];
+  assert.match(releaseLine({ results, min: 0.8, model: "sonnet" }) ?? "", /; 3 runs, 1 to 2 per sample, on sonnet; samples: garden, shop\.$/);
+});
+
+test("there is no release line when a check missed the minimum or no run completed", () => {
+  assert.equal(releaseLine({ results: RESULTS, min: 0.8, model: "sonnet" }), null);
+  assert.equal(releaseLine({ results: ERRORS, min: 0.8, model: "sonnet" }), null);
+});
+
+test("skill-unchanged must pass on every run: one failure is below the minimum whatever the rate", () => {
+  const ok = { pass: true, detail: "" };
+  const runs = [1, 2, 3, 4, 5].map((run) => ({ sample: "a", run, costUsd: 0, status: "checked", checks: { label: ok, "skill-unchanged": run === 1 ? { pass: false, detail: "edited" } : ok } }));
+  const below = belowMinimum(summarize(/** @type {any} */ (runs)), 0.8);
+  assert.deepEqual(below.map((b) => `${b.scope} ${b.id}`), ["a skill-unchanged", "overall skill-unchanged"]);
+  assert.equal(releaseLine({ results: /** @type {any} */ (runs), min: 0.8, model: "sonnet" }), null);
 });

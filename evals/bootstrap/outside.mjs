@@ -6,6 +6,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
+/** The run root's folder for npm's cache, which the eval points npm at; npm's own, so not walked. */
+export const NPM_CACHE = "npm-cache";
+
 /**
  * @typedef {"file" | "dir" | "link" | "other"} EntryType
  * @typedef {{ type: EntryType, sig: string }} Entry   sig changes when the entry does
@@ -110,7 +113,9 @@ export function topEntry(dir, p) {
 // run's TMPDIR instead (the runner sets CLAUDE_CODE_TMPDIR), but the sandboxed
 // shell's TMPDIR is still `/tmp/claude-<uid>`, so any other new entry there is
 // the agent's.
-const OTHER_SESSIONS = [/^-/, /^cache-break-state-[\w-]+\.json$/, /^bash-edit-diff$/, /^bundled-skills$/];
+// `s/` holds the sessions' scratchpads, never the eval agent's files. `.bunx-<uid>/`
+// is bunx's own cache, which lives in TMPDIR, as npm's cache is left out in the run root.
+const OTHER_SESSIONS = [/^\.bunx-\d+$/, /^s$/, /^-/, /^cache-break-state-[\w-]+\.json$/, /^bash-edit-diff$/, /^bundled-skills$/];
 
 /**
  * @typedef {{ root: Snapshot, shared: Snapshot, claude: Snapshot }} OutsideSnapshot
@@ -129,10 +134,44 @@ export function snapshotOutside({ root, repo, sharedTmp, ignore = [], uid = proc
   const dir = path.join(sharedTmp, name);
   const claude = fs.existsSync(dir) ? snapshotTop(dir) : new Map();
   for (const p of claude.keys()) if (OTHER_SESSIONS.some((re) => re.test(path.basename(p)))) claude.delete(p);
-  return { root: snapshotTree(root, [repo]), shared: snapshotTop(sharedTmp, [...ignore, name]), claude };
+  return { root: snapshotTree(root, [repo, path.join(root, NPM_CACHE)]), shared: snapshotTop(sharedTmp, [...ignore, name]), claude };
 }
 
 /** @param {OutsideSnapshot} before @param {OutsideSnapshot} after @returns {Change[]} */
 export function outsideChanges(before, after) {
   return [...changes(before.root, after.root), ...changes(before.shared, after.shared), ...changes(before.claude, after.claude)];
+}
+
+/**
+ * Runs going at once each see every write to the shared temp folder, since the
+ * sandboxed shell's TMPDIR is the shared `claude-<uid>/` whatever the runner sets.
+ * A change at the top of `sharedTmp` (or of its `claude-<uid>/`) stays with each
+ * run whose tool calls name that entry inside a temp folder (`$TMPDIR/x`,
+ * `/tmp/x`, `/tmp/claude-<uid>/x`), and leaves the runs that saw it but didn't.
+ * When no run's tool calls name it, every run that saw it keeps it. Other
+ * changes are each run's own.
+ * @param {{ changed: Change[], toolCalls: { tool: string, input: unknown }[] }[]} runs
+ * @param {string} sharedTmp
+ * @returns {Change[][]} each run's changes, in order
+ */
+export function attributeShared(runs, sharedTmp) {
+  const isShared = (/** @type {Change} */ c) => {
+    const rel = path.relative(sharedTmp, c.path);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return false;
+    const parts = rel.split(path.sep);
+    return parts.length === 1 || (parts.length === 2 && /^claude-\d+$/.test(parts[0]));
+  };
+  const texts = runs.map((r) => r.toolCalls.map((c) => JSON.stringify(c.input)).join("\n"));
+  const names = (/** @type {Change} */ c) => {
+    const name = path.basename(c.path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:TMPDIR\\}?|TMP\\}?|/tmp|/claude-\\d+)/${name}(?![\\w.-])`);
+  };
+  return runs.map((run, i) =>
+    run.changed.filter((c) => {
+      if (!isShared(c)) return true;
+      const re = names(c);
+      const explained = runs.flatMap((r, j) => (r.changed.some((d) => d.path === c.path) && re.test(texts[j]) ? [j] : []));
+      return explained.length === 0 || explained.includes(i);
+    }),
+  );
 }

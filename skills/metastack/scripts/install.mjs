@@ -40,6 +40,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+import { takeAnswersFile } from "./answers-file.mjs";
 import { guideBlocks } from "./guide.mjs";
 import { Exit, assertInside, readManifest } from "./skills.mjs";
 
@@ -327,24 +328,6 @@ function dirtyPaths(/** @type {string} */ repo, /** @type {string} */ pkgName) {
     if (file !== "skills-lock.json" && !ownInstall.test(file)) dirty.push(file);
   }
   return dirty;
-}
-
-/**
- * Reads the answers file and deletes it, so it is never uncommitted work. Only a
- * file inside the repository; one outside is refused and left alone.
- * @param {string} repo @param {string} file as given, relative to the working directory
- */
-function takeAnswersFile(repo, file) {
-  let real;
-  try {
-    real = fs.realpathSync(path.resolve(file));
-  } catch {
-    throw new Exit(1, `can't read the answers file ${file}: it doesn't exist.`);
-  }
-  if (!real.startsWith(repo + path.sep)) throw new Exit(1, `the answers file ${file} is outside the repository ${repo}.`);
-  const text = fs.readFileSync(real, "utf8");
-  fs.rmSync(real);
-  return text;
 }
 
 /** Every file the enabled modules ship, by repo path. */
@@ -1298,7 +1281,8 @@ async function proveGuardrail(repo, pkg, manifest, raw) {
   if (plan.excused.length > 0) proof.unavailable = plan.excused;
   if (plan.baselines.length > 0) proof.baselines = plan.baselines;
   fs.writeFileSync(path.join(repo, MANIFEST), manifestText({ ...manifest, proofs: { ...proofs, [g]: proof } }));
-  console.log(`${name} is proven: the Installer planted ${run.recorded.length} violations and ${command ?? "git commit"} refused each one. Recorded in ${MANIFEST}.`);
+  const n = run.recorded.length;
+  console.log(`${name} is proven: the Installer planted ${n} ${n === 1 ? "violation" : "violations"} and ${command ?? "git commit"} refused ${n === 1 ? "it" : "each one"}. Recorded in ${MANIFEST}.`);
   for (const u of plan.excused) console.log(`${name} does not check ${u.kind}: ${u.reason}.`);
   return 0;
 }
@@ -1470,7 +1454,7 @@ async function main() {
   const top = git(["rev-parse", "--show-toplevel"], process.cwd());
   if (top.status !== 0) throw new Exit(1, "run the Installer from inside a git repository.");
   const repo = fs.realpathSync(top.stdout.trim());
-  if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile);
+  if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile, (m) => new Exit(1, m));
 
   const pkg = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
   if (!pkg.startsWith(repo + path.sep)) {

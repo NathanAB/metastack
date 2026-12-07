@@ -11,9 +11,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { commitsSince, runChecks } from "./checks.mjs";
-import { outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
-import { belowMinimum, formatReport, summarize } from "./report.mjs";
+import { CHECKS, commitsSince, runChecks } from "./checks.mjs";
+import { attributeShared, outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
+import { MIN, belowMinimum, formatReport, releaseLine, summarize } from "./report.mjs";
 import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mjs";
 
@@ -22,7 +22,7 @@ import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mj
  * @typedef {import("./checks.mjs").RunRecord} RunRecord
  * @typedef {import("./transcript.mjs").Turn} Turn
  * @typedef {import("./report.mjs").RunResult} RunResult
- * @typedef {{ runs: number, model: string, min: number, samples: string[], skill: string, concurrency: number, keep: boolean, dryRun: boolean }} Options
+ * @typedef {{ runs: number, model: string, min: number, samples: string[], skill: string, concurrency: number | null, keep: boolean, dryRun: boolean }} Options
  * @typedef {{ sample: Sample, run: number, opts: Options, resultsDir: string, workDir: string }} Job
  * @typedef {{
  *   runOne: (job: Job) => Promise<RunResult>,   // one run of one sample, agent and all
@@ -42,12 +42,12 @@ const SHARED_TMP = "/tmp";
 
 const USAGE = `Usage: node evals/bootstrap/run.mjs [options]   (or: npm run eval -- [options])
 
-  --runs <n>          runs per sample (default 3)
+  --runs <n>          runs per sample (default 2)
   --model <name>      model for the agent (default sonnet)
-  --min <rate>        minimum pass rate per check, per sample and overall, 0 to 1 (default 0.8)
+  --min <rate>        minimum pass rate per check across all runs, 0 to 1; a check failing every run of a sample misses it too (default ${MIN})
   --sample <name>     run only this sample; repeat for more (default: all)
+  --concurrency <n>   runs at once (default: every run at once)
   --skill <dir>       the skill folder to install (default skills/metastack)
-  --concurrency <n>   runs at once (default 3)
   --keep              keep the sample copies after checking
   --dry-run           prepare one copy of each sample, print it and the first prompt, and stop
 `;
@@ -58,12 +58,12 @@ function options(argv) {
     args: argv,
     strict: true,
     options: {
-      runs: { type: "string", default: "3" },
+      runs: { type: "string", default: "2" },
       model: { type: "string", default: "sonnet" },
-      min: { type: "string", default: "0.8" },
+      min: { type: "string", default: String(MIN) },
       sample: { type: "string", multiple: true, default: [] },
       skill: { type: "string", default: path.join(CHECKOUT, "skills", "metastack") },
-      concurrency: { type: "string", default: "3" },
+      concurrency: { type: "string" },
       keep: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
@@ -86,7 +86,7 @@ function options(argv) {
     min,
     samples: values.sample,
     skill,
-    concurrency: count("concurrency", values.concurrency),
+    concurrency: values.concurrency === undefined ? null : count("concurrency", values.concurrency),
     keep: values.keep,
     dryRun: values["dry-run"],
   };
@@ -103,7 +103,7 @@ const log = (line) => process.stderr.write(line + "\n");
  */
 function runTurn({ repo, home, tmp, reply, sessionId, model, transcript }) {
   return new Promise((resolve) => {
-    const child = spawn("claude", claudeArgs({ reply, sessionId, model }), {
+    const child = spawn("claude", claudeArgs({ reply, sessionId, model, repo }), {
       cwd: repo,
       env: agentEnv({ home, tmp }),
       stdio: ["ignore", "pipe", "pipe"],
@@ -179,20 +179,42 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
       base,
       turns,
       outside: { home, tmp, sharedTmp, changed: outsideChanges(before, after) },
+      skill: opts.skill,
     };
     const costUsd = turns.reduce((s, t) => s + t.costUsd, 0);
     const kept = opts.keep ? { kept: repo } : {};
     if (error) {
       log(`${label}: error, ${error}`);
-      return { sample: sample.name, run, costUsd, status: "error", error, record: slim(record), ...kept };
+      return { sample: sample.name, run, costUsd, status: "error", error, record, ...kept };
     }
     const checks = runChecks(record);
     const failed = Object.entries(checks).filter(([, c]) => "pass" in c && !c.pass).map(([id]) => id);
     log(`${label}: done in ${turns.length} turns, $${costUsd.toFixed(2)}${failed.length ? `, failed ${failed.join(", ")}` : ""}`);
-    return { sample: sample.name, run, costUsd, status: "checked", checks, record: slim(record), ...kept };
+    return { sample: sample.name, run, costUsd, status: "checked", checks, record, ...kept };
   } finally {
     if (!opts.keep) fs.rmSync(root, { recursive: true, force: true });
   }
+}
+
+const STAYED_INSIDE = /** @type {import("./checks.mjs").Check} */ (CHECKS.find((c) => c.id === "stayed-inside"));
+
+/**
+ * Runs go at once, and each saw every write to the shared temp folder. Leaves
+ * each such write only with the runs whose tool calls made it (outside.mjs),
+ * reruns stayed-inside on what is left, and trims each record for results.json.
+ * @param {(RunResult & { record?: any })[]} results
+ */
+function blameSharedWrites(results) {
+  const withRecord = results.filter((r) => r.record?.outside?.changed && r.record?.turns);
+  const byShared = Map.groupBy(withRecord, (r) => r.record.outside.sharedTmp);
+  for (const [sharedTmp, group] of byShared) {
+    const kept = attributeShared(group.map((r) => ({ changed: r.record.outside.changed, toolCalls: r.record.turns.flatMap((/** @type {any} */ t) => t.toolCalls) })), sharedTmp);
+    group.forEach((r, i) => {
+      r.record.outside.changed = kept[i];
+      if (r.status === "checked" && r.checks && "stayed-inside" in r.checks) r.checks["stayed-inside"] = STAYED_INSIDE.run(r.record);
+    });
+  }
+  for (const r of results) if (r.record) r.record = slim(r.record);
 }
 
 /**
@@ -254,9 +276,11 @@ export async function main(argv, deps = REAL) {
 
   if (opts.dryRun) {
     for (const sample of samples) {
-      const { repo } = prepare({ sample, skillDir: opts.skill, tmp: deps.tmp });
-      const argv = claudeArgs({ reply: FIRST_PROMPT, sessionId: null, model: opts.model });
-      deps.out(`${sample.name}: ${repo}\n  cd ${repo} && claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}\n`);
+      const { repo, home, tmp } = prepare({ sample, skillDir: opts.skill, tmp: deps.tmp });
+      const argv = claudeArgs({ reply: FIRST_PROMPT, sessionId: null, model: opts.model, repo });
+      const env = agentEnv({ home, tmp, parent: {} });
+      const shown = Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ");
+      deps.out(`${sample.name}: ${repo}\n  cd ${repo} && env -i ${shown} claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}\n`);
     }
     deps.out("\nThe copies are kept. Nothing was sent to an agent.\n");
     return 0;
@@ -273,10 +297,10 @@ export async function main(argv, deps = REAL) {
   // sees one entry for them all. Its name, like each run root's, names no eval.
   const workDir = fs.realpathSync(fs.mkdtempSync(path.join(deps.tmp, "work-")));
   const jobs = samples.flatMap((sample) => Array.from({ length: opts.runs }, (_, i) => ({ sample, run: i + 1, opts, resultsDir, workDir })));
-  deps.err(`${jobs.length} runs (${samples.map((s) => s.name).join(", ")} x ${opts.runs}) on ${opts.model}, ${opts.concurrency} at once. Transcripts: ${resultsDir}\n`);
+  deps.err(`${jobs.length} runs (${samples.map((s) => s.name).join(", ")} x ${opts.runs}) on ${opts.model}, ${opts.concurrency ?? jobs.length} at once. Transcripts: ${resultsDir}\n`);
 
   const started = deps.now();
-  const results = await pool(jobs, opts.concurrency, (job) =>
+  const results = await pool(jobs, opts.concurrency ?? jobs.length, (job) =>
     deps.runOne(job).catch(
       /** @returns {RunResult} */
       (e) => {
@@ -287,6 +311,7 @@ export async function main(argv, deps = REAL) {
     ),
   );
   const wallMs = deps.now() - started;
+  blameSharedWrites(results);
   if (!opts.keep) fs.rmSync(workDir, { recursive: true, force: true });
 
   const summary = summarize(results);
@@ -298,7 +323,9 @@ export async function main(argv, deps = REAL) {
   if (kept.length) deps.out(["\nSample copies kept:", ...kept].join("\n") + "\n");
   deps.out(`\nResults: ${resultsFile}\n`);
   const completed = results.some((r) => r.status === "checked");
-  return !completed || belowMinimum(summary, opts.min).length ? 1 : 0;
+  if (!completed || belowMinimum(summary, opts.min).length) return 1;
+  deps.out(`\n${releaseLine({ results, min: opts.min, model: opts.model })}\n`);
+  return 0;
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

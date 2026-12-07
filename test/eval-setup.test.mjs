@@ -12,7 +12,7 @@ import { PACKAGE, sandboxRoot } from "./helpers.mjs";
 const git = (repo, ...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
 
 test("the kept samples load by name, and an unknown name is an error", () => {
-  assert.deepEqual(loadSamples().map((s) => s.name), ["garden", "notes", "recipe-box", "shop"]);
+  assert.deepEqual(loadSamples().map((s) => s.name), ["garden", "ledger", "notes", "recipe-box", "shop"]);
   assert.deepEqual(loadSamples(["shop"]).map((s) => s.name), ["shop"]);
   assert.throws(() => loadSamples(["nope"]), /nope/);
 });
@@ -20,11 +20,11 @@ test("the kept samples load by name, and an unknown name is an error", () => {
 test("a sample copy holds the sample committed, its remote, and the skill installed but uncommitted", (t) => {
   const { root: tmp } = sandboxRoot(t);
   const [shop] = loadSamples(["shop"]);
-  const { root, repo, base, home, tmp: agentTmp } = prepare({ sample: shop, skillDir: PACKAGE, tmp });
+  const { root, repo, base, home, tmp: agentTmp, npmCache } = prepare({ sample: shop, skillDir: PACKAGE, tmp });
 
   assert.equal(path.basename(repo), "shop");
-  assert.deepEqual(fs.readdirSync(root).sort(), ["home", "shop", "tmp"]);
-  assert.deepEqual([repo, home, agentTmp], ["shop", "home", "tmp"].map((d) => path.join(root, d)));
+  assert.deepEqual(fs.readdirSync(root).sort(), ["home", "npm-cache", "shop", "tmp"]);
+  assert.deepEqual([repo, home, agentTmp, npmCache], ["shop", "home", "tmp", "npm-cache"].map((d) => path.join(root, d)));
   assert.doesNotMatch(path.relative(tmp, repo), /eval|test|sample|bench|judge/i);
   assert.equal(git(repo, "rev-parse", "HEAD").trim(), base);
   assert.equal(git(repo, "rev-list", "--count", "HEAD").trim(), "1");
@@ -83,6 +83,7 @@ test("the agent gets only the variables it needs, with the run's HOME and TMPDIR
   assert.deepEqual(agentEnv({ home: "/run/home", tmp: "/run/tmp", parent: PARENT }), {
     PATH: "/usr/bin:/bin",
     HOME: "/run/home",
+    npm_config_cache: "/run/npm-cache",
     TMPDIR: "/run/tmp",
     CLAUDE_CODE_TMPDIR: "/run/tmp",
     TMPPREFIX: "/run/tmp/zsh",
@@ -119,4 +120,24 @@ test("on macOS the run's HOME links to the real login keychains, and elsewhere i
   fs.mkdirSync(linux);
   linkKeychains(linux, { platform: "linux", realHome });
   assert.deepEqual(fs.readdirSync(linux), []);
+});
+
+test("only the skills step with its fixed arguments leaves the sandbox, and the agent can't change the skill it runs", async () => {
+  const { claudeArgs } = await import("../evals/bootstrap/setup.mjs");
+  const settingsOf = (/** @type {string[]} */ args) => JSON.parse(args[args.indexOf("--settings") + 1]);
+  const repo = "/work/recipe-box";
+  const s = settingsOf(claudeArgs({ reply: "go", sessionId: null, model: "sonnet", repo }));
+  assert.equal(s.sandbox.enabled, true);
+  assert.equal(s.sandbox.allowUnsandboxedCommands, false);
+  const fixed = [".agents", ".claude"].map((d) => `node ${d}/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json`);
+  assert.deepEqual(s.sandbox.excludedCommands, fixed, "no wildcard: other arguments stay sandboxed");
+  assert.deepEqual(s.permissions.allow, fixed.map((c) => `Bash(${c})`));
+  // Only the skill folders: a pack's setup writes elsewhere under .claude, such as pstack's model sheet.
+  const folders = [".agents/skills", ".claude/skills"];
+  assert.deepEqual(s.sandbox.filesystem.denyWrite, folders.map((d) => `${repo}/${d}`));
+  assert.deepEqual(s.permissions.deny, folders.map((d) => `Edit(/${repo}/${d}/**)`));
+  // A run with no skill folder of its own (routing) excludes nothing.
+  const routing = settingsOf(claudeArgs({ reply: "go", sessionId: null, model: "sonnet" }));
+  assert.equal(routing.sandbox.excludedCommands, undefined);
+  assert.equal(routing.permissions, undefined);
 });

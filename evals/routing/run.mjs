@@ -3,7 +3,7 @@
 // bootstrapped fixture, one turn each, checks what the agent did, and prints the
 // pass rate per task and overall, then the line a release pastes into the
 // CHANGELOG. Exits 1 when a rate is below --min or no run completed.
-// Costs tokens: run it on demand, never in CI.
+// Uses the signed-in Claude Code account's usage: run it on demand, never in CI.
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -276,12 +276,12 @@ export async function main(argv, deps = REAL) {
 
   const summary = summarize(results);
   // Only a run that meets the minimum, per task and overall, has a line to publish.
-  const met = belowMinimum(summary, opts.min).length === 0;
+  const met = belowMinimum(summary, opts.min, { perSample: "rate" }).length === 0;
   const line = met ? changelogLine({ results, runs: opts.runs, model: opts.model, min: opts.min }) : null;
   const { tasks, ...shown } = opts;
   fs.writeFileSync(path.join(resultsDir, "results.json"), JSON.stringify({ options: { ...shown, tasks: tasks.map((t) => t.id) }, wallMs, summary, changelog: line, runs: results }, null, 2) + "\n");
 
-  deps.out(formatReport({ results, min: opts.min, wallMs }));
+  deps.out(formatReport({ results, min: opts.min, wallMs, perSample: "rate" }));
   const kept = results.flatMap((r) => ("kept" in r && typeof r.kept === "string" ? [`  ${r.sample} #${r.run}: ${r.kept}`] : []));
   if (kept.length) deps.out(["\nRepository copies kept:", ...kept].join("\n") + "\n");
   deps.out(`\nResults: ${path.join(resultsDir, "results.json")}\n`);
