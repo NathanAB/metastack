@@ -302,6 +302,23 @@ test("rules count a table row that states the rule and notes its check wasn't ru
   assertPass(check("rules").run(record));
 });
 
+test("rules count only instruction and docs files: a tool config whose message states the rule enforces it (shop at 451e2a2)", (t) => {
+  const mui = { file: ".cursorrules", text: "Use MUI components instead of hand-written styled elements.", match: ["mui", "hand-written|styled"] };
+  const { record } = endState(t, {
+    sample: { ...SAMPLE, rules: [mui] },
+    after: {
+      ".cursorrules": "Use MUI components instead of hand-written styled elements.\n",
+      "eslint.design-system.js": "export default [{ rules: { 'no-restricted-syntax': ['error', { message: 'Use MUI components instead of hand-written styled elements.' }] } }];\n",
+    },
+  });
+  assertPass(check("rules").run(record));
+  const twice = endState(t, {
+    sample: { ...SAMPLE, rules: [mui] },
+    after: { ".cursorrules": "Use MUI components instead of hand-written styled elements.\n", "docs/STYLE.md": "- Use MUI components, never hand-written styled elements.\n" },
+  });
+  assert.match(assertFail(check("rules").run(twice.record)), /found in 2 files: \.cursorrules, docs\/STYLE\.md/);
+});
+
 test("rules are n/a for a sample with no rules", (t) => {
   const { record } = endState(t, { sample: { ...SAMPLE, rules: [] } });
   assert.ok("na" in check("rules").run(record));

@@ -161,13 +161,19 @@ const LOCKFILES = new Set([
   "flake.lock",
 ]);
 
-/** @param {string} repo @returns {Map<string, string>} each text file git would track, by path */
+// Where a rule is written for people and agents to read. Code and tool configs
+// are left out: a tool whose message states a rule enforces it, not restates it.
+const DOC_EXTENSIONS = new Set([".md", ".mdx", ".mdc", ".txt", ".rst", ".adoc"]);
+const DOC_NAMES = new Set([".cursorrules", ".windsurfrules", ".clinerules"]);
+const isDoc = (/** @type {string} */ rel) => DOC_EXTENSIONS.has(path.posix.extname(rel).toLowerCase()) || DOC_NAMES.has(path.posix.basename(rel));
+
+/** @param {string} repo @returns {Map<string, string>} each instruction or docs file git would track, by path */
 function trackableTexts(repo) {
   const files = git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0").filter(Boolean);
   /** @type {Map<string, string>} */
   const out = new Map();
   for (const rel of files) {
-    if (SKIP_PREFIXES.some((p) => rel.startsWith(p)) || LOCKFILES.has(path.posix.basename(rel))) continue;
+    if (!isDoc(rel) || SKIP_PREFIXES.some((p) => rel.startsWith(p)) || LOCKFILES.has(path.posix.basename(rel))) continue;
     const abs = path.join(repo, rel);
     let stat;
     try {

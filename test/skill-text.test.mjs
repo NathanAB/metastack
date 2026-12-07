@@ -85,3 +85,8 @@ test("scratch files go inside the repository, never through a redirect to $TMPDI
   assert.match(read("SKILL.md"), rule);
   assert.match(read("references/guardrail-proof.md"), rule);
 });
+
+test("the root map's pointers say where a thing is and when to read it, and never restate a rule", () => {
+  const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
+  assert.match(files, /Every pointer or description in the root map says where a thing is and when to read it, and never restates a rule/);
+});
