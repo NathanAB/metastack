@@ -37,7 +37,7 @@ const HASH = /^[0-9a-f]{64}$/;
  * Harness runs this script.
  * @type {Record<string, string>}
  */
-const AGENT_FOLDERS = { universal: ".agents/skills", "claude-code": ".claude/skills" };
+export const AGENT_FOLDERS = { universal: ".agents/skills", "claude-code": ".claude/skills" };
 const DEFAULT_AGENTS = ["universal", "claude-code"];
 
 /**
@@ -354,7 +354,7 @@ function readJson(file, label) {
 }
 
 /** @param {string} repo @returns {Record<string, LockEntry>} */
-function readLock(repo) {
+export function readLock(repo) {
   const file = path.join(repo, LOCK);
   if (!fs.existsSync(file)) return {};
   const lock = readJson(file, LOCK);

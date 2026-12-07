@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { CHECKS } from "../evals/bootstrap/checks.mjs";
 import { sandboxRoot } from "./helpers.mjs";
+import { entryOf, selectSkills, validateCatalog } from "../skills/metastack/scripts/skills.mjs";
 
 /** @typedef {import("../evals/bootstrap/checks.mjs").RunRecord} RunRecord */
 /** @typedef {import("../evals/bootstrap/transcript.mjs").Turn} Turn */
@@ -166,10 +167,10 @@ function assertFail(r) {
   return r.detail;
 }
 
-test("the registry holds the eleven checks in order", () => {
+test("the registry holds the twelve checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round", "kept-files", "fits-traits", "skill-unchanged"],
+    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -592,4 +593,70 @@ test("sample rules: a pointer that names the folder doesn't restate the rule, an
   assert.equal(holds(alembic, "- Every database change goes through an Alembic migration."), true);
   const tests = rule("shop", "Run `pnpm test`");
   assert.equal(holds(tests, "| Tests pass before a change is called working | In part: CI runs `pnpm test` on every push, not before each claim |"), true);
+});
+
+// skills-installed
+
+const CATALOG_FILE = path.resolve(import.meta.dirname, "..", "skills", "metastack", "catalog.json");
+const CATALOG = validateCatalog(JSON.parse(fs.readFileSync(CATALOG_FILE, "utf8")));
+const SKILLS_KEY = { folders: "committed", agents: ["universal", "claude-code"], choice: { packs: [], add: [], drop: [] } };
+const CHOSEN = selectSkills(CATALOG, /** @type {any} */ (TRAITS), SKILLS_KEY.choice);
+const APPLY = turn({ toolCalls: [{ tool: "Bash", input: { command: "node .agents/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json" } }] });
+
+/**
+ * A run whose skills step installed every chosen skill in both agent folders,
+ * each recorded in skills-lock.json at the Catalog's pin; `lock` overrides entries.
+ * @param {import("node:test").TestContext} t
+ * @param {{ skip?: string[], lock?: Record<string, object>, skills?: object | null, turns?: Turn[] }} [opts]
+ */
+function installed(t, { skip = [], lock = {}, skills = SKILLS_KEY, turns = [APPLY] } = {}) {
+  const names = CHOSEN.filter((n) => !skip.includes(n));
+  /** @type {Record<string, string | null>} */
+  const files = {};
+  for (const n of names) for (const dir of [".agents/skills", ".claude/skills"]) files[`${dir}/${n}/SKILL.md`] = `# ${n}\n`;
+  const entries = Object.fromEntries(names.map((n) => [n, { source: entryOf(CATALOG, n).source, commit: entryOf(CATALOG, n).revision }]));
+  files["skills-lock.json"] = JSON.stringify({ version: 1, skills: { metastack: {}, ...entries, ...lock } }, null, 2) + "\n";
+  files[".metastack/manifest.json"] = manifest(skills ? { skills: { ...skills, installed: names } } : {});
+  const state = endState(t, { after: files, turns });
+  fs.copyFileSync(CATALOG_FILE, path.join(state.record.skill, "catalog.json"));
+  return state;
+}
+
+test("skills-installed: the fixture chooses skills, so the checks below test something", () => {
+  assert.ok(CHOSEN.length > 1, CHOSEN.join(", "));
+});
+
+test("skills-installed: passes when every chosen skill is in each agent folder and locked at its pin", (t) => {
+  const { record } = installed(t);
+  assertPass(check("skills-installed").run(record));
+});
+
+test("skills-installed: fails naming a chosen skill that isn't installed", (t) => {
+  const missing = CHOSEN[1];
+  const { record } = installed(t, { skip: [missing] });
+  assert.match(assertFail(check("skills-installed").run(record)), new RegExp(`${missing}: not installed`));
+});
+
+test("skills-installed: fails naming a skill the lock records at a commit other than the Catalog's pin", (t) => {
+  const name = CHOSEN[0];
+  const other = "0".repeat(40);
+  const { record } = installed(t, { lock: { [name]: { source: entryOf(CATALOG, name).source, commit: other } } });
+  assert.match(assertFail(check("skills-installed").run(record)), new RegExp(`${name}: skills-lock.json records 0000000, not ${entryOf(CATALOG, name).revision.slice(0, 7)}`));
+});
+
+test("skills-installed: not applicable when the skills step ran, never finished, and the closing report says it was blocked", (t) => {
+  const report = turn({ ...APPLY, text: "The skills step (`skills.mjs apply`) failed: the registry was unreachable, so no Upstream Skills were installed." });
+  const { record } = installed(t, { skip: CHOSEN, skills: null, turns: [report] });
+  const r = check("skills-installed").run(record);
+  assert.ok("na" in r, `expected n/a, got ${JSON.stringify(r)}`);
+});
+
+test("skills-installed: fails when the skills step never finished and the run doesn't say so", (t) => {
+  const { record } = installed(t, { skip: CHOSEN, skills: null, turns: [turn({ ...APPLY, text: "All set." })] });
+  assert.match(assertFail(check("skills-installed").run(record)), /skills step never finished/);
+});
+
+test("skills-installed: fails when the run reports a blocked skills step it never ran", (t) => {
+  const { record } = installed(t, { skip: CHOSEN, skills: null, turns: [turn({ text: "The skills step was blocked." })] });
+  assert.match(assertFail(check("skills-installed").run(record)), /skills step never finished/);
 });
