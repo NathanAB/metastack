@@ -71,7 +71,9 @@
           }
         ]
       },
-      "pinned-actions": {}
+      "pinned-actions": {
+        "evidence": "pinned-actions"
+      }
     },
     "config": [
       "bunfig.toml",

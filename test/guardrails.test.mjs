@@ -575,6 +575,51 @@ test("a re-run while a killed Proof's commit is still running stops and keeps th
   assert.deepEqual(state(sb), before);
 });
 
+/** A commit gate check that, as lint-staged does, stores a backup stash, then sends the Installer above it `signal` and waits to be killed. */
+const backupThenSignal = (/** @type {string} */ signal) => `#!/bin/sh
+git stash store -m "lint-staged automatic backup" "$(git stash create)"
+p=$PPID
+while [ "$p" -gt 1 ]; do
+  case "$(ps -o comm= -p "$p")" in *node*) kill -${signal} "$p"; break ;; esac
+  p=$(ps -o ppid= -p "$p" | tr -d ' ')
+done
+sleep 3
+exit 1
+`;
+
+/** An armed repository whose check is `check`, holding one stash entry of the maintainer's. */
+function stashedRepo(/** @type {import("node:test").TestContext} */ t, /** @type {string} */ check) {
+  const sb = armed(t);
+  sb.write(CHECK, check);
+  sb.git("add", "-A");
+  sb.git("commit", "-q", "--no-verify", "-m", "a check that backs up the index and signals the Installer");
+  sb.write("mine.txt", "work in progress\n");
+  sb.git("stash", "push", "-q", "-u", "-m", "the maintainer's own work");
+  return sb;
+}
+
+const withStash = (/** @type {ReturnType<typeof sandbox>} */ sb) => ({ ...state(sb), stash: sb.git("stash", "list", "--format=%H %gs") });
+
+test("Ctrl-C during a Proof leaves the stash list as it was, the maintainer's entry included", (t) => {
+  const sb = stashedRepo(t, backupThenSignal("INT"));
+  const before = withStash(sb);
+  const r = prove(sb, commitProof());
+  assert.equal(r.status, 130, r.output);
+  assert.match(r.stderr, /stopped by SIGINT/);
+  assert.deepEqual(withStash(sb), before);
+});
+
+test("recovering a killed Proof drops the stash entries its run added and keeps the maintainer's", async (t) => {
+  const sb = stashedRepo(t, backupThenSignal("KILL"));
+  const before = withStash(sb);
+  prove(sb, commitProof());
+  await runEnded(sb);
+  assert.match(sb.git("stash", "list"), /lint-staged automatic backup/);
+  const r = replay(sb);
+  assert.match(r.stderr, /interrupted Guardrail Proof/, r.output);
+  assert.deepEqual(withStash(sb), before);
+});
+
 test("recovering an interrupted Proof unstages only the planted file and keeps the maintainer's staging, saying so", (t) => {
   const sb = armed(t);
   const head = sb.git("rev-parse", "HEAD").trim();

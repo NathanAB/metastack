@@ -18,9 +18,9 @@ const SECRET = "sk-live-0123456789abcdefSENTINEL";
  * A bootstrapped repository with the worktree module on, pushed to a bare origin,
  * plus `other`, a second clone to merge branches in as a forge would.
  * @param {import("node:test").TestContext} t
- * @param {{ installCommand?: string | null }} [opts]
+ * @param {{ installCommand?: string | null, rebuildable?: string[] }} [opts]
  */
-function setup(t, { installCommand = INSTALL } = {}) {
+function setup(t, { installCommand = INSTALL, rebuildable } = {}) {
   const sb = sandbox(t);
   const origin = path.join(sb.root, "origin.git");
   const other = path.join(sb.root, "other");
@@ -31,7 +31,7 @@ function setup(t, { installCommand = INSTALL } = {}) {
   const r = sb.bootstrap(
     answers({
       modules: ["worktree"],
-      repository: { ci: null, remote: null, instructionFiles: [], hookRunner: null, monorepo: null, defaultBranch: "main", installCommand },
+      repository: { ci: null, remote: null, instructionFiles: [], hookRunner: null, monorepo: null, defaultBranch: "main", installCommand, ...(rebuildable && { rebuildable }) },
     }),
   );
   assert.equal(r.status, 0, r.output);
@@ -357,4 +357,61 @@ test("when running processes can't be listed, teardown keeps every worktree", {
   assert.equal(r.status, 0, r.output);
   assert.match(r.output, /^keep\s+\.worktrees\/feat\s.*could not be checked/m);
   assert.ok(fs.existsSync(f.wt("feat")));
+});
+
+/**
+ * A worktree `name` merged on the forge, holding an ignored build/ folder with a note a person wrote.
+ * @param {import("node:test").TestContext} t @param {string[]} [rebuildable]
+ */
+function builtWorktree(t, rebuildable) {
+  const f = setup(t, { rebuildable });
+  fs.appendFileSync(path.join(f.sb.repo, ".git", "info", "exclude"), "build/\n");
+  assert.equal(f.run(CREATE, ["built"]).status, 0);
+  f.commitIn(f.wt("built"), "src/built.txt");
+  f.gitIn(f.wt("built"), "push", "-q", "origin", "built");
+  f.mergeOnForge("built", "merge");
+  fs.mkdirSync(path.join(f.wt("built"), "build"));
+  fs.writeFileSync(path.join(f.wt("built"), "build", "NOTES.md"), "notes a person wrote\n");
+  return f;
+}
+
+test("teardown --apply keeps a worktree whose ignored build/ folder the repository doesn't call rebuildable", (t) => {
+  const f = builtWorktree(t);
+  const r = f.run(TEARDOWN, ["--apply"]);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^keep\s+\.worktrees\/built\s.*won't make again: build/m);
+  assert.equal(fs.readFileSync(path.join(f.wt("built"), "build", "NOTES.md"), "utf8"), "notes a person wrote\n");
+});
+
+test("teardown --apply removes a worktree whose ignored folders the Manifest lists as rebuildable", (t) => {
+  const f = builtWorktree(t, ["build"]);
+  const r = f.run(TEARDOWN, ["--apply"]);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^remove\s+\.worktrees\/built\s/m);
+  assert.equal(fs.existsSync(f.wt("built")), false);
+});
+
+test("teardown --apply keeps git's record of a worktree outside .worktrees/ whose folder is away", (t) => {
+  const f = setup(t);
+  const outside = path.join(f.sb.root, "outside");
+  f.sb.git("worktree", "add", "-q", "-b", "outside", outside, "main");
+  const away = path.join(f.sb.root, "away");
+  fs.renameSync(outside, away);
+  const r = f.run(TEARDOWN, ["--apply"]);
+  fs.renameSync(away, outside);
+  assert.equal(r.status, 0, r.output);
+  assert.doesNotMatch(r.output, /pruned.*outside/);
+  assert.match(f.sb.git("worktree", "list", "--porcelain"), /\/outside\n/);
+  assert.equal(execFileSync("git", ["branch", "--show-current"], { cwd: outside, env: f.sb.env, encoding: "utf8" }).trim(), "outside");
+});
+
+test("teardown --apply drops git's record of a worktree in .worktrees/ whose folder is gone", (t) => {
+  const f = setup(t);
+  assert.equal(f.run(CREATE, ["gone"]).status, 0);
+  fs.rmSync(f.wt("gone"), { recursive: true, force: true });
+  const r = f.run(TEARDOWN, ["--apply"]);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /^pruned\s+.*\.worktrees\/gone/m);
+  assert.doesNotMatch(f.sb.git("worktree", "list", "--porcelain"), /\/\.worktrees\/gone\n/);
+  assert.notEqual(f.sb.git("branch", "--list", "gone"), "", "the branch stays");
 });

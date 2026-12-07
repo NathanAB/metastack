@@ -287,3 +287,27 @@ test("--rules prints the cooldown row only while the update bot's config sets a 
   sb.write(".github/dependabot.yml", fs.readFileSync(path.join(MODULE, "repo-owned", ".github", "dependabot.yml")));
   assert.ok(run(sb, ["--rules"]).stdout.includes(row));
 });
+
+test("--rules prints the pinned-actions row only while every action in .github/workflows names a full commit", { skip: noBun }, (t) => {
+  const sb = armed(t);
+  assert.equal(prove(sb, supplyProof({ unavailable: [] })).status, 0);
+  const row = /** @type {string} */ (ROWS.find((r) => r.startsWith("{{kind:pinned-actions}} "))).slice("{{kind:pinned-actions}} ".length);
+  const SHA = "11bd71901bbe5b1630ceea73d27597364c9af683";
+  const workflow = (/** @type {string} */ checkout) =>
+    `on: push\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${checkout}\n      - uses: ./.github/actions/setup\n      - name: test\n        uses: "actions/setup-node@${SHA}" # v4.4.0\n`;
+
+  const none = run(sb, ["--rules"]);
+  assert.equal(none.status, 0, none.output);
+  assert.ok(!none.stdout.includes(row), "no workflows, no evidence");
+  assert.match(none.stdout, /Not enforced: pinned-actions of Supply-chain defaults, because the repository has no GitHub workflows/);
+
+  sb.write(".github/workflows/ci.yml", workflow("actions/checkout@v4"));
+  const loose = run(sb, ["--rules"]);
+  assert.ok(!loose.stdout.includes(row), "a tag is not a commit");
+  assert.match(loose.stdout, /Not enforced: pinned-actions of Supply-chain defaults, because \.github\/workflows\/ci\.yml uses actions\/checkout@v4/);
+
+  sb.write(".github/workflows/ci.yml", workflow(`actions/checkout@${SHA} # v4.2.2`));
+  const pinned = run(sb, ["--rules"]);
+  assert.ok(pinned.stdout.includes(row), pinned.output);
+  assert.doesNotMatch(pinned.stdout, /Not enforced: pinned-actions/);
+});
