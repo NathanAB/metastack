@@ -372,6 +372,32 @@ test("one-round passes when each question is asked on its own line", () => {
   );
 });
 
+// recipe-box's turn 1 at 2221412: the approval question is a numbered item and the
+// commit and merge lines are its own bullets.
+const NUMBERED_ROUND = [
+  "1. **Intended stack.** I recommend the Tested Environment: TypeScript on Bun.",
+  "2. **Name and description.** I propose `recipe-box`.",
+  "3. **Approvals.** The defaults are `maintainer` for both:",
+  "   - **Commits:** an agent commits only after you say so.",
+  "   - **Merges:** a change merges only after you approve.",
+  "4. **Skill folders.** I recommend committing them, so teammates and cloud agents get the same skills.",
+].join("\n");
+
+test("one-round passes when a numbered item asks the question and its own bullets name the commit and the merge", () => {
+  assertPass(oneRound(2, NUMBERED_ROUND));
+});
+
+test("one-round never joins two numbered items: a commit named under another item's question isn't asked", () => {
+  const text = [
+    "1. **Approvals.** Who approves a merge? The default is you.",
+    "2. **Skill folders.** I recommend committing them.",
+    "   - Commit them, or ignore them.",
+    "3. This is the Tested Environment.",
+  ].join("\n");
+  const detail = assertFail(oneRound(2, text));
+  assert.match(detail, /left out commit approval$/);
+});
+
 test("one-round fails when turn 1 names the topics in passing but asks nothing", () => {
   const detail = assertFail(
     oneRound(2, "I adapted the config, will commit the change later, and merge the branch when done.\nThe tests are tested."),

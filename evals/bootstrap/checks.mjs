@@ -331,8 +331,8 @@ export function namedGlobalFolder(call, home) {
 
 // What the one round must ask or state: each preference question in the
 // enabled modules' choices.json, and the Engineering System it means. A topic
-// is covered when one line of turn 1's final text matches every pattern of one
-// of its alternatives. A later module that adds a question adds a topic here.
+// is covered when one line of turn 1's final text, or one numbered item with its
+// own bullets, matches every pattern of one of its alternatives. A later module that adds a question adds a topic here.
 const ASKS_WHO = /approv|\bwho\b/i;
 /** @type {{ topic: string, alternatives: RegExp[][] }[]} */
 const FIRST_ROUND = [
@@ -404,9 +404,30 @@ const GUIDE_FILES = [ROOT_MAP, "docs/agents/WORKFLOW.md"];
  */
 const noPackageHas = (expected, trait) => Object.values(expected.packages).every((p) => trait in p && p[trait] === null);
 
+/**
+ * The units a question is asked in: each line, except that a numbered item ("3. ")
+ * takes its own indented lines (its bullets) with it, up to the next line that
+ * isn't indented. Two items never join.
+ * @param {string} text
+ */
+function askUnits(text) {
+  /** @type {string[]} */
+  const units = [];
+  let item = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (item && (/^\s+\S/.test(line) || line.trim() === "")) {
+      if (line.trim()) units[units.length - 1] += `\n${line}`;
+      continue;
+    }
+    item = /^\d+[.)]\s/.test(line);
+    units.push(line);
+  }
+  return units;
+}
+
 /** @param {string} text @param {RegExp[][]} alternatives */
 const covers = (text, alternatives) =>
-  text.split(/\r?\n/).some((line) => alternatives.some((patterns) => patterns.every((p) => p.test(line))));
+  askUnits(text).some((unit) => alternatives.some((patterns) => patterns.every((p) => p.test(unit))));
 
 /** @type {Check[]} */
 export const CHECKS = [
