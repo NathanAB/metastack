@@ -1,6 +1,6 @@
 # Update release check
 
-One command bootstraps a repository at an earlier Metastack revision, plays a maintainer who changes it, Updates it to this revision, and checks the result from the outside. Run it before a release. No agent runs: the Installer and `skills.mjs` do all the file work, so it costs no tokens. It needs the network, for the skills CLI and the Catalog's sources.
+One command bootstraps a repository at an earlier Metastack revision, plays a maintainer who changes it, Updates it to this revision, and checks the result from the outside. Run it before a release. No agent runs: the Installer and `skills.mjs` do all the file work, so it uses no Claude usage. It needs the network, for the skills CLI and the Catalog's sources.
 
 `npm test` and CI run the network-free tests of its checks ([`test/eval-update.test.mjs`](../../test/eval-update.test.mjs)), not the check itself.
 

@@ -3,7 +3,7 @@
 // bootstrapped fixture, one turn each, checks what the agent did, and prints the
 // pass rate per task and overall, then the line a release pastes into the
 // CHANGELOG. Exits 1 when a rate is below --min or no run completed.
-// Costs tokens: run it on demand, never in CI.
+// Uses the signed-in Claude Code account's usage: run it on demand, never in CI.
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";

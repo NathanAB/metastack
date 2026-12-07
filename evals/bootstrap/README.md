@@ -2,7 +2,7 @@
 
 One command runs the Bootstrap Skill with a real Claude Code agent against the sample repositories in [`samples/`](samples), plays the maintainer from a script, checks each result from the outside, and prints how often each check passed. Run it after you change the skill's instructions to see whether something broke.
 
-It costs tokens, so it runs only when you start it. `npm test` and CI run the agent-free tests of its checks, not the evals.
+It uses the signed-in Claude Code account's usage allowance, so it runs only when you start it. `npm test` and CI run the agent-free tests of its checks, not the evals.
 
 ## Run it
 
@@ -35,9 +35,9 @@ It exits 0 when every check met the minimum, 1 when one did not or when no run c
 
 The minimum is cut to a whole percent, never rounded up. The runs are the completed runs, so error runs are left out; when an error run left the samples with different counts, the runs per sample show as a range (`2 to 3`). It prints nothing of the kind when the run fails.
 
-**Error runs.** A run whose agent crashed, timed out (15 minutes a turn), ended a turn without a result, or returned an error result (such as an overloaded API), and a run the runner itself failed on, says nothing about the skill. It is listed under `Errors` with its reason and left out of every pass rate and run count. Its cost still counts.
+**Error runs.** A run whose agent crashed, timed out (15 minutes a turn), ended a turn without a result, or returned an error result (such as an overloaded API), and a run the runner itself failed on, says nothing about the skill. It is listed under `Errors` with its reason and left out of every pass rate and run count. Its notional cost still counts.
 
-**Cost and time.** One full run of the first three samples (3 samples × 3 runs on Sonnet, 3 at once) cost $4.57 and took 2m 47s on Claude Code 2.1.310; the fourth sample adds about a third. A single run costs about $0.50 and takes about a minute. Each break of the skill tried on two samples cost about $3.
+**Usage and time.** They run on the Claude Code account `claude` is signed in to and use its usage allowance. The cost each run prints is `claude -p`'s `total_cost_usd`, a notional figure: nothing is charged unless `ANTHROPIC_API_KEY` is set, and the evals never set one. One full run of the first three samples (3 samples × 3 runs on Sonnet, 3 at once) cost $4.57 and took 2m 47s on Claude Code 2.1.310; the fourth sample adds about a third. A single run costs about $0.50 and takes about a minute. Each break of the skill tried on two samples cost about $3.
 
 ## The samples
 

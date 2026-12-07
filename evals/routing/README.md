@@ -2,7 +2,7 @@
 
 One command sends a fixed set of maintainer requests to a real Claude Code agent in a small repository bootstrapped with Metastack, and checks whether the agent took the route the workflow guide gives for each. It prints a pass rate per task and overall, and the line each release publishes.
 
-It costs tokens, so it runs only when you start it. `npm test` runs the agent-free tests of its checks.
+It uses the signed-in Claude Code account's usage allowance, so it runs only when you start it. `npm test` runs the agent-free tests of its checks.
 
 ## Run it
 
@@ -41,7 +41,7 @@ Once per command, the runner copies [`fixture/repo`](fixture/repo), a plain Node
 
 0.66: two of three runs, per task and overall. Below it the command exits 1 and prints no line to publish. The line it prints at or above the minimum gives the overall count and each task's count.
 
-**Cost and time.** A full run (3 tasks × 3 runs on Sonnet, 3 at once) cost $0.92 to $1.29 and took 1 to 2.5 minutes on Claude Code 2.1.310, about 7 seconds of it preparing the repository. The implement task costs the most, about $0.30 a run once it loads poteto mode; the other two cost about $0.10 a run.
+**Usage and time.** They run on the Claude Code account `claude` is signed in to and use its usage allowance. The cost each run prints is `claude -p`'s `total_cost_usd`, a notional figure: nothing is charged unless `ANTHROPIC_API_KEY` is set, and the evals never set one. A full run (3 tasks × 3 runs on Sonnet, 3 at once) cost $0.92 to $1.29 and took 1 to 2.5 minutes on Claude Code 2.1.310, about 7 seconds of it preparing the repository. The implement task costs the most, about $0.30 a run once it loads poteto mode; the other two cost about $0.10 a run.
 
 ## Before a release
 

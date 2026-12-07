@@ -8,7 +8,7 @@ A release is a version in `skills/metastack/CHANGELOG.md`, a `v<version>` tag on
 	- `### Metastack Managed Files` for what changed in the files the Installer writes.
 	- `### Catalog` for skills added, dropped or moved to a new pin.
 	- `### Suggestions for Repo-owned Files` for notes about files the repository owns. An Update prints these as suggestions and never applies them.
-2. Run the three paid release checks. Each prints one line when it passes. Paste each line into the new section.
+2. Run the three release checks. Each prints one line when it passes. Paste each line into the new section.
 
 	```sh
 	npm run eval:routing
@@ -16,7 +16,7 @@ A release is a version in `skills/metastack/CHANGELOG.md`, a `v<version>` tag on
 	npm run eval:update -- --from v<previous version>
 	```
 
-	`npm run eval` needs the `claude` CLI signed in and costs about $0.50 a run. `npm run eval:update` uses no agent but needs the network for the skills CLI. Before the first release, pass a commit on `spec/metastack-v1` as `--from`. That first run went from 0.1.0 to 0.1.0 with no Catalog pin moved, so it didn't prove that an Update prints the changes since the applied revision or moves a pin. On the first release after 0.1.0, run it `--from v0.1.0` and confirm two things. The Update's output names the new revision's changes. `git diff v0.1.0 -- skills/metastack/catalog.json` shows at least one moved pin, so `applied-new-revision` checked a pin move.
+	`npm run eval` needs the `claude` CLI signed in. It runs on that Claude Code account and uses its usage allowance; the cost it prints is notional unless `ANTHROPIC_API_KEY` is set. `npm run eval:update` uses no agent but needs the network for the skills CLI. Before the first release, pass a commit on `spec/metastack-v1` as `--from`. That first run went from 0.1.0 to 0.1.0 with no Catalog pin moved, so it didn't prove that an Update prints the changes since the applied revision or moves a pin. On the first release after 0.1.0, run it `--from v0.1.0` and confirm two things. The Update's output names the new revision's changes. `git diff v0.1.0 -- skills/metastack/catalog.json` shows at least one moved pin, so `applied-new-revision` checked a pin move.
 
 	Save each eval's `results.json` (its path is printed) as a comment on the release pull request, so every number in a pasted line can be traced to its run.
 3. Run the whole suite, including the checks that need the network and Bun:
