@@ -89,7 +89,7 @@ When the repository already has instruction files:
 
 - **An existing `AGENTS.md`** stays the root map. Keep every line of it and add what the starter has that it lacks: the Engineering System line, the pointers, and the table.
 - **An existing root `CLAUDE.md`** with no `AGENTS.md`: recommend moving its content into `AGENTS.md`, keeping every rule in the one place the paragraph above sends it, and leaving `CLAUDE.md` as the one line `@AGENTS.md`. When the maintainer declines, leave its content where it is, add `@AGENTS.md` as its first line, and point to it from the root map.
-- **An existing standards or style doc** stays where it is and stays the coding standards. Add the starter's lines to it, point to it from the root map instead of writing `docs/agents/CODING-STANDARDS.md`, and list its path in `repoOwned` in place of that one.
+- **An existing standards or style doc** stays where it is and stays the coding standards. Add the starter's lines to it, and only the inventory's rules that no tool checks from the other instruction files; the rest go to the root map's table. Point to it from the root map instead of writing `docs/agents/CODING-STANDARDS.md`, and list its path in `repoOwned` in place of that one.
 - **Any other instruction file** stays as it is, with a pointer from the root map that names it by its path and says when to read it ("before UI work"). The pointer doesn't restate or sum up the file's rules, since that puts each rule in two files.
 - **A tool that enforces a rule only in part** (CI runs the tests on push, not before every claim) goes in the table with what it covers, in those words.
 - **A committed symlink** among them: recommend replacing it with a real file or an `@` import line, since symlinks break on Windows checkouts.

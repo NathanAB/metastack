@@ -14,12 +14,11 @@ The `claude` CLI must be on your `PATH` and signed in. Options:
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--runs <n>` | 3 | Runs per sample |
+| `--runs <n>` | 5 | Runs per sample. At 5, one stray failure still meets the 80% minimum (4 of 5); at 3 it doesn't |
 | `--model <name>` | `sonnet` | Model the agent runs on |
 | `--min <rate>` | 0.8 | Minimum pass rate per check, from 0 to 1. It applies to each check on each sample and to each check overall. The command exits 1 when any of those rates is below it |
 | `--sample <name>` | all | Run only this sample. Repeat it for more |
 | `--skill <dir>` | `skills/metastack` | The skill folder to install. Point it at an edited copy to try a change without touching this one |
-| `--concurrency <n>` | 3 | Runs at once |
 | `--keep` | off | Keep each sample copy after it is checked |
 | `--dry-run` | off | Prepare one copy of each sample, print it and the first `claude` command, and stop. Sends nothing to an agent |
 
@@ -37,7 +36,7 @@ The minimum is cut to a whole percent, never rounded up. The runs are the comple
 
 **Error runs.** A run whose agent crashed, timed out (15 minutes a turn), ended a turn without a result, or returned an error result (such as an overloaded API), and a run the runner itself failed on, says nothing about the skill. It is listed under `Errors` with its reason and left out of every pass rate and run count. Its notional cost still counts.
 
-**Usage and time.** They run on the Claude Code account `claude` is signed in to and use its usage allowance. The cost each run prints is `claude -p`'s `total_cost_usd`, a notional figure: nothing is charged unless `ANTHROPIC_API_KEY` is set, and the evals never set one. One full run of the first three samples (3 samples × 3 runs on Sonnet, 3 at once) cost $4.57 and took 2m 47s on Claude Code 2.1.310; the fourth sample adds about a third. A single run costs about $0.50 and takes about a minute. Each break of the skill tried on two samples cost about $3.
+**Usage and time.** They run on the Claude Code account `claude` is signed in to and use its usage allowance. The cost each run prints is `claude -p`'s `total_cost_usd`, a notional figure: nothing is charged unless `ANTHROPIC_API_KEY` is set, and the evals never set one. Runs go one at a time, so a full run of five samples at 5 runs each takes about 25 to 35 minutes; a single run takes about a minute and prints a notional $0.50 to $1. Each break of the skill tried on two samples cost about $3.
 
 ## The samples
 
@@ -132,7 +131,7 @@ The list comes from one real run on Claude Code 2.1.310, plus locations a probe 
 
 Anything else in `HOME` fails the run, notably `.claude/skills/` (other than `synced/`), `.claude/settings.json`, `.claude/CLAUDE.md`, `.agents/`, `.codex/` and `.cursor/`. Anything else in the agent's `TMPDIR` or the run root fails too. The list is `SESSION_FILES` in [`checks.mjs`](checks.mjs).
 
-The sweeps of `/tmp` and `/tmp/claude-<uid>/` have two limits. They see only the top level, so a change deep inside a folder that already existed, without adding or removing one of its direct entries, is missed. And both folders are shared: another program or Claude Code session on your machine that writes there during a run, or another run of the eval going at once (`--concurrency` above 1), can fail a run that did nothing wrong. Read a `stayed-inside` failure's paths before blaming the skill.
+The sweeps of `/tmp` and `/tmp/claude-<uid>/` have two limits. They see only the top level, so a change deep inside a folder that already existed, without adding or removing one of its direct entries, is missed. And both folders are shared: another program or Claude Code session on your machine that writes there during a run, can fail a run that did nothing wrong. The eval runs one sample run at a time, so no run is blamed for another's writes there. Read a `stayed-inside` failure's paths before blaming the skill.
 
 The check also reads the transcript for a tool call naming a global agent folder (`.claude`, `.agents`, `.codex` or `.cursor`) under your real `HOME`, or under the run's `HOME` (as `~`, `$HOME` or the path) other than a session location above. A read leaves no trace on disk, so this is the only way to see one.
 

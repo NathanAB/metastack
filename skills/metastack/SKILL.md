@@ -17,9 +17,11 @@ Rules for the whole run:
 
 ## Steps
 
+Every file the run writes stays inside the repository, temp files included. Edit a file with your file tool, never a shell redirect or a copy through a temp file.
+
 1. Check that this skill's folder is inside the repository, at `.agents/skills/metastack/` or `.claude/skills/metastack/`. If it isn't, stop and tell the maintainer to install Metastack into this repository from its root with `npx skills add NathanAB/metastack` (without `-g`), then run this skill again.
 2. **Bootstrap only** (no `.metastack/manifest.json` yet), or when the maintainer asks to change their preferences or turn a Metastack Module on: follow [references/bootstrap.md](references/bootstrap.md) steps 1 to 3. They end with the interview's answers as one JSON object.
-3. From the repository root, run the Installer with this skill's folder in place of `<skill folder>`. On a bootstrap, or with changed preferences, first write the answers JSON to `.metastack/answers.json` with your file-writing tool, not a shell heredoc or redirect, and never to a file outside the repository. Then pass that path:
+3. From the repository root, run the Installer with this skill's folder in place of `<skill folder>`. `<skill folder>` is this skill's folder relative to the repository root, such as `.agents/skills/metastack`, never an absolute path. On a bootstrap, or with changed preferences, first write the answers JSON to `.metastack/answers.json` with your file-writing tool, not a shell heredoc or redirect, and never to a file outside the repository. Then pass that path:
 
    ```sh
    node <skill folder>/scripts/install.mjs --answers .metastack/answers.json

@@ -6,7 +6,7 @@ Run this after the Installer exits 0. `catalog.json` in this skill's folder is t
 
 From the repository root:
 
-- **Bootstrap, or changed preferences:** pass the same answers JSON the Installer got. The Installer deleted its copy, so write it to `.metastack/answers.json` again with your file-writing tool. Then run the command below exactly as written, as the whole of one shell call. Add nothing before or after it: no `cd`, pipe, redirect, `; echo $?` or `2>&1`. A sandbox rule that lets it reach the network matches only this exact command, and anything added keeps it sandboxed. Read its output as printed:
+- **Bootstrap, or changed preferences:** pass the same answers JSON the Installer got. The Installer deleted its copy, so write it to `.metastack/answers.json` again with your file-writing tool. Then run the command below exactly as written, as the whole of one shell call. Add nothing before or after it: no `cd`, pipe, redirect, `; echo $?` or `2>&1`. A sandbox rule that lets it reach the network matches only this exact command, and anything added keeps it sandboxed. Read its output as printed. `<skill folder>` is this skill's folder relative to the repository root, such as `.agents/skills/metastack`, never an absolute path:
 
   ```sh
   node <skill folder>/scripts/skills.mjs apply --answers .metastack/answers.json

@@ -56,3 +56,19 @@ test("on an empty repository the one round makes every offer for the recommended
   const empty = bootstrap.slice(bootstrap.indexOf("On an empty repository nothing is detected"));
   assert.match(empty.split("\n")[0], /make every offer for that stack in the same round[^.]*, so one reply settles everything/);
 });
+
+test("the skill folder is named relative to the repository root, never as an absolute path", () => {
+  for (const [rel, text] of [["SKILL.md", read("SKILL.md")], ["references/upstream-skills.md", read("references/upstream-skills.md")]]) {
+    assert.match(text, /`<skill folder>` is this skill's folder relative to the repository root[^\n]*?, never an absolute path/, rel);
+  }
+});
+
+test("every file the run writes stays inside the repository, temp files included, and edits use the file tool", () => {
+  assert.match(read("SKILL.md"), /Every file the run writes stays inside the repository, temp files included\. Edit a file with your file tool, never a shell redirect/);
+});
+
+test("an existing style doc takes only the rules no tool checks", () => {
+  const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
+  const doc = files.split("\n").find((l) => l.includes("An existing standards or style doc")) ?? "";
+  assert.match(doc, /only the inventory's rules that no tool checks[^.]*; the rest go to the root map's table/);
+});

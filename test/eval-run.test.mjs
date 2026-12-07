@@ -91,6 +91,34 @@ test("every check met exits 0, after the runs asked for", async (t) => {
   assert.equal(saved.runs.length, 4);
 });
 
+test("runs go one at a time, so no run is blamed for another's write to the shared temp folder, and there's no --concurrency", async (t) => {
+  let active = 0;
+  let most = 0;
+  const { root } = sandboxRoot(t);
+  const code = await main(["--sample", "shop", "--sample", "garden", "--runs", "2"], {
+    runOne: async (job) => {
+      most = Math.max(most, ++active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      return { sample: job.sample.name, run: job.run, costUsd: 0, status: "checked", checks: { label: pass } };
+    },
+    claudeVersion: () => "2.1.310 (Claude Code)",
+    now: () => 0,
+    tmp: root,
+    out: () => {},
+    err: () => {},
+  });
+  assert.equal(code, 0);
+  assert.equal(most, 1);
+  const { code: refused } = await run(t, ["--concurrency", "3"]);
+  assert.equal(refused, 2);
+});
+
+test("with no --runs, each sample runs 5 times, so one stray failure still meets the 80% minimum", async (t) => {
+  const { jobs } = await run(t, ["--sample", "shop"]);
+  assert.equal(jobs.length, 5);
+});
+
 test("one check below the minimum for one sample exits 1, even when the overall rate meets it", async (t) => {
   const { code, out } = await run(t, ["--sample", "shop", "--sample", "garden", "--runs", "5", "--min", "0.7"], (job) => ({
     sample: job.sample.name,
