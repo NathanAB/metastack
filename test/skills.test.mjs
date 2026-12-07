@@ -885,3 +885,72 @@ for (const [label, over] of /** @type {const} */ ([
     assert.throws(() => validateCatalog(c), /triage|userOnly/);
   });
 }
+
+// --- Apply: skill folders Metastack didn't install ---------------------------
+
+const HAND = "---\nname: grilling\n---\n\nMy own grilling, written by hand.\n";
+
+for (const folder of [".claude/skills", ".agents/skills"]) {
+  test(`a bootstrap leaves a hand-written ${folder}/grilling alone: no add, no mark, and it reports the clash`, (t) => {
+    const sb = bootstrapped(t);
+    sb.write(`${folder}/grilling/SKILL.md`, HAND);
+    const { run, calls } = fakeCli(sb.repo);
+    const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS), run });
+    assert.equal(sb.read(`${folder}/grilling/SKILL.md`).toString(), HAND);
+    assert.ok(calls.every((c) => !c.args.includes("grilling")), JSON.stringify(calls.map((c) => c.args)));
+    assert.deepEqual(sb.manifest().skills.installed, ["setup-matt", "triage"]);
+    assert.match(lines.join("\n"), /grilling: left alone: a skill folder of this name is already here/);
+  });
+}
+
+test("an Update leaves a hand-written folder alone when the new Catalog chooses a skill of its name", (t) => {
+  const sb = applied(t);
+  sb.write(".agents/skills/diagnosing-bugs/SKILL.md", HAND);
+  const next = catalog();
+  next.sources[0].skills.push(skill("diagnosing-bugs"));
+  const { run, calls } = fakeCli(sb.repo);
+  const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
+  assert.equal(calls.length, 0, JSON.stringify(calls.map((c) => c.args)));
+  assert.equal(sb.read(".agents/skills/diagnosing-bugs/SKILL.md").toString(), HAND);
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt", "triage"]);
+  assert.match(lines.join("\n"), /diagnosing-bugs: left alone/);
+});
+
+/** An applied sandbox where the maintainer has since re-added grilling from another source. */
+function readded(/** @type {import("node:test").TestContext} */ t) {
+  const sb = applied(t);
+  fakeCli(sb.repo).run("npx", ["-y", "skills@1.10.1", ...addCmd(`someone/fork#${C}`, ["grilling"], true)], { cwd: sb.repo });
+  return sb;
+}
+
+test("an Update doesn't move a marked skill the maintainer re-added from another source: it unmarks it and says so", (t) => {
+  const sb = readded(t);
+  const before = skillTree(sb.repo)[".agents/skills/grilling/SKILL.md"];
+  const { run, calls } = fakeCli(sb.repo);
+  const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: moved(), answers: null, run });
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [addCmd(`mattpocock/skills#${F}`, ["setup-matt", "triage"], true)]);
+  assert.equal(skillTree(sb.repo)[".agents/skills/grilling/SKILL.md"], before);
+  assert.equal(JSON.parse(sb.read("skills-lock.json").toString()).skills.grilling.source, "someone/fork");
+  assert.deepEqual(sb.manifest().skills.installed, ["setup-matt", "triage"]);
+  assert.match(lines.join("\n"), /grilling: left alone/);
+});
+
+test("turning a skill off never removes one the maintainer re-added from another source", (t) => {
+  const sb = readded(t);
+  const { run, calls } = fakeCli(sb.repo);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills({ drop: [...PLAIN_SKILLS.drop, "grilling"] }), run });
+  assert.deepEqual(calls, []);
+  assert.ok(fs.existsSync(path.join(sb.repo, ".agents/skills/grilling/SKILL.md")));
+  assert.deepEqual(sb.manifest().skills.installed, ["setup-matt", "triage"]);
+});
+
+test("an Update never removes a skill the Catalog dropped when the maintainer re-added it from another source", (t) => {
+  const sb = readded(t);
+  const next = catalog();
+  next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "grilling");
+  const { run, calls } = fakeCli(sb.repo);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
+  assert.deepEqual(calls, []);
+  assert.ok(fs.existsSync(path.join(sb.repo, ".agents/skills/grilling/SKILL.md")));
+  assert.deepEqual(sb.manifest().skills.installed, ["setup-matt", "triage"]);
+});

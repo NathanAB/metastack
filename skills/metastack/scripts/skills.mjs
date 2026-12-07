@@ -49,7 +49,7 @@ const DEFAULT_AGENTS = ["universal", "claude-code"];
  * @typedef {{ schema: 1, cli: string, packs: Record<string, { title: string, summary: string }>, sources: Entry[], declined?: { source: string, why: string }[] }} Catalog
  * @typedef {{ source?: string, ref?: string, commit?: string, skillPath?: string, computedHash?: string, [key: string]: unknown }} LockEntry
  * @typedef {{ packs?: string[], add?: string[], drop?: string[] }} SkillChoice
- * @typedef {"kept" | "unchanged" | "install" | "move" | "remove" | "unmark"} Action
+ * @typedef {"kept" | "clash" | "unchanged" | "install" | "move" | "remove" | "unmark"} Action
  * @typedef {{ name: string, action: Action, source?: string, revision?: string, from?: string }} Step
  * @typedef {{ steps: Step[], commands: string[][], setup: string[], marks: string[] }} Plan
  * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, stdout: string, output: string }} Run
@@ -283,10 +283,16 @@ export function offerText(c, traits, { full }) {
  * comes from the recorded choice against the new Catalog, or is null to keep
  * every marked skill the Catalog still knows. A name in `force` is installed
  * again even at its pin: the maintainer chose to take Metastack's version.
- * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[] | null, folders: string, agents?: string[], force?: string[], update?: boolean }} input
+ * `present` names the skills with a folder in some agent's skill folder.
+ *
+ * Metastack never replaces, marks, moves or removes a skill folder it didn't
+ * install: one with no lock entry, or one whose lock entry names a source this
+ * Catalog doesn't have for it. Such a name is a clash, left alone and unmarked.
+ * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[] | null, folders: string, agents?: string[], force?: string[], update?: boolean, present?: string[] }} input
  * @returns {Plan}
  */
-export function plan({ catalog: c, marked, lock, selection, folders, agents = DEFAULT_AGENTS, force = [], update = selection === null }) {
+export function plan({ catalog: c, marked, lock, selection, folders, agents = DEFAULT_AGENTS, force = [], update = selection === null, present = [] }) {
+  const catalogSource = (/** @type {LockEntry | undefined} */ have) => have !== undefined && c.sources.some((e) => lower(e.source) === lower(have.source ?? ""));
   const known = new Set(ownedNames(c));
   const target = selection ?? marked.filter((n) => known.has(n));
   /** @type {Step[]} */
@@ -308,6 +314,10 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
       steps.push({ name, action: "unmark" });
       continue;
     }
+    if (have ? lower(have.source ?? "") !== lower(e.source) : present.includes(name)) {
+      steps.push({ name, action: "clash" });
+      continue;
+    }
     if (have && lower(have.source) === lower(e.source) && (have.commit ?? have.ref) === e.revision && !force.includes(name)) {
       steps.push({ name, action: "unchanged", source: e.source, revision: e.revision });
       continue;
@@ -322,10 +332,10 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
 
   const removed = [];
   for (const name of [...marked].sort().filter((n) => !target.includes(n))) {
-    if (lock[name]) {
+    if (catalogSource(lock[name])) {
       steps.push({ name, action: "remove" });
       removed.push(name);
-    } else steps.push({ name, action: "unmark" });
+    } else steps.push({ name, action: lock[name] ? "clash" : "unmark" });
   }
 
   const commands = removed.length > 0 ? [["remove", "-y", "--", ...removed]] : [];
@@ -411,6 +421,7 @@ const LABELS = {
   unchanged: (s) => `unchanged at ${short(s.revision ?? "")}`,
   remove: () => "removed: no longer chosen",
   kept: () => "kept as yours, so Metastack leaves it alone",
+  clash: () => "left alone: a skill folder of this name is already here, and Metastack didn't install it, so it isn't marked",
   unmark: () => "unmarked: you removed it, so Metastack no longer tracks it",
 };
 
@@ -552,7 +563,8 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   }
 
   const marked = installed.filter((n) => !keep.includes(n));
-  const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers });
+  const present = selection.filter((n) => copies(n).some((rel) => fs.lstatSync(path.join(repo, rel), { throwIfNoEntry: false })));
+  const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers, present });
 
   const saved = snapshot(repo, [LOCK, ...agents.map((a) => AGENT_FOLDERS[a])]);
   // Metastack's own skill folder, installed by `npx skills add` before this step, is ignored with the rest.
