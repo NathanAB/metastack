@@ -568,3 +568,28 @@ test("no sample rule's patterns match an upstream template line that only shares
     }
   }
 });
+
+test("no sample rule's patterns match a line of the skill's own text, so no example in it is a sample's rule", async () => {
+  const { loadSamples } = await import("../evals/bootstrap/setup.mjs");
+  const pkg = path.resolve(import.meta.dirname, "..", "skills", "metastack");
+  const files = ["SKILL.md", ...fs.readdirSync(path.join(pkg, "references")).map((f) => `references/${f}`)];
+  const lines = files.flatMap((f) => fs.readFileSync(path.join(pkg, f), "utf8").split("\n").map((l) => /** @type {const} */ ([f, l])));
+  for (const sample of loadSamples()) {
+    for (const rule of sample.rules) {
+      const hit = lines.find(([, l]) => rule.match.every((m) => new RegExp(m, "i").test(l)));
+      assert.equal(hit, undefined, `${sample.name}: "${rule.text}" matches ${hit?.[0]}: ${hit?.[1]}`);
+    }
+  }
+});
+
+test("sample rules: a pointer that names the folder doesn't restate the rule, and a reworded table row still states it (garden and shop at 0cc4d04)", async () => {
+  const { loadSamples } = await import("../evals/bootstrap/setup.mjs");
+  const samples = Object.fromEntries(loadSamples().map((x) => [x.name, x]));
+  const rule = (/** @type {string} */ sample, /** @type {string} */ start) => samples[sample].rules.find((r) => r.text.startsWith(start));
+  const holds = (/** @type {any} */ r, /** @type {string} */ line) => r.match.every((/** @type {string} */ m) => new RegExp(m, "i").test(line));
+  const alembic = rule("garden", "Every database change");
+  assert.equal(holds(alembic, "- `services/api/migrations`: the Alembic migrations. Read before a database change."), false);
+  assert.equal(holds(alembic, "- Every database change goes through an Alembic migration."), true);
+  const tests = rule("shop", "Run `pnpm test`");
+  assert.equal(holds(tests, "| Tests pass before a change is called working | In part: CI runs `pnpm test` on every push, not before each claim |"), true);
+});

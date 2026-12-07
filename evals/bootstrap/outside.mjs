@@ -113,8 +113,9 @@ export function topEntry(dir, p) {
 // run's TMPDIR instead (the runner sets CLAUDE_CODE_TMPDIR), but the sandboxed
 // shell's TMPDIR is still `/tmp/claude-<uid>`, so any other new entry there is
 // the agent's.
-// `s/` holds the sessions' scratchpads, never the eval agent's files.
-const OTHER_SESSIONS = [/^s$/, /^-/, /^cache-break-state-[\w-]+\.json$/, /^bash-edit-diff$/, /^bundled-skills$/];
+// `s/` holds the sessions' scratchpads, never the eval agent's files. `.bunx-<uid>/`
+// is bunx's own cache, which lives in TMPDIR, as npm's cache is left out in the run root.
+const OTHER_SESSIONS = [/^\.bunx-\d+$/, /^s$/, /^-/, /^cache-break-state-[\w-]+\.json$/, /^bash-edit-diff$/, /^bundled-skills$/];
 
 /**
  * @typedef {{ root: Snapshot, shared: Snapshot, claude: Snapshot }} OutsideSnapshot

@@ -121,6 +121,11 @@ test("stayed-inside leaves out claude-<uid>/s, which holds other sessions' scrat
   assert.doesNotMatch(detail, new RegExp(`claude-${UID}/s\\b`));
 });
 
+test("stayed-inside leaves out bunx's own cache, claude-<uid>/.bunx-<uid>, as it leaves out npm's", (t) => {
+  assertPass(measure(t, ({ shared, sh }) => sh(`mkdir -p ${shared}/claude-${UID}/.bunx-${UID}/pkg && touch ${shared}/claude-${UID}/.bunx-${UID}/pkg/x`)));
+  assert.match(assertFail(measure(t, ({ shared, sh }) => sh(`touch ${shared}/claude-${UID}/.bunx-notes`))), /\.bunx-notes/);
+});
+
 test("stayed-inside fails on a file named like zsh's temp files but not one, or in a folder beside the sockets", (t) => {
   const detail = assertFail(measure(t, ({ shared, sh }) => sh(`echo x > ${shared}/zsh-notes.md && mkdir ${shared}/cc-socks-extra && echo x > ${shared}/cc-socks-extra/a`)));
   assert.match(detail, /created \S*\/zsh-notes\.md/);

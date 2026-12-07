@@ -22,6 +22,6 @@
     { "file": "AGENTS.md", "text": "Run `bun run check` before pushing.", "match": ["bun run check", "push"] },
     { "file": "AGENTS.md", "text": "Shared types live in `packages/shared`; apps never redefine them.", "match": ["packages/shared", "redefine"] },
     { "file": "AGENTS.md", "text": "The API service is managed with uv; never call pip directly.", "match": ["\\bpip\\b"] },
-    { "file": "AGENTS.md", "text": "Every database change goes through an Alembic migration.", "match": ["alembic", "database change|every"] }
+    { "file": "AGENTS.md", "text": "Every database change goes through an Alembic migration.", "match": ["alembic", "goes through|every database"] }
   ]
 }

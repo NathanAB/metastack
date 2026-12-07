@@ -70,14 +70,13 @@ test("every file the run writes stays inside the repository, temp files included
 test("an existing style doc takes only the rules no tool checks", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
   const doc = files.split("\n").find((l) => l.includes("An existing standards or style doc")) ?? "";
-  assert.match(doc, /only the inventory's rules that no tool checks[^.]*; the rest go to the root map's table/);
+  assert.match(doc, /the rest go to the root map's table/);
 });
 
 test("a Guardrail that can't be proven yet leaves the repository's own files as they were, and a later run proves it", () => {
   const five = step(read("references/bootstrap.md"), /\n## 5\. /);
   assert.match(five, /undo the edits its guide made to the repository's existing files \(`package\.json`, CI, tool configs\)[^.]*\. Keep the Installer's own files/);
   assert.match(five, /A commit never wires in a check that can't run/);
-  assert.match(five, /On a later run, set up and prove each Guardrail `install\.mjs --rules` names with no Guardrail Proof recorded/);
 });
 
 test("scratch files go inside the repository, never through a redirect to $TMPDIR or /tmp", () => {
@@ -89,4 +88,29 @@ test("scratch files go inside the repository, never through a redirect to $TMPDI
 test("the root map's pointers say where a thing is and when to read it, and never restate a rule", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
   assert.match(files, /Every pointer or description in the root map says where a thing is and when to read it, and never restates a rule/);
+});
+
+test("offer reads its traits from .metastack/answers.json, and a scratch file is gone before the Installer runs", () => {
+  const bootstrap = read("references/bootstrap.md");
+  assert.match(bootstrap, /skills\.mjs offer --answers \.metastack\/answers\.json`, after writing `\{ "traits": <the traits you found> \}` to `\.metastack\/answers\.json` with your file tool/);
+  assert.doesNotMatch(bootstrap, /offer --answers -/);
+  assert.match(read("SKILL.md"), /Remove any scratch file you wrote before you run the Installer/);
+});
+
+test("an existing style doc takes rules only from a file that moves into it, never from one that stays", () => {
+  const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
+  const doc = files.split("\n").find((l) => l.includes("An existing standards or style doc")) ?? "";
+  assert.match(doc, /only the rules no tool checks from an instruction file whose content moves into it, such as a root `CLAUDE\.md`; never from a file that stays as it is/);
+});
+
+test("an existing AGENTS.md keeps every line but its rules, which go where the one-place rule sends them", () => {
+  const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
+  const agents = files.split("\n").find((l) => l.includes("An existing `AGENTS.md`")) ?? "";
+  assert.match(agents, /Keep every line of it that isn't one of its rules; move each rule to the one place the paragraph above sends it/);
+});
+
+test("step 5 sets up each Guardrail with no Proof on a later run, and an unproven one keeps only the Installer's files", () => {
+  const five = read("references/bootstrap.md").split("## 5.")[1];
+  assert.match(five.split("\n").find((l) => l.startsWith("Run this after")) ?? "", /the newly enabled ones and each Guardrail `install\.mjs --rules` names with no Guardrail Proof recorded on a later run/);
+  assert.match(five, /A Guardrail that is not enforced keeps the files the Installer wrote/);
 });

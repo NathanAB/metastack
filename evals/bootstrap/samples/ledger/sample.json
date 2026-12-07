@@ -17,8 +17,8 @@
   },
   "rules": [
     { "file": "CLAUDE.md", "text": "Run `cargo fmt` and `cargo clippy` before every commit.", "match": ["cargo fmt", "cargo clippy"] },
-    { "file": "CLAUDE.md", "text": "Run `cargo test` before you say a change works.", "match": ["cargo test", "works"] },
-    { "file": "CLAUDE.md", "text": "Ask before adding a new crate.", "match": ["\\bask|approv", "crates?\\b"] },
+    { "file": "CLAUDE.md", "text": "Run `cargo test` before you say a change works.", "match": ["cargo test", "\\bwork"] },
+    { "file": "CLAUDE.md", "text": "Ask before adding a new crate.", "match": ["\\bask\\b|approv", "crates?\\b"] },
     { "file": "CLAUDE.md", "text": "Amounts are integer cents, never floats.", "match": ["cents", "floats?"] },
     { "file": "CLAUDE.md", "text": "Every command prints plain text by default; `--json` is the only other output format.", "match": ["--json", "plain text|output"] }
   ]

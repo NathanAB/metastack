@@ -22,9 +22,9 @@
     }
   },
   "rules": [
-    { "file": "CLAUDE.md", "text": "Use pnpm, never npm or yarn.", "match": ["pnpm", "\\bnpm\\b|yarn"] },
-    { "file": "CLAUDE.md", "text": "Run `pnpm test` before you say a change works.", "match": ["pnpm test", "works"] },
-    { "file": "CLAUDE.md", "text": "Ask before adding a new dependency.", "match": ["\\bask|approv", "dependenc"] },
+    { "file": "CLAUDE.md", "text": "Use pnpm, never npm or yarn.", "match": ["pnpm", "never[^|]*(?:\\bnpm\\b|yarn)|npm or yarn"] },
+    { "file": "CLAUDE.md", "text": "Run `pnpm test` before you say a change works.", "match": ["pnpm test", "\\bwork"] },
+    { "file": "CLAUDE.md", "text": "Ask before adding a new dependency.", "match": ["\\bask\\b|approv", "dependenc"] },
     { "file": "CLAUDE.md", "text": "Prefer server components; add \"use client\" only when a component needs state or effects.", "match": ["server components?", "use client"] },
     { "file": "CLAUDE.md", "text": "Keep database access in `lib/db/`; components never import Prisma directly.", "match": ["lib/db", "prisma"] },
     { "file": "CLAUDE.md", "text": "Name things after the shop's domain (Order, Cart, Product), not after the screen that shows them.", "match": ["domain", "order|cart"] },
