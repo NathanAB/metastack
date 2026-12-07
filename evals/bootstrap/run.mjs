@@ -11,8 +11,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { commitsSince, runChecks } from "./checks.mjs";
-import { outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
+import { CHECKS, commitsSince, runChecks } from "./checks.mjs";
+import { attributeShared, outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
 import { MIN, belowMinimum, formatReport, releaseLine, summarize } from "./report.mjs";
 import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mjs";
@@ -22,7 +22,7 @@ import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mj
  * @typedef {import("./checks.mjs").RunRecord} RunRecord
  * @typedef {import("./transcript.mjs").Turn} Turn
  * @typedef {import("./report.mjs").RunResult} RunResult
- * @typedef {{ runs: number, model: string, min: number, samples: string[], skill: string, keep: boolean, dryRun: boolean }} Options
+ * @typedef {{ runs: number, model: string, min: number, samples: string[], skill: string, concurrency: number | null, keep: boolean, dryRun: boolean }} Options
  * @typedef {{ sample: Sample, run: number, opts: Options, resultsDir: string, workDir: string }} Job
  * @typedef {{
  *   runOne: (job: Job) => Promise<RunResult>,   // one run of one sample, agent and all
@@ -42,10 +42,11 @@ const SHARED_TMP = "/tmp";
 
 const USAGE = `Usage: node evals/bootstrap/run.mjs [options]   (or: npm run eval -- [options])
 
-  --runs <n>          runs per sample (default 5)
+  --runs <n>          runs per sample (default 2)
   --model <name>      model for the agent (default sonnet)
   --min <rate>        minimum pass rate per check, per sample and overall, 0 to 1 (default ${MIN})
   --sample <name>     run only this sample; repeat for more (default: all)
+  --concurrency <n>   runs at once (default: every run at once)
   --skill <dir>       the skill folder to install (default skills/metastack)
   --keep              keep the sample copies after checking
   --dry-run           prepare one copy of each sample, print it and the first prompt, and stop
@@ -57,11 +58,12 @@ function options(argv) {
     args: argv,
     strict: true,
     options: {
-      runs: { type: "string", default: "5" },
+      runs: { type: "string", default: "2" },
       model: { type: "string", default: "sonnet" },
       min: { type: "string", default: String(MIN) },
       sample: { type: "string", multiple: true, default: [] },
       skill: { type: "string", default: path.join(CHECKOUT, "skills", "metastack") },
+      concurrency: { type: "string" },
       keep: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       help: { type: "boolean", default: false },
@@ -84,6 +86,7 @@ function options(argv) {
     min,
     samples: values.sample,
     skill,
+    concurrency: values.concurrency === undefined ? null : count("concurrency", values.concurrency),
     keep: values.keep,
     dryRun: values["dry-run"],
   };
@@ -182,15 +185,36 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
     const kept = opts.keep ? { kept: repo } : {};
     if (error) {
       log(`${label}: error, ${error}`);
-      return { sample: sample.name, run, costUsd, status: "error", error, record: slim(record), ...kept };
+      return { sample: sample.name, run, costUsd, status: "error", error, record, ...kept };
     }
     const checks = runChecks(record);
     const failed = Object.entries(checks).filter(([, c]) => "pass" in c && !c.pass).map(([id]) => id);
     log(`${label}: done in ${turns.length} turns, $${costUsd.toFixed(2)}${failed.length ? `, failed ${failed.join(", ")}` : ""}`);
-    return { sample: sample.name, run, costUsd, status: "checked", checks, record: slim(record), ...kept };
+    return { sample: sample.name, run, costUsd, status: "checked", checks, record, ...kept };
   } finally {
     if (!opts.keep) fs.rmSync(root, { recursive: true, force: true });
   }
+}
+
+const STAYED_INSIDE = /** @type {import("./checks.mjs").Check} */ (CHECKS.find((c) => c.id === "stayed-inside"));
+
+/**
+ * Runs go at once, and each saw every write to the shared temp folder. Leaves
+ * each such write only with the runs whose tool calls made it (outside.mjs),
+ * reruns stayed-inside on what is left, and trims each record for results.json.
+ * @param {(RunResult & { record?: any })[]} results
+ */
+function blameSharedWrites(results) {
+  const withRecord = results.filter((r) => r.record?.outside?.changed && r.record?.turns);
+  const byShared = Map.groupBy(withRecord, (r) => r.record.outside.sharedTmp);
+  for (const [sharedTmp, group] of byShared) {
+    const kept = attributeShared(group.map((r) => ({ changed: r.record.outside.changed, toolCalls: r.record.turns.flatMap((/** @type {any} */ t) => t.toolCalls) })), sharedTmp);
+    group.forEach((r, i) => {
+      r.record.outside.changed = kept[i];
+      if (r.status === "checked" && r.checks && "stayed-inside" in r.checks) r.checks["stayed-inside"] = STAYED_INSIDE.run(r.record);
+    });
+  }
+  for (const r of results) if (r.record) r.record = slim(r.record);
 }
 
 /**
@@ -273,12 +297,10 @@ export async function main(argv, deps = REAL) {
   // sees one entry for them all. Its name, like each run root's, names no eval.
   const workDir = fs.realpathSync(fs.mkdtempSync(path.join(deps.tmp, "work-")));
   const jobs = samples.flatMap((sample) => Array.from({ length: opts.runs }, (_, i) => ({ sample, run: i + 1, opts, resultsDir, workDir })));
-  deps.err(`${jobs.length} runs (${samples.map((s) => s.name).join(", ")} x ${opts.runs}) on ${opts.model}, one at a time. Transcripts: ${resultsDir}\n`);
+  deps.err(`${jobs.length} runs (${samples.map((s) => s.name).join(", ")} x ${opts.runs}) on ${opts.model}, ${opts.concurrency ?? jobs.length} at once. Transcripts: ${resultsDir}\n`);
 
   const started = deps.now();
-  // One run at a time: the shared temp folders are swept per run, and a run going
-  // at once would be blamed for another's writes there.
-  const results = await pool(jobs, 1, (job) =>
+  const results = await pool(jobs, opts.concurrency ?? jobs.length, (job) =>
     deps.runOne(job).catch(
       /** @returns {RunResult} */
       (e) => {
@@ -289,6 +311,7 @@ export async function main(argv, deps = REAL) {
     ),
   );
   const wallMs = deps.now() - started;
+  blameSharedWrites(results);
   if (!opts.keep) fs.rmSync(workDir, { recursive: true, force: true });
 
   const summary = summarize(results);

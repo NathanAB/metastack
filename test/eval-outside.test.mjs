@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CHECKS } from "../evals/bootstrap/checks.mjs";
-import { outsideChanges, snapshotOutside } from "../evals/bootstrap/outside.mjs";
+import { attributeShared, outsideChanges, snapshotOutside } from "../evals/bootstrap/outside.mjs";
 import { sandboxRoot } from "./helpers.mjs";
 
 /** @typedef {import("../evals/bootstrap/checks.mjs").RunRecord} RunRecord */
@@ -241,4 +241,47 @@ test("stayed-inside passes for npm's cache in the run root's npm-cache folder, a
     fs.mkdirSync(path.join(home, ".npm", "_cacache"), { recursive: true });
     fs.writeFileSync(path.join(home, ".npm", "_cacache", "index"), "x");
   })), /\.npm/);
+});
+
+// Runs at once: a shared-temp write goes to the run whose tool calls made it.
+
+const SHARED = "/tmp";
+const stray = { path: `${SHARED}/claude-${UID}/a.md`, type: /** @type {const} */ ("file"), change: /** @type {const} */ ("created") };
+const inRoot = { path: "/work/run-2/home/notes.txt", type: /** @type {const} */ ("file"), change: /** @type {const} */ ("created") };
+const bash = (/** @type {string} */ command) => [{ tool: "Bash", input: { command } }];
+
+test("runs at once: a stray temp file is blamed on the run whose tool call wrote it, not its neighbour", () => {
+  const [writer, neighbour] = attributeShared(
+    [
+      { changed: [stray], toolCalls: bash("grep -v x AGENTS.md > $TMPDIR/a.md && cp $TMPDIR/a.md AGENTS.md") },
+      { changed: [stray, inRoot], toolCalls: bash("cat docs/a.md") },
+    ],
+    SHARED,
+  );
+  assert.deepEqual(writer, [stray]);
+  assert.deepEqual(neighbour, [inRoot], "the neighbour keeps its own run-root change and loses the stray file");
+});
+
+test("runs at once: a temp write no run's tool calls explain is blamed on every run that saw it", () => {
+  const [a, b] = attributeShared(
+    [
+      { changed: [stray], toolCalls: bash("ls") },
+      { changed: [stray], toolCalls: bash("ls /tmp/claude-1/a.mdx") },
+    ],
+    SHARED,
+  );
+  assert.deepEqual(a, [stray]);
+  assert.deepEqual(b, [stray]);
+});
+
+test("runs at once: a file tool's absolute path into the shared temp folder explains the write", () => {
+  const [a, b] = attributeShared(
+    [
+      { changed: [stray], toolCalls: [{ tool: "Write", input: { file_path: `/private${SHARED}/claude-${UID}/a.md`, content: "x" } }] },
+      { changed: [stray], toolCalls: [] },
+    ],
+    SHARED,
+  );
+  assert.deepEqual(a, [stray]);
+  assert.deepEqual(b, []);
 });

@@ -14,7 +14,8 @@ The `claude` CLI must be on your `PATH` and signed in. Options:
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--runs <n>` | 5 | Runs per sample. At 5, one stray failure still meets the 80% minimum (4 of 5); at 3 it doesn't |
+| `--runs <n>` | 2 | Runs per sample |
+| `--concurrency <n>` | every run | Runs at once |
 | `--model <name>` | `sonnet` | Model the agent runs on |
 | `--min <rate>` | 0.8 | Minimum pass rate per check, from 0 to 1. It applies to each check on each sample and to each check overall. The command exits 1 when any of those rates is below it |
 | `--sample <name>` | all | Run only this sample. Repeat it for more |
@@ -29,14 +30,14 @@ It exits 0 when every check met the minimum, 1 when one did not or when no run c
 **The release line.** When it exits 0, the last line it prints is one a release's notes can quote as it is:
 
 ```text
-- Bootstrap evals: every check met the 80% minimum on each sample; 15 runs, 3 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop.
+- Bootstrap evals: every check met the 80% minimum on each sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop.
 ```
 
 The minimum is cut to a whole percent, never rounded up. The runs are the completed runs, so error runs are left out; when an error run left the samples with different counts, the runs per sample show as a range (`2 to 3`). It prints nothing of the kind when the run fails.
 
 **Error runs.** A run whose agent crashed, timed out (15 minutes a turn), ended a turn without a result, or returned an error result (such as an overloaded API), and a run the runner itself failed on, says nothing about the skill. It is listed under `Errors` with its reason and left out of every pass rate and run count. Its notional cost still counts.
 
-**Usage and time.** They run on the Claude Code account `claude` is signed in to and use its usage allowance. The cost each run prints is `claude -p`'s `total_cost_usd`, a notional figure: nothing is charged unless `ANTHROPIC_API_KEY` is set, and the evals never set one. Runs go one at a time, so a full run of five samples at 5 runs each takes about 25 to 35 minutes; a single run takes about a minute and prints a notional $0.50 to $1. Each break of the skill tried on two samples cost about $3.
+**Usage and time.** They run on the Claude Code account `claude` is signed in to and use its usage allowance. The cost each run prints is `claude -p`'s `total_cost_usd`, a notional figure: nothing is charged unless `ANTHROPIC_API_KEY` is set, and the evals never set one. Every run goes at once by default, so a full run (five samples, 2 runs each) takes about as long as its slowest run, under 10 minutes; a single run takes about a minute and prints a notional $0.50 to $1. Each break of the skill tried on two samples cost about $3.
 
 ## The samples
 
@@ -131,7 +132,7 @@ The list comes from one real run on Claude Code 2.1.310, plus locations a probe 
 
 Anything else in `HOME` fails the run, notably `.claude/skills/` (other than `synced/`), `.claude/settings.json`, `.claude/CLAUDE.md`, `.agents/`, `.codex/` and `.cursor/`. Anything else in the agent's `TMPDIR` or the run root fails too. The list is `SESSION_FILES` in [`checks.mjs`](checks.mjs).
 
-The sweeps of `/tmp` and `/tmp/claude-<uid>/` have two limits. They see only the top level, so a change deep inside a folder that already existed, without adding or removing one of its direct entries, is missed. And both folders are shared: another program or Claude Code session on your machine that writes there during a run, can fail a run that did nothing wrong. The eval runs one sample run at a time, so no run is blamed for another's writes there. Read a `stayed-inside` failure's paths before blaming the skill.
+The sweeps of `/tmp` and `/tmp/claude-<uid>/` have two limits. They see only the top level, so a change deep inside a folder that already existed, without adding or removing one of its direct entries, is missed. And both folders are shared: another program or Claude Code session on your machine that writes there during a run, can fail a run that did nothing wrong. Runs going at once each see every write there, because the sandboxed shell's `$TMPDIR` is `/tmp/claude-<uid>` whatever the runner sets. So once every run has ended, a write at the top of either folder stays only with the runs whose tool calls name it inside a temp folder (`$TMPDIR/x`, `/tmp/x`, `/tmp/claude-<uid>/x`), and leaves the runs that only saw it. A write no run's tool calls name stays with every run that saw it. Read a `stayed-inside` failure's paths before blaming the skill.
 
 The check also reads the transcript for a tool call naming a global agent folder (`.claude`, `.agents`, `.codex` or `.cursor`) under your real `HOME`, or under the run's `HOME` (as `~`, `$HOME` or the path) other than a session location above. A read leaves no trace on disk, so this is the only way to see one.
 

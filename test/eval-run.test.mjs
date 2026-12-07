@@ -91,16 +91,22 @@ test("every check met exits 0, after the runs asked for", async (t) => {
   assert.equal(saved.runs.length, 4);
 });
 
-test("runs go one at a time, so no run is blamed for another's write to the shared temp folder, and there's no --concurrency", async (t) => {
+test("runs go at once by default, and a stray temp file is blamed only on the run whose tool calls wrote it", async (t) => {
   let active = 0;
   let most = 0;
   const { root } = sandboxRoot(t);
-  const code = await main(["--sample", "shop", "--sample", "garden", "--runs", "2"], {
+  const shared = fs.realpathSync("/tmp");
+  const stray = { path: `${shared}/claude-${process.getuid?.() ?? 0}/x`, type: "file", change: "created" };
+  /** @type {Record<string, any>} */
+  const results = {};
+  const code = await main(["--sample", "shop", "--runs", "2"], {
     runOne: async (job) => {
       most = Math.max(most, ++active);
       await new Promise((r) => setTimeout(r, 5));
       active--;
-      return { sample: job.sample.name, run: job.run, costUsd: 0, status: "checked", checks: { label: pass } };
+      const command = job.run === 1 ? 'echo "const a = 1;;" > $TMPDIR/x' : "ls";
+      const record = { turns: [{ toolCalls: [{ tool: "Bash", input: { command } }] }], outside: { home: `${root}/h${job.run}`, tmp: `${root}/t${job.run}`, sharedTmp: shared, changed: [stray] } };
+      return { sample: job.sample.name, run: job.run, costUsd: 0, status: "checked", checks: { label: pass, "stayed-inside": { pass: false, detail: "created" } }, record };
     },
     claudeVersion: () => "2.1.310 (Claude Code)",
     now: () => 0,
@@ -108,15 +114,25 @@ test("runs go one at a time, so no run is blamed for another's write to the shar
     out: () => {},
     err: () => {},
   });
-  assert.equal(code, 0);
-  assert.equal(most, 1);
-  const { code: refused } = await run(t, ["--concurrency", "3"]);
-  assert.equal(refused, 2);
+  assert.equal(most, 2);
+  assert.equal(code, 1, "the writer's run still fails stayed-inside");
+  const [saved] = fs.readdirSync(root).filter((f) => f.startsWith("metastack-bootstrap-results-"));
+  for (const r of JSON.parse(fs.readFileSync(path.join(root, saved, "results.json"), "utf8")).runs) results[r.run] = r.checks["stayed-inside"];
+  assert.equal(results[1].pass, false);
+  assert.match(results[1].detail, /created \S*\/x\b/);
+  assert.equal(results[2].pass, true, results[2].detail);
 });
 
-test("with no --runs, each sample runs 5 times, so one stray failure still meets the 80% minimum", async (t) => {
+test("with no --runs, each sample runs twice", async (t) => {
   const { jobs } = await run(t, ["--sample", "shop"]);
-  assert.equal(jobs.length, 5);
+  assert.equal(jobs.length, 2);
+});
+
+test("--concurrency limits the runs at once", async (t) => {
+  const { code } = await run(t, ["--sample", "shop", "--sample", "garden", "--concurrency", "1"], (job) => ({ sample: job.sample.name, run: job.run, costUsd: 0, status: "checked", checks: { label: pass } }));
+  assert.equal(code, 0);
+  const { jobs } = await run(t, ["--sample", "shop", "--concurrency", "0"]);
+  assert.equal(jobs.length, 0, "--concurrency 0 is refused");
 });
 
 test("one check below the minimum for one sample exits 1, even when the overall rate meets it", async (t) => {

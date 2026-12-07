@@ -140,3 +140,37 @@ export function snapshotOutside({ root, repo, sharedTmp, ignore = [], uid = proc
 export function outsideChanges(before, after) {
   return [...changes(before.root, after.root), ...changes(before.shared, after.shared), ...changes(before.claude, after.claude)];
 }
+
+/**
+ * Runs going at once each see every write to the shared temp folder, since the
+ * sandboxed shell's TMPDIR is the shared `claude-<uid>/` whatever the runner sets.
+ * A change at the top of `sharedTmp` (or of its `claude-<uid>/`) stays with each
+ * run whose tool calls name that entry inside a temp folder (`$TMPDIR/x`,
+ * `/tmp/x`, `/tmp/claude-<uid>/x`), and leaves the runs that saw it but didn't.
+ * When no run's tool calls name it, every run that saw it keeps it. Other
+ * changes are each run's own.
+ * @param {{ changed: Change[], toolCalls: { tool: string, input: unknown }[] }[]} runs
+ * @param {string} sharedTmp
+ * @returns {Change[][]} each run's changes, in order
+ */
+export function attributeShared(runs, sharedTmp) {
+  const isShared = (/** @type {Change} */ c) => {
+    const rel = path.relative(sharedTmp, c.path);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return false;
+    const parts = rel.split(path.sep);
+    return parts.length === 1 || (parts.length === 2 && /^claude-\d+$/.test(parts[0]));
+  };
+  const texts = runs.map((r) => r.toolCalls.map((c) => JSON.stringify(c.input)).join("\n"));
+  const names = (/** @type {Change} */ c) => {
+    const name = path.basename(c.path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:TMPDIR\\}?|TMP\\}?|/tmp|/claude-\\d+)/${name}(?![\\w.-])`);
+  };
+  return runs.map((run, i) =>
+    run.changed.filter((c) => {
+      if (!isShared(c)) return true;
+      const re = names(c);
+      const explained = runs.flatMap((r, j) => (r.changed.some((d) => d.path === c.path) && re.test(texts[j]) ? [j] : []));
+      return explained.length === 0 || explained.includes(i);
+    }),
+  );
+}
