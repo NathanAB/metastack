@@ -44,7 +44,7 @@ const USAGE = `Usage: node evals/bootstrap/run.mjs [options]   (or: npm run eval
 
   --runs <n>          runs per sample (default 2)
   --model <name>      model for the agent (default sonnet)
-  --min <rate>        minimum pass rate per check, per sample and overall, 0 to 1 (default ${MIN})
+  --min <rate>        minimum pass rate per check across all runs, 0 to 1; a check failing every run of a sample misses it too (default ${MIN})
   --sample <name>     run only this sample; repeat for more (default: all)
   --concurrency <n>   runs at once (default: every run at once)
   --skill <dir>       the skill folder to install (default skills/metastack)

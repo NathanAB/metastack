@@ -12,7 +12,7 @@
  * @typedef {{ scope: string, id: string } & Tally} Miss   scope: a sample's name, or "overall"
  */
 
-/** The minimum pass rate a release needs, per check, per sample and overall. */
+/** The minimum pass rate a release needs, per check across all runs. */
 export const MIN = 0.8;
 
 /** Checks that must pass on every run, whatever the minimum: a failure means the run can't be trusted. */
@@ -126,7 +126,7 @@ export function formatReport({ results, min, wallMs, perSample }) {
     parts.push(
       below.length
         ? [`Below the minimum of ${minimum(min)}:`, ...below.map((b) => `  ${b.scope} ${b.id}: ${b.passed}/${b.applicable} (${rate(b)})`)].join("\n")
-        : `Every check met the minimum of ${minimum(min)}, per sample and overall.`,
+        : `Every check met the minimum of ${minimum(min)} across all runs, and none failed every run of a sample.`,
     );
   }
   return parts.join("\n\n") + "\n";
