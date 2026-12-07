@@ -1,0 +1,42 @@
+// The skill text's contracts an agent reads and the bootstrap evals check: what
+// holds a bootstrap's commit, and where a repository's own rule lands.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+
+const PACKAGE = path.resolve(import.meta.dirname, "..", "skills", "metastack");
+const read = (/** @type {string} */ rel) => fs.readFileSync(path.join(PACKAGE, rel), "utf8");
+/** The text of one numbered step, up to the next numbered step or heading. */
+function step(/** @type {string} */ text, /** @type {RegExp} */ start) {
+  const from = text.search(start);
+  assert.notEqual(from, -1, `no step matching ${start}`);
+  const rest = text.slice(from + 1);
+  const end = rest.search(/\n(?:\d+\. |#)/);
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
+const HOLDS = "Four things hold the commit: the Installer hasn't exited 0, the skills step hasn't exited 0, a Repo-owned File the Manifest lists is missing, or a Guardrail's Proof failed.";
+const BLOCKED = "A setup skill that is blocked doesn't hold the commit";
+
+test("only four things hold a bootstrap's commit, and a blocked setup skill isn't one of them", () => {
+  const skill = read("SKILL.md");
+  const commit = step(skill, /\n7\. /);
+  assert.ok(commit.includes(HOLDS), "SKILL.md step 7 names the four holds");
+  assert.ok(commit.includes(BLOCKED), "SKILL.md step 7 says a blocked setup skill doesn't hold the commit");
+  assert.match(commit, /closing report/, "SKILL.md step 7 has blocked setups listed in the closing report");
+  assert.doesNotMatch(skill, /blocked step holds back the commit|a module's setup is blocked/, "SKILL.md step 5 agrees with step 7");
+
+  const setup = read("references/upstream-skills.md").split("## 2.")[1];
+  assert.ok(setup.includes(BLOCKED), "upstream-skills.md step 2 says a blocked setup skill doesn't hold the commit");
+  assert.match(setup, /closing report/, "upstream-skills.md step 2 has blocked setups listed in the closing report");
+});
+
+test("each rule from the repository's own files lands in exactly one place, and never as a Nothing yet row", () => {
+  const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
+  assert.match(files, /lands in exactly one place: a row in the root map's table when a tool checks it, in whole or in part, otherwise the coding standards/);
+  for (const line of files.split("\n").filter((l) => l.includes("Nothing yet"))) {
+    assert.match(line, /only[^.]*install\.mjs --rules[^.]*never[^.]*repository's own rule/, `a "Nothing yet" line allows it for a repository rule: ${line}`);
+  }
+  assert.doesNotMatch(files, /even when nothing enforces it yet/);
+});

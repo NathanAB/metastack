@@ -21,7 +21,7 @@ It installs each chosen skill into this repository at its pinned revision, moves
 Act on its exit code:
 
 - **0, done.** Its last line is `Done: the skills step finished.` Relay its summary: one line per skill, saying installed, moved, removed, unchanged, or left as the maintainer's, and any `.gitignore` lines it added.
-- **1, error.** Relay the message. When it names a problem in the answers (an unknown pack or skill), fix the answers and run it again. When a sandbox refused it (the npm registry or GitHub denied, or `EPERM` on a skill folder), ask the maintainer to let that one command run outside the sandbox, or to run it themselves. Otherwise relay the message. Either way, go on with the rest of the run. Write the Repo-owned Files now if they aren't written (SKILL.md step 5), then stop before committing. The commit waits until this step exits 0.
+- **1, error.** Relay the message. When it names a problem in the answers (an unknown pack or skill), fix the answers and run it again. When a sandbox refused it (the npm registry or GitHub denied, or `EPERM` on a skill folder), ask the maintainer to let that one command run outside the sandbox, or to run it themselves. Otherwise relay the message. Either way, go on with the rest of the run. Write the Repo-owned Files now if they aren't written (SKILL.md step 5), then stop before committing. The commit waits until this step exits 0 (SKILL.md step 7).
 - **3, edited skills.** Nothing was changed. Show the maintainer each skill it lists and ask, for each, whether to take Metastack's version (their edits are lost) or keep theirs (it becomes their skill, and later Updates leave it alone). Run it again with `--take <skill>` or `--keep <skill>` for each.
 
 The step is done when it exits 0.
@@ -35,6 +35,8 @@ When the summary ends with setup skills to run, run each one now, in the order g
 - **On an empty repository**, decline every offer to create a verification or formal-verification skill: there is nothing to run yet. Tell the maintainer to run the building pack's setup again once the app runs.
 - **A root instruction file a setup skill creates or edits** for a Harness that reads only its own file keeps `@AGENTS.md` as its first line, so the root map still loads there.
 
+A setup skill that is blocked doesn't hold the commit, such as a write that is denied or a CLI that isn't signed in. Don't work around it. Finish the rest of the run, and list it in your closing report with the one thing the maintainer does to finish it (SKILL.md step 7).
+
 Files a setup skill writes belong to that pack's setup, not to the rule inventory of [bootstrap.md](bootstrap.md) step 4, which covers the instruction files the repository had before.
 
-The step is done when every setup skill listed has finished, and the files it wrote are part of the change.
+The step is done when every setup skill listed has finished or is reported as blocked, and the files the setup skills wrote are part of the change.
