@@ -18,11 +18,6 @@ import path from "node:path";
 
 const MANIFEST = ".metastack/manifest.json";
 const WORKTREES = ".worktrees";
-// Ignored folders teardown may delete with a worktree wherever they are, by name: the install
-// makes them again, or a tool writes them and no person does (.DS_Store is macOS's Finder's).
-// A name like build/ or dist/ is not here, because a person may keep their own files there:
-// such a folder goes only when the Manifest's traits.repository.rebuildable lists its path.
-const TOOL_ONLY = new Set(["node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".DS_Store"]);
 
 /** @typedef {{ path: string, head: string, branch: string | null, locked: boolean, prunable: boolean }} Worktree */
 
@@ -57,6 +52,25 @@ function realpath(p) {
   }
 }
 
+/**
+ * Whether an ignored path is one a tool made and no person writes, so teardown may delete it wherever it is.
+ * A name alone proves that only for node_modules, which the install makes, and .DS_Store, which macOS's
+ * Finder does. Any other folder needs the mark its tool leaves: a virtualenv's pyvenv.cfg, a cache's
+ * CACHEDIR.TAG (https://bford.info/cachedir/), or nothing but .pyc files in __pycache__. A folder such as
+ * build/ or dist/ goes only when the Manifest's traits.repository.rebuildable lists its path.
+ * @param {string} abs
+ */
+function toolMade(abs) {
+  const name = path.basename(abs);
+  if (name === "node_modules" || name === ".DS_Store") return true;
+  const st = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (!st?.isDirectory()) return false;
+  if (fs.existsSync(path.join(abs, "CACHEDIR.TAG"))) return true;
+  if ((name === "venv" || name === ".venv") && fs.lstatSync(path.join(abs, "pyvenv.cfg"), { throwIfNoEntry: false })?.isFile()) return true;
+  if (name === "__pycache__") return fs.readdirSync(abs).every((f) => f.endsWith(".pyc"));
+  return false;
+}
+
 /** @param {string} main @returns {{ defaultBranch: string, rebuildable: string[] }} */
 function readTraits(main) {
   /** @type {any} */
@@ -73,7 +87,9 @@ function readTraits(main) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || git(["check-ref-format", "--branch", branch], main).status !== 0) {
     throw new Exit(1, `${MANIFEST} records ${JSON.stringify(branch)} as the default branch, which isn't a branch name.`);
   }
-  const rebuildable = manifest.traits.repository.rebuildable ?? [];
+  const listed = manifest.traits.repository.rebuildable ?? [];
+  // "dist/" names the same folder as "dist".
+  const rebuildable = Array.isArray(listed) ? listed.map((p) => (typeof p === "string" ? p.replace(/\/$/, "") : p)) : listed;
   const isPath = (/** @type {unknown} */ p) =>
     typeof p === "string" && p !== "" && !p.startsWith("/") && !p.split("/").some((s) => s === "" || s === "." || s === "..");
   if (!Array.isArray(rebuildable) || !rebuildable.every(isPath)) {
@@ -161,9 +177,9 @@ function inspect(main, dir, rebuildable) {
       continue;
     }
     const rel = entry.slice(3).replace(/\/$/, "");
-    if (TOOL_ONLY.has(path.posix.basename(rel))) continue;
     if (rebuildable.some((p) => rel === p || rel.startsWith(`${p}/`))) continue;
     const here = path.join(dir, rel);
+    if (toolMade(here)) continue;
     // A link create made points at the same path in the main checkout.
     if (fs.lstatSync(here).isSymbolicLink() && realpath(here) === realpath(path.join(main, rel))) continue;
     lost.push(rel);

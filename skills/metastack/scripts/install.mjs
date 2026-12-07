@@ -999,6 +999,46 @@ function stashList(/** @type {string} */ repo) {
 }
 
 /**
+ * Drops each stash entry the Proof's run added, by its id. An entry is the run's own only when it wasn't
+ * there before and holds the planted file (another worktree may stash meanwhile), and it is dropped only when
+ * it holds nothing else: a hook such as lint-staged --hide-unstaged also sets the maintainer's uncommitted
+ * work aside there, and then the entry is that work's only copy, so it is kept and the maintainer is told.
+ * @param {string} repo @param {Planting} planting @param {(args: string[]) => void} step
+ */
+function dropOwnStashes(repo, planting, step) {
+  const before = new Set(planting.stash);
+  const ok = (/** @type {string[]} */ args) => git(args, repo).status === 0;
+  const others = [".", `:(exclude,literal)${planting.file}`];
+  const holdsPlant = (/** @type {string} */ id) => ok(["cat-file", "-e", `${id}^2:${planting.file}`]) || ok(["cat-file", "-e", `${id}:${planting.file}`]);
+  const onlyPlant = (/** @type {string} */ id) =>
+    !ok(["rev-parse", "-q", "--verify", `${id}^3`]) &&
+    ok(["diff", "--quiet", `${id}^1`, id, "--", ...others]) &&
+    ok(["diff", "--quiet", `${id}^1`, `${id}^2`, "--", ...others]);
+  const own = stashList(repo).filter((id) => !before.has(id) && holdsPlant(id));
+  for (const id of own) {
+    if (!onlyPlant(id)) {
+      console.error(
+        `metastack: stash entry ${id} holds uncommitted work that a hook of the stopped Guardrail Proof set aside, so Metastack kept it. ` +
+          `Get the work back with git stash apply ${id}, delete ${planting.file} (the planted file, which it holds too), then drop the entry once you have checked the work.`,
+      );
+      continue;
+    }
+    // git drops by position, and positions shift when another worktree stashes, even between a check and the
+    // drop. So each drop is checked against the id git reports, and an entry that wasn't ours goes back.
+    for (let tries = 0; tries < 3; tries++) {
+      const at = stashList(repo).indexOf(id);
+      if (at < 0) break;
+      const r = git(["stash", "drop", `stash@{${at}}`], repo);
+      const dropped = r.stdout.match(/\(([0-9a-f]{40,64})\)/)?.[1];
+      if (r.status !== 0 || !dropped) throw new Exit(1, `git stash drop stash@{${at}} failed: ${(r.stderr || r.stdout).trim()}`);
+      if (dropped === id) break;
+      step(["stash", "store", "-q", "-m", git(["log", "-1", "--format=%s", dropped], repo).stdout.trim(), dropped]);
+      console.error(`metastack: another worktree stashed while the Proof cleaned up, so its entry ${dropped} was dropped by position and stored again; it is now stash@{0}.`);
+    }
+  }
+}
+
+/**
  * Removes a planted file, unstages it and undoes the commit it made, drops the stash entries its run added
  * (a hook such as lint-staged backs up the index there, and a run stopped mid-hook leaves the backup), then
  * deletes the record. During the run
@@ -1037,15 +1077,7 @@ function undoPlant(repo, planting, marker, indexWasClean = false) {
   }
   if (!indexWasClean) step(["rm", "-q", "--cached", "--ignore-unmatch", "--", planting.file]);
   else step(planting.head ? ["reset", "-q", planting.head] : ["read-tree", "--empty"]);
-  if (planting.stash) {
-    // Only an entry that wasn't there before and holds the planted file is the run's own: another worktree may stash meanwhile.
-    const before = new Set(planting.stash);
-    const holds = (/** @type {string} */ id) => [`${id}^2:${planting.file}`, `${id}:${planting.file}`].some((o) => git(["cat-file", "-e", o], repo).status === 0);
-    const list = stashList(repo);
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (!before.has(list[i]) && holds(list[i])) step(["stash", "drop", "-q", `stash@{${i}}`]);
-    }
-  }
+  if (planting.stash) dropOwnStashes(repo, planting, step);
   fs.rmSync(path.join(repo, planting.file), { force: true });
   // An install Proof's folder also holds the copied settings, the install and its caches.
   if (planting.tree) fs.rmSync(path.join(repo, planting.tree), { recursive: true, force: true });
@@ -1417,21 +1449,41 @@ function fileHolds(/** @type {string} */ repo, /** @type {string} */ rel, /** @t
 
 /**
  * Why the GitHub workflows don't show every action pinned to a full commit, or null when they do.
- * A local action (./) is the repository's own code, so it needs no pin.
+ * A local action (./) is the repository's own code: it needs no pin, but the actions it uses are read too.
+ * Without a YAML parser it reads only the block form `uses: <ref>`, and any other line with a uses key fails closed.
  * @param {string} repo
  */
 function unpinnedActions(repo) {
-  const dir = path.join(repo, ".github", "workflows");
-  const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)).sort() : [];
+  const workflows = path.join(repo, ".github", "workflows");
+  const ymls = (/** @type {string} */ dir, /** @type {(f: string) => boolean} */ keep) =>
+    fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(keep).sort().map((f) => path.join(dir, f)) : [];
+  const files = ymls(workflows, (f) => !f.includes(path.sep) && /\.ya?ml$/.test(f));
   if (files.length === 0) return "the repository has no GitHub workflows";
+  const queue = [...files, ...ymls(path.join(repo, ".github", "actions"), (f) => /(^|\/)action\.ya?ml$/.test(f.split(path.sep).join("/")))];
+  const seen = new Set();
   const loose = [];
-  for (const f of files) {
-    for (const line of fs.readFileSync(path.join(dir, f), "utf8").split("\n")) {
-      const ref = line.match(/^\s*(?:-\s*)?uses:\s*["']?([^\s"'#]+)/)?.[1];
-      if (ref && !ref.startsWith("./") && !/@[0-9a-f]{40}$/.test(ref)) loose.push(`.github/workflows/${f} uses ${ref}`);
-    }
+  while (queue.length > 0) {
+    const file = /** @type {string} */ (queue.shift());
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const shown = path.relative(repo, file).split(path.sep).join("/");
+    fs.readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+      if (/^\s*#/.test(line) || !/["']?\buses\b["']?\s*:/.test(line)) return;
+      const ref = line.match(/^\s*(?:-\s+)?uses:\s*(["']?)([^\s"'#]+)\1\s*(?:#.*)?$/)?.[2];
+      if (!ref) loose.push(`${shown} line ${i + 1} has a uses Metastack can't read`);
+      else if (ref.startsWith("./")) {
+        const target = path.resolve(repo, ref);
+        const found = [target, path.join(target, "action.yml"), path.join(target, "action.yaml")].find(
+          (f) => /\.ya?ml$/.test(f) && f.startsWith(repo + path.sep) && fs.lstatSync(f, { throwIfNoEntry: false })?.isFile(),
+        );
+        if (found) queue.push(found);
+        else loose.push(`${shown} uses ${ref}, which has no action.yml to read`);
+      } else if (!/@[0-9a-f]{40}$/.test(ref) && !/^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/.test(ref)) {
+        loose.push(`${shown} uses ${ref}, not a full commit`);
+      }
+    });
   }
-  return loose.length > 0 ? `${loose.join(", ")}, not a full commit` : null;
+  return loose.length > 0 ? loose.join(", ") : null;
 }
 
 /** Prints the root map's rule rows for the enabled modules; a Guardrail's only while it is proven and disarmedBy finds nothing. */
