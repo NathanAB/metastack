@@ -17,7 +17,7 @@ The `claude` CLI must be on your `PATH` and signed in. Options:
 | `--runs <n>` | 2 | Runs per sample |
 | `--concurrency <n>` | every run | Runs at once |
 | `--model <name>` | `sonnet` | Model the agent runs on |
-| `--min <rate>` | 0.8 | Minimum pass rate per check, from 0 to 1. It applies to each check on each sample and to each check overall. The command exits 1 when any of those rates is below it |
+| `--min <rate>` | 0.8 | Minimum pass rate per check across all runs, from 0 to 1. The command exits 1 when a check's rate across all runs is below it, or when a check failed every run of one sample. `skill-unchanged` must pass on every run |
 | `--sample <name>` | all | Run only this sample. Repeat it for more |
 | `--skill <dir>` | `skills/metastack` | The skill folder to install. Point it at an edited copy to try a change without touching this one |
 | `--keep` | off | Keep each sample copy after it is checked |
@@ -30,7 +30,7 @@ It exits 0 when every check met the minimum, 1 when one did not or when no run c
 **The release line.** When it exits 0, the last line it prints is one a release's notes can quote as it is:
 
 ```text
-- Bootstrap evals: every check met the 80% minimum on each sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop.
 ```
 
 The minimum is cut to a whole percent, never rounded up. The runs are the completed runs, so error runs are left out; when an error run left the samples with different counts, the runs per sample show as a range (`2 to 3`). It prints nothing of the kind when the run fails.

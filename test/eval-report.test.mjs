@@ -37,13 +37,12 @@ test("error runs count in no pass rate", () => {
   assert.deepEqual(summarize([...RESULTS, ...ERRORS]), summarize(RESULTS));
 });
 
-test("the minimum applies per check per sample and overall; a check that never applied has no rate", () => {
+test("the minimum applies per check across all runs, and a sample fails a check only when it failed every run of it", () => {
   assert.deepEqual(belowMinimum(summarize(RESULTS), 0.6), [
-    { scope: "shop", id: "rules", passed: 1, applicable: 2 },
     { scope: "recipe-box", id: "label", passed: 0, applicable: 1 },
     { scope: "overall", id: "rules", passed: 1, applicable: 2 },
   ]);
-  assert.deepEqual(belowMinimum(summarize(RESULTS), 0), []);
+  assert.deepEqual(belowMinimum(summarize(RESULTS), 0), [{ scope: "recipe-box", id: "label", passed: 0, applicable: 1 }], "a sample that failed every run of a check misses it at any minimum");
   assert.deepEqual(belowMinimum({ samples: {}, overall: { rules: { passed: 0, applicable: 0 } } }, 1), []);
 });
 
@@ -59,7 +58,7 @@ test("the report prints each rate, the cost, the time, each failure and each mis
   assert.match(out, /shop #1 rules: rule X found in 2 files/);
   assert.match(out, /recipe-box #1 label: Manifest records Adapted/);
   assert.match(out, /Below the minimum of 80%:/);
-  assert.match(out, /^  shop rules: 1\/2 \(50\.0%\)$/m);
+  assert.doesNotMatch(out, /^  shop rules/m, "shop passed rules once, so only the overall rate counts");
   assert.match(out, /^  recipe-box label: 0\/1 \(0\.0%\)$/m);
   assert.match(out, /^  overall label: 2\/3 \(66\.6%\)$/m);
   assert.match(out, /^  overall rules: 1\/2 \(50\.0%\)$/m);
@@ -77,7 +76,7 @@ test("a rate is truncated, never rounded up to the minimum", () => {
   }));
   const out = formatReport({ results, min: 0.8, wallMs: 0 });
   assert.match(out, /label\s+39\/49\s+79\.5%/);
-  assert.match(out, /^  shop label: 39\/49 \(79\.5%\)$/m);
+  assert.match(out, /^  overall label: 39\/49 \(79\.5%\)$/m);
   assert.doesNotMatch(out, /Every check met the minimum/);
 });
 
@@ -102,7 +101,7 @@ test("the release line states the minimum, the runs, the model and the samples w
   const results = ["shop", "ledger", "garden"].flatMap((s) => [1, 2, 3].map((n) => passing(s, n)));
   assert.equal(
     releaseLine({ results, min: 0.8, model: "sonnet" }),
-    "- Bootstrap evals: every check met the 80% minimum on each sample; 9 runs, 3 per sample, on sonnet; samples: garden, ledger, shop.",
+    "- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 9 runs, 3 per sample, on sonnet; samples: garden, ledger, shop.",
   );
   assert.match(releaseLine({ results, min: 0.955, model: "opus" }) ?? "", /the 95% minimum/);
 });

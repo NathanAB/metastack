@@ -28,7 +28,7 @@ const above = (a, b) => {
 };
 
 // Each line exactly as its eval prints it on a pass (evals/bootstrap/report.mjs, evals/update/checks.mjs).
-const BOOTSTRAP_LINE = /^- Bootstrap evals: every check met the (\d+)% minimum on each sample; \d+ runs, \d+(?: to \d+)? per sample, on \S+; samples: (.+)\.$/;
+const BOOTSTRAP_LINE = /^- Bootstrap evals: every check met the (\d+)% minimum across all runs, and none failed every run of a sample; \d+ runs, \d+(?: to \d+)? per sample, on \S+; samples: (.+)\.$/;
 const UPDATE_LINE = /^- Update check: from [0-9a-f]{7} \((\S+)\) to this revision, every check passed; checks: (.+)\.$/;
 
 /** The revision's line that starts with `prefix`, matched whole against `line`, or why it can't count. */
@@ -88,7 +88,7 @@ test("a newest revision is refused when it isn't a higher version, lacks a group
   const expected = { samples: ["b", "a"], updateChecks: ["x", "y"], minimum: 80 };
   const body = (/** @type {string} */ v, /** @type {string} */ extra = "") =>
     `# c\n\n## ${v}\n\n### Metastack Managed Files\n\n- A.\n\n### Catalog\n\n- B.\n\n` +
-    `- Bootstrap evals: every check met the 80% minimum on each sample; 2 runs, 1 per sample, on sonnet; samples: a, b.\n` +
+    `- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b.\n` +
     `- Update check: from abc1234 (0.1.0) to this revision, every check passed; checks: x, y.\n${extra}`;
   assert.deepEqual(releaseProblems(`${body("0.2.0")}\n## 0.1.0\n`, expected), []);
   assert.match(releaseProblems(`${body("0.1.0")}\n## 0.1.0\n`, expected).join(), /isn't above 0\.1\.0/);
@@ -101,10 +101,10 @@ test("a newest revision is refused when it isn't a higher version, lacks a group
   // A line that reports a failure, a lower minimum, or another starting revision isn't a passing line.
   const bootstrap = (/** @type {string} */ line) => body("0.2.0").replace(/^- Bootstrap evals.*$/m, line);
   assert.match(releaseProblems(bootstrap("- Bootstrap evals: 2 checks FAILED, label 0% below the 80% minimum; samples: a, b."), expected).join(), /isn't the passing line/);
-  assert.match(releaseProblems(bootstrap("- Bootstrap evals: every check met the 10% minimum on each sample; 2 runs, 1 per sample, on sonnet; samples: a, b."), expected).join(), /10% minimum.*80%/);
+  assert.match(releaseProblems(bootstrap("- Bootstrap evals: every check met the 10% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b."), expected).join(), /10% minimum.*80%/);
   assert.match(releaseProblems(body("0.2.0").replace(/^- Update check.*$/m, "- Update check: 3 checks FAILED; checks: x, y."), expected).join(), /isn't the passing line/);
   assert.match(releaseProblems(`${body("0.2.0").replace("(0.1.0)", "(0.0.1)")}\n## 0.1.0\n`, expected).join(), /from 0\.0\.1.*0\.1\.0/);
-  assert.deepEqual(releaseProblems(bootstrap("- Bootstrap evals: every check met the 90% minimum on each sample; 6 runs, 2 to 4 per sample, on opus; samples: a, b."), expected), []);
+  assert.deepEqual(releaseProblems(bootstrap("- Bootstrap evals: every check met the 90% minimum across all runs, and none failed every run of a sample; 6 runs, 2 to 4 per sample, on opus; samples: a, b."), expected), []);
   assert.deepEqual(releaseProblems(body("0.2.0").replace(/^- (Update check|Bootstrap evals).*\n/gm, ""), expected, { lines: false }), []);
   assert.match(releaseProblems(body("0.2.0").replace("### Catalog", "### Skills"), expected, { lines: false }).join(), /no "### Catalog" group/);
 });

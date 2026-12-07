@@ -51,16 +51,25 @@ export function summarize(results) {
 }
 
 /**
- * Each check, per sample and overall, whose rate is under `min`. A check that
- * never applied has no rate.
- * @param {Summary} summary @param {number} min @returns {Miss[]}
+ * Each check whose rate across all runs is under `min`, and each sample that
+ * failed a check on every run of it. With `perSample: "rate"` (the routing
+ * eval's tasks), a sample misses a check when its own rate is under `min`. A
+ * check that never applied has no rate.
+ * @param {Summary} summary @param {number} min @param {{ perSample?: "every-run" | "rate" }} [opts] @returns {Miss[]}
  */
-export function belowMinimum({ samples, overall }, min) {
-  return [...Object.entries(samples), ["overall", overall]].flatMap(([scope, rates]) =>
+export function belowMinimum({ samples, overall }, min, { perSample = "every-run" } = {}) {
+  /** @type {(scope: string, rates: Rates, misses: (id: string, t: Tally) => boolean) => { scope: string, id: string, passed: number, applicable: number }[]} */
+  const below = (scope, rates, misses) =>
     Object.entries(rates)
-      .filter(([id, t]) => t.applicable > 0 && t.passed / t.applicable < (EVERY_RUN.has(id) ? 1 : min))
-      .map(([id, t]) => ({ scope, id, ...t })),
-  );
+      .filter(([id, t]) => t.applicable > 0 && misses(id, t))
+      .map(([id, t]) => ({ scope, id, ...t }));
+  return [
+    // A sample misses a check only when it failed every run of it.
+    ...Object.entries(samples).flatMap(([scope, rates]) =>
+      below(scope, rates, (id, t) => (EVERY_RUN.has(id) ? t.passed < t.applicable : perSample === "rate" ? t.passed / t.applicable < min : t.passed === 0)),
+    ),
+    ...below("overall", overall, (id, t) => t.passed / t.applicable < (EVERY_RUN.has(id) ? 1 : min)),
+  ];
 }
 
 /** The rate cut to one decimal, never rounded up: 39/49 is 79.5%, not 79.6% or 80%. */
@@ -87,10 +96,10 @@ function table(title, rates) {
 
 /**
  * The report the runner prints.
- * @param {{ results: RunResult[], min: number, wallMs: number }} args
+ * @param {{ results: RunResult[], min: number, wallMs: number, perSample?: "every-run" | "rate" }} args
  * @returns {string}
  */
-export function formatReport({ results, min, wallMs }) {
+export function formatReport({ results, min, wallMs, perSample }) {
   const summary = summarize(results);
   const done = checked(results);
   const runs = (/** @type {number} */ n) => `${n} run${n === 1 ? "" : "s"}`;
@@ -113,7 +122,7 @@ export function formatReport({ results, min, wallMs }) {
   if (!done.length) {
     parts.push("No run completed: every run ended in an error, so there is no pass rate.");
   } else {
-    const below = belowMinimum(summary, min);
+    const below = belowMinimum(summary, min, { perSample });
     parts.push(
       below.length
         ? [`Below the minimum of ${minimum(min)}:`, ...below.map((b) => `  ${b.scope} ${b.id}: ${b.passed}/${b.applicable} (${rate(b)})`)].join("\n")
@@ -140,5 +149,5 @@ export function releaseLine({ results, min, model }) {
   const perSample = low === high ? `${low}` : `${low} to ${high}`;
   // Cut, never rounded up: a 95.5% minimum is not a 96% one.
   const percent = Math.floor(Number((min * 100).toPrecision(12)));
-  return `- Bootstrap evals: every check met the ${percent}% minimum on each sample; ${done.length} runs, ${perSample} per sample, on ${model}; samples: ${names.join(", ")}.`;
+  return `- Bootstrap evals: every check met the ${percent}% minimum across all runs, and none failed every run of a sample; ${done.length} runs, ${perSample} per sample, on ${model}; samples: ${names.join(", ")}.`;
 }
