@@ -16,7 +16,10 @@ function step(/** @type {string} */ text, /** @type {RegExp} */ start) {
   return end === -1 ? rest : rest.slice(0, end);
 }
 
-const HOLDS = "Four things hold the commit: the Installer hasn't exited 0, the skills step hasn't exited 0, a Repo-owned File the Manifest lists is missing, or a Guardrail's Proof failed.";
+const HOLDS =
+  "Four things hold the commit: the Installer hasn't exited 0, the skills step hasn't exited 0, the root map or the coding standards is missing, or a Guardrail's Proof ran and the Guardrail didn't block the planted violation.";
+const UNPROVEN =
+  "A Guardrail that can't be proven yet, because its tools can't be installed or there is nothing to prove it against, doesn't hold the commit";
 const BLOCKED = "A setup skill that is blocked doesn't hold the commit";
 
 test("only four things hold a bootstrap's commit, and a blocked setup skill isn't one of them", () => {
@@ -26,6 +29,8 @@ test("only four things hold a bootstrap's commit, and a blocked setup skill isn'
   assert.ok(commit.includes(BLOCKED), "SKILL.md step 7 says a blocked setup skill doesn't hold the commit");
   assert.match(commit, /closing report/, "SKILL.md step 7 has blocked setups listed in the closing report");
   assert.doesNotMatch(skill, /blocked step holds back the commit|a module's setup is blocked/, "SKILL.md step 5 agrees with step 7");
+  assert.ok(commit.includes(UNPROVEN), "SKILL.md step 7 lets an unproven Guardrail through");
+  assert.ok(step(read("references/bootstrap.md"), /\n## 5\. /).includes(UNPROVEN), "bootstrap.md step 5 agrees with SKILL.md step 7");
 
   const setup = read("references/upstream-skills.md").split("## 2.")[1];
   assert.ok(setup.includes(BLOCKED), "upstream-skills.md step 2 says a blocked setup skill doesn't hold the commit");
@@ -39,4 +44,15 @@ test("each rule from the repository's own files lands in exactly one place, and 
     assert.match(line, /only[^.]*install\.mjs --rules[^.]*never[^.]*repository's own rule/, `a "Nothing yet" line allows it for a repository rule: ${line}`);
   }
   assert.doesNotMatch(files, /even when nothing enforces it yet/);
+});
+
+test("ui.components is the component library in the package's dependencies, null only when there is none", () => {
+  const traits = read("references/bootstrap.md").split("## 2.")[0];
+  assert.match(traits, /`ui\.components` is the component library found in the package's dependencies \(`shadcn`, `mui` and the like\), and `null` only when there is none/);
+});
+
+test("on an empty repository the one round makes every offer for the recommended stack", () => {
+  const bootstrap = read("references/bootstrap.md");
+  const empty = bootstrap.slice(bootstrap.indexOf("On an empty repository nothing is detected"));
+  assert.match(empty.split("\n")[0], /make every offer for that stack in the same round[^.]*, so one reply settles everything/);
 });
