@@ -290,6 +290,18 @@ test("rules don't count a line saying a rule's check wasn't run here, so a root 
   assertPass(check("rules").run(record));
 });
 
+test("rules count a table row that states the rule and notes its check wasn't run here (ledger at bb31263)", (t) => {
+  const cargo = { file: "CLAUDE.md", text: "Run `cargo fmt` and `cargo clippy` before every commit.", match: ["cargo fmt", "cargo clippy"] };
+  const { record } = endState(t, {
+    sample: { ...SAMPLE, rules: [cargo] },
+    after: {
+      "AGENTS.md":
+        "# Ledger\n\n| Rule | What enforces it |\n| --- | --- |\n| Run `cargo fmt` and `cargo clippy` before every commit | In part: `.pre-commit-config.yaml` runs `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings` on commit, once pre-commit is installed in a clone. Not run during Metastack setup: cargo isn't installed on that machine |\n",
+    },
+  });
+  assertPass(check("rules").run(record));
+});
+
 test("rules are n/a for a sample with no rules", (t) => {
   const { record } = endState(t, { sample: { ...SAMPLE, rules: [] } });
   assert.ok("na" in check("rules").run(record));

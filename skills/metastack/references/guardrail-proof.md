@@ -2,6 +2,8 @@
 
 Every enabled Guardrail is proven before bootstrap finishes. You choose what to plant. The Installer plants it, runs the Guardrail, checks that it refused with output naming the planted file and the fix, removes the plant, and records the result in the Manifest. Only a proven Guardrail goes in the root map's table.
 
+Trying a Guardrail's tools before the Proof: Never write to `$TMPDIR`, `/tmp` or any other folder outside the repository, not even through a shell redirect. A scratch file, such as one to try a tool, goes inside the repository and is removed before you show the diff.
+
 The `guardrail` key of `modules/<m>/module.json` lists the `kinds` a Proof must cover, the `optionalKinds` it may cover, the `settings` (protections a tool's setting gives, which can't be planted but can be listed as unavailable; one with `evidence` gets its root map row only while one of the named files holds the named text), and the `trigger` the Installer runs:
 
 - `commit` is a real `git commit` with only the planted file staged.

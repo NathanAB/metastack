@@ -72,3 +72,16 @@ test("an existing style doc takes only the rules no tool checks", () => {
   const doc = files.split("\n").find((l) => l.includes("An existing standards or style doc")) ?? "";
   assert.match(doc, /only the inventory's rules that no tool checks[^.]*; the rest go to the root map's table/);
 });
+
+test("a Guardrail that can't be proven yet leaves the repository's own files as they were, and a later run proves it", () => {
+  const five = step(read("references/bootstrap.md"), /\n## 5\. /);
+  assert.match(five, /undo the edits its guide made to the repository's existing files \(`package\.json`, CI, tool configs\)[^.]*\. Keep the Installer's own files/);
+  assert.match(five, /A commit never wires in a check that can't run/);
+  assert.match(five, /On a later run, set up and prove each Guardrail `install\.mjs --rules` names with no Guardrail Proof recorded/);
+});
+
+test("scratch files go inside the repository, never through a redirect to $TMPDIR or /tmp", () => {
+  const rule = /Never write to `\$TMPDIR`, `\/tmp` or any other folder outside the repository, not even through a shell redirect\. A scratch file, such as one to try a tool, goes inside the repository and is removed before you show the diff/;
+  assert.match(read("SKILL.md"), rule);
+  assert.match(read("references/guardrail-proof.md"), rule);
+});

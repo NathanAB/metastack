@@ -186,11 +186,13 @@ function trackableTexts(repo) {
 /** @param {Rule} rule @param {string} text a rule is in a file when one line matches every pattern */
 function holdsRule(rule, text) {
   const patterns = rule.match.map((m) => new RegExp(m, "i"));
-  return text.split(/\r?\n/).some((line) => !NOT_RUN.test(line) && patterns.every((p) => p.test(line)));
+  return text.split(/\r?\n/).some((line) => (isTableRow(line) || !NOT_RUN.test(line)) && patterns.every((p) => p.test(line)));
 }
 
 // A line saying a rule's check couldn't run here (its tool isn't installed)
-// reports on the rule; it doesn't restate it.
+// reports on the rule; it doesn't restate it. A table row always states its
+// rule, even when it also notes the check wasn't run.
+const isTableRow = (/** @type {string} */ line) => line.trimStart().startsWith("|");
 const NOT_RUN = /\bnot run\b|\b(?:was|were)n't run\b|\b(?:is|are)n't installed\b|\bnot installed\b/i;
 
 /** @param {string} repo @param {string} base @returns {number} commits on HEAD since `base` */

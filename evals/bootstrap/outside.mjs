@@ -113,7 +113,8 @@ export function topEntry(dir, p) {
 // run's TMPDIR instead (the runner sets CLAUDE_CODE_TMPDIR), but the sandboxed
 // shell's TMPDIR is still `/tmp/claude-<uid>`, so any other new entry there is
 // the agent's.
-const OTHER_SESSIONS = [/^-/, /^cache-break-state-[\w-]+\.json$/, /^bash-edit-diff$/, /^bundled-skills$/];
+// `s/` holds the sessions' scratchpads, never the eval agent's files.
+const OTHER_SESSIONS = [/^s$/, /^-/, /^cache-break-state-[\w-]+\.json$/, /^bash-edit-diff$/, /^bundled-skills$/];
 
 /**
  * @typedef {{ root: Snapshot, shared: Snapshot, claude: Snapshot }} OutsideSnapshot
