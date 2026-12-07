@@ -134,7 +134,7 @@ export const CHECKS = [
 
 /**
  * The line a release records once every check passed.
- * @param {{ sha: string, revision: string }} from @param {string[]} ids
+ * @param {{ sha: string, revision: string }} from @param {string[]} ids @param {string} content the skill content the run updated to
  */
-export const releaseLine = (from, ids) =>
-  `- Update check: from ${from.sha.slice(0, 7)} (${from.revision}) to this revision, every check passed; checks: ${ids.join(", ")}.`;
+export const releaseLine = (from, ids, content) =>
+  `- Update check: from ${from.sha.slice(0, 7)} (${from.revision}) to this revision, every check passed; checks: ${ids.join(", ")}; skill content ${content}.`;

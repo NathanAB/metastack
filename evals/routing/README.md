@@ -45,4 +45,4 @@ Once per command, the runner copies [`fixture/repo`](fixture/repo), a plain Node
 
 ## Before a release
 
-Run `npm run eval:routing` and paste its last line into the new revision's section of `skills/metastack/CHANGELOG.md`; `npm test` refuses a newest revision whose routing line is missing, lacks a task of the fixed set, or has a task or the overall rate below the minimum.
+Run `npm run eval:routing` and paste its last line into the new revision's section of `skills/metastack/CHANGELOG.md`; `npm test` refuses a newest revision whose routing line is missing, lacks a task of the fixed set, or has a task or the overall rate below the minimum. The line ends with the skill content the runs used (`evals/skill-content.mjs`); on a release the gate also refuses a line whose hash isn't this revision's.

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { changelogLine, main, options } from "../evals/routing/run.mjs";
 import { FIXTURE } from "../evals/routing/setup.mjs";
 import { changesFiles, MIN, TASKS } from "../evals/routing/tasks.mjs";
+import { skillContent } from "../evals/skill-content.mjs";
 import { sandboxRoot } from "./helpers.mjs";
 
 /** @typedef {import("../evals/bootstrap/transcript.mjs").ToolCall} ToolCall */
@@ -212,7 +213,7 @@ test("main exits 0 and prints the CHANGELOG line when every task meets the minim
   assert.equal(code, 0, out);
   assert.equal(
     out.trimEnd().split("\n").at(-1),
-    "- Routing: 6 of 9 runs passed (66.6%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 2 of 3, small-fix-inline 2 of 3.",
+    `- Routing: 6 of 9 runs passed (66.6%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 2 of 3, small-fix-inline 2 of 3; skill content ${skillContent()}.`,
   );
 });
 
@@ -242,6 +243,6 @@ test("changelogLine counts only completed runs, overall and per task", () => {
     { sample: "a", run: 2, costUsd: 0, status: "checked", checks: { routed: { pass: false, detail: "" } } },
     { sample: "a", run: 3, costUsd: 0, status: "error", error: "x" },
   ];
-  assert.equal(changelogLine({ results, runs: 3, model: "opus", min: 0.8 }), "- Routing: 1 of 2 runs passed (50.0%), 3 runs per task on opus, minimum 80%; per task: a 1 of 2.");
-  assert.equal(changelogLine({ results: [results[2]], runs: 3, model: "opus", min: 0.8 }), null);
+  assert.equal(changelogLine({ results, runs: 3, model: "opus", min: 0.8, content: "0123456789ab" }), "- Routing: 1 of 2 runs passed (50.0%), 3 runs per task on opus, minimum 80%; per task: a 1 of 2; skill content 0123456789ab.");
+  assert.equal(changelogLine({ results: [results[2]], runs: 3, model: "opus", min: 0.8, content: "0123456789ab" }), null);
 });

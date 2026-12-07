@@ -156,12 +156,12 @@ test("only-metastack-paths fails when the Update changed a path Metastack doesn'
 
 test("the release line names the earlier commit, its revision and every check in order", () => {
   assert.equal(
-    releaseLine({ sha: "1810770", revision: "0.1.0" }, ["repo-owned-unchanged", "one-change"]),
-    "- Update check: from 1810770 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, one-change.",
+    releaseLine({ sha: "1810770", revision: "0.1.0" }, ["repo-owned-unchanged", "one-change"], "0123456789ab"),
+    "- Update check: from 1810770 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, one-change; skill content 0123456789ab.",
   );
   assert.equal(
-    releaseLine({ sha: "181077059c609575be0142ce52a9d8d8ef565e25", revision: "0.1.0" }, CHECKS.map((c) => c.id)),
-    `- Update check: from 1810770 (0.1.0) to this revision, every check passed; checks: ${CHECKS.map((c) => c.id).join(", ")}.`,
+    releaseLine({ sha: "181077059c609575be0142ce52a9d8d8ef565e25", revision: "0.1.0" }, CHECKS.map((c) => c.id), "0123456789ab"),
+    `- Update check: from 1810770 (0.1.0) to this revision, every check passed; checks: ${CHECKS.map((c) => c.id).join(", ")}; skill content 0123456789ab.`,
   );
 });
 

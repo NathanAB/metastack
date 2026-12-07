@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CHECKS, releaseLine } from "./checks.mjs";
+import { skillContent } from "../skill-content.mjs";
 
 /** @typedef {import("./checks.mjs").UpdateState} UpdateState */
 
@@ -64,6 +65,7 @@ async function main() {
     return 2;
   }
   const { from, to, keep } = parsed.opts;
+  const content = skillContent(to);
   const started = Date.now();
   const say = (/** @type {string} */ msg) => console.log(`[${((Date.now() - started) / 1000).toFixed(0).padStart(4)}s] ${msg}`);
 
@@ -249,7 +251,7 @@ async function main() {
       console.log(`${failed} of ${CHECKS.length} checks failed.`);
       return 1;
     }
-    console.log(releaseLine(state.from, CHECKS.map((c) => c.id)));
+    console.log(releaseLine(state.from, CHECKS.map((c) => c.id), content));
     return 0;
   } catch (e) {
     if (!(e instanceof Failure)) throw e;

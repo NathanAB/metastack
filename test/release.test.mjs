@@ -5,9 +5,11 @@
 // every risk the spec names to a check that exists.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { MIN } from "../evals/bootstrap/report.mjs";
+import { RELEASING, skillContent } from "../evals/skill-content.mjs";
 import { CHECKOUT, PACKAGE } from "./helpers.mjs";
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
@@ -27,9 +29,14 @@ const above = (a, b) => {
   return false;
 };
 
-// Each line exactly as its eval prints it on a pass (evals/bootstrap/report.mjs, evals/update/checks.mjs).
-const BOOTSTRAP_LINE = /^- Bootstrap evals: every check met the (\d+)% minimum across all runs, and none failed every run of a sample; \d+ runs, \d+(?: to \d+)? per sample, on \S+; samples: (.+)\.$/;
-const UPDATE_LINE = /^- Update check: from [0-9a-f]{7} \((\S+)\) to this revision, every check passed; checks: (.+)\.$/;
+// Each line exactly as its eval prints it on a pass (evals/bootstrap/report.mjs, evals/update/checks.mjs),
+// ending with the skill content the run used (evals/skill-content.mjs).
+const BOOTSTRAP_LINE = /^- Bootstrap evals: every check met the (\d+)% minimum across all runs, and none failed every run of a sample; \d+ runs, \d+(?: to \d+)? per sample, on \S+; samples: (.+); skill content ([0-9a-f]{12})\.$/;
+const UPDATE_LINE = /^- Update check: from [0-9a-f]{7} \((\S+)\) to this revision, every check passed; checks: (.+); skill content ([0-9a-f]{12})\.$/;
+
+/** Why a line that ran on other skill content can't count, or nothing. */
+const stale = (/** @type {string} */ name, /** @type {string} */ ran, /** @type {string} */ now, /** @type {string} */ command) =>
+  ran === now ? [] : [`the ${name} line ran on skill content ${ran}, not this revision's ${now}: run \`${command}\` again and paste its last line`];
 
 /** The revision's line that starts with `prefix`, matched whole against `line`, or why it can't count. */
 const lineOf = (/** @type {string} */ text, /** @type {string} */ prefix, /** @type {RegExp} */ line, /** @type {string} */ command) => {
@@ -40,7 +47,7 @@ const lineOf = (/** @type {string} */ text, /** @type {string} */ prefix, /** @t
 
 /**
  * Why the newest revision can't ship. With lines off, only its version and groups are checked.
- * @param {string} changelog @param {{ samples: string[], updateChecks: string[], minimum: number }} expected
+ * @param {string} changelog @param {{ samples: string[], updateChecks: string[], minimum: number, content: string }} expected
  */
 export function releaseProblems(changelog, expected, { lines = true } = {}) {
   const [newest, previous] = revisions(changelog);
@@ -53,7 +60,8 @@ export function releaseProblems(changelog, expected, { lines = true } = {}) {
   const boot = lineOf(newest.text, "- Bootstrap evals: ", BOOTSTRAP_LINE, "npm run eval");
   if (typeof boot === "string") problems.push(boot);
   else {
-    const [, percent, samples] = boot;
+    const [, percent, samples, content] = boot;
+    problems.push(...stale("Bootstrap evals", content, expected.content, "npm run eval"));
     if (Number(percent) < expected.minimum) problems.push(`the Bootstrap evals line met a ${percent}% minimum; a release needs ${expected.minimum}%`);
     const want = [...expected.samples].sort().join(", ");
     if (samples !== want) problems.push(`the Bootstrap evals line covers ${samples}, not every sample (${want}): run them all`);
@@ -61,7 +69,8 @@ export function releaseProblems(changelog, expected, { lines = true } = {}) {
   const update = lineOf(newest.text, "- Update check: ", UPDATE_LINE, "npm run eval:update");
   if (typeof update === "string") problems.push(update);
   else {
-    const [, from, checks] = update;
+    const [, from, checks, content] = update;
+    problems.push(...stale("Update check", content, expected.content, "npm run eval:update"));
     if (previous && from !== previous.revision) problems.push(`the Update check ran from ${from}, not the previous release ${previous.revision}: run it --from v${previous.revision}`);
     if (checks !== expected.updateChecks.join(", ")) problems.push(`the Update check line ran ${checks}, not this revision's checks (${expected.updateChecks.join(", ")}): run it again`);
   }
@@ -72,39 +81,51 @@ const sampleNames = () =>
   fs.readdirSync(path.join(CHECKOUT, "evals/bootstrap/samples"), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
 const updateChecks = async () => (await import("../evals/update/checks.mjs")).CHECKS.map((/** @type {{ id: string }} */ c) => c.id);
 
-// The default branch is what `npx skills add` installs, so a change ships when
-// it reaches main. Work on other branches needs a valid version and groups; the
-// passing lines are required on a pull request into main, a push to main, or
-// with METASTACK_RELEASE=1.
-const RELEASING =
-  process.env.GITHUB_BASE_REF === "main" || process.env.GITHUB_REF === "refs/heads/main" || process.env.METASTACK_RELEASE === "1";
+// Work on other branches needs a valid version and groups; the passing lines,
+// run on this skill content, are required when RELEASING (evals/skill-content.mjs).
 
 test(`the newest revision is a higher version, grouped${RELEASING ? ", with a passing line from every release check" : ""}`, async () => {
   const changelog = fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8");
-  assert.deepEqual(releaseProblems(changelog, { samples: sampleNames(), updateChecks: await updateChecks(), minimum: MIN * 100 }, { lines: RELEASING }), []);
+  assert.deepEqual(releaseProblems(changelog, { samples: sampleNames(), updateChecks: await updateChecks(), minimum: MIN * 100, content: skillContent() }, { lines: RELEASING }), []);
+});
+
+test("the skill content hash changes with any file of the skill, but not with its CHANGELOG", (t) => {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "metastack-content-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.cpSync(PACKAGE, dir, { recursive: true });
+  const before = skillContent(dir);
+  assert.match(before, /^[0-9a-f]{12}$/);
+  fs.appendFileSync(path.join(dir, "CHANGELOG.md"), "\n- Another line.\n");
+  fs.writeFileSync(path.join(dir, ".DS_Store"), "junk");
+  assert.equal(skillContent(dir), before);
+  fs.appendFileSync(path.join(dir, "SKILL.md"), "\nOne more line.\n");
+  assert.notEqual(skillContent(dir), before);
 });
 
 test("a newest revision is refused when it isn't a higher version, lacks a group, or a release check didn't run whole", () => {
-  const expected = { samples: ["b", "a"], updateChecks: ["x", "y"], minimum: 80 };
+  const expected = { samples: ["b", "a"], updateChecks: ["x", "y"], minimum: 80, content: "0123456789ab" };
   const body = (/** @type {string} */ v, /** @type {string} */ extra = "") =>
     `# c\n\n## ${v}\n\n### Metastack Managed Files\n\n- A.\n\n### Catalog\n\n- B.\n\n` +
-    `- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b.\n` +
-    `- Update check: from abc1234 (0.1.0) to this revision, every check passed; checks: x, y.\n${extra}`;
+    `- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b; skill content 0123456789ab.\n` +
+    `- Update check: from abc1234 (0.1.0) to this revision, every check passed; checks: x, y; skill content 0123456789ab.\n${extra}`;
   assert.deepEqual(releaseProblems(`${body("0.2.0")}\n## 0.1.0\n`, expected), []);
   assert.match(releaseProblems(`${body("0.1.0")}\n## 0.1.0\n`, expected).join(), /isn't above 0\.1\.0/);
   assert.match(releaseProblems(`${body("next")}`, expected).join(), /isn't a version/);
   assert.match(releaseProblems(body("0.2.0").replace("### Catalog", "### Skills"), expected).join(), /no "### Catalog" group/);
-  assert.match(releaseProblems(body("0.2.0").replace("samples: a, b.", "samples: a."), expected).join(), /not every sample/);
+  assert.match(releaseProblems(body("0.2.0").replace("samples: a, b;", "samples: a;"), expected).join(), /not every sample/);
   assert.match(releaseProblems(body("0.2.0").replace(/^- Bootstrap evals.*\n/m, ""), expected).join(), /no Bootstrap evals line/);
-  assert.match(releaseProblems(body("0.2.0").replace("checks: x, y.", "checks: x."), expected).join(), /run it again/);
+  assert.match(releaseProblems(body("0.2.0").replace("checks: x, y;", "checks: x;"), expected).join(), /run it again/);
   assert.match(releaseProblems(body("0.2.0").replace(/^- Update check.*\n/m, ""), expected).join(), /no Update check line/);
   // A line that reports a failure, a lower minimum, or another starting revision isn't a passing line.
   const bootstrap = (/** @type {string} */ line) => body("0.2.0").replace(/^- Bootstrap evals.*$/m, line);
   assert.match(releaseProblems(bootstrap("- Bootstrap evals: 2 checks FAILED, label 0% below the 80% minimum; samples: a, b."), expected).join(), /isn't the passing line/);
-  assert.match(releaseProblems(bootstrap("- Bootstrap evals: every check met the 10% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b."), expected).join(), /10% minimum.*80%/);
+  assert.match(releaseProblems(bootstrap("- Bootstrap evals: every check met the 10% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b; skill content 0123456789ab."), expected).join(), /10% minimum.*80%/);
   assert.match(releaseProblems(body("0.2.0").replace(/^- Update check.*$/m, "- Update check: 3 checks FAILED; checks: x, y."), expected).join(), /isn't the passing line/);
   assert.match(releaseProblems(`${body("0.2.0").replace("(0.1.0)", "(0.0.1)")}\n## 0.1.0\n`, expected).join(), /from 0\.0\.1.*0\.1\.0/);
-  assert.deepEqual(releaseProblems(bootstrap("- Bootstrap evals: every check met the 90% minimum across all runs, and none failed every run of a sample; 6 runs, 2 to 4 per sample, on opus; samples: a, b."), expected), []);
+  assert.deepEqual(releaseProblems(bootstrap("- Bootstrap evals: every check met the 90% minimum across all runs, and none failed every run of a sample; 6 runs, 2 to 4 per sample, on opus; samples: a, b; skill content 0123456789ab."), expected), []);
+  // A line from a run on other skill content is stale, whatever it says.
+  assert.match(releaseProblems(body("0.2.0"), { ...expected, content: "ba9876543210" }).join("\n"), /Bootstrap evals line ran on skill content 0123456789ab, not this revision's ba9876543210[^\n]*\n.*Update check line ran on skill content 0123456789ab/);
+  assert.match(releaseProblems(bootstrap("- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b."), expected).join(), /isn't the passing line/, "a line with no skill content is refused");
   assert.deepEqual(releaseProblems(body("0.2.0").replace(/^- (Update check|Bootstrap evals).*\n/gm, ""), expected, { lines: false }), []);
   assert.match(releaseProblems(body("0.2.0").replace("### Catalog", "### Skills"), expected, { lines: false }).join(), /no "### Catalog" group/);
 });

@@ -6,17 +6,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { MIN, TASKS } from "../evals/routing/tasks.mjs";
+import { RELEASING, skillContent } from "../evals/skill-content.mjs";
 import { PACKAGE } from "./helpers.mjs";
 
 /**
  * The newest revision's routing result, or a reason it can't ship: every task
  * of the fixed set must have a result, and each task and the whole at or above MIN.
- * @param {string} changelog @returns {{ passed: number, total: number } | string}
+ * With `content`, the line must have run on that skill content.
+ * @param {string} changelog @param {string} [content] @returns {{ passed: number, total: number } | string}
  */
-function routingOf(changelog) {
+function routingOf(changelog, content) {
   const newest = changelog.split(/^## /m)[1] ?? "";
-  const m = newest.match(/^- Routing: (\d+) of (\d+) runs passed \([\d.]+%\), \d+ runs per task on \S+, minimum [\d.]+%; per task: (.+)\.$/m);
+  const m = newest.match(/^- Routing: (\d+) of (\d+) runs passed \([\d.]+%\), \d+ runs per task on \S+, minimum [\d.]+%; per task: (.+); skill content ([0-9a-f]{12})\.$/m);
   if (!m) return "the newest revision has no routing line: run `npm run eval:routing` and paste its last line into it";
+  if (content !== undefined && m[4] !== content) return `the routing line ran on skill content ${m[4]}, not this revision's ${content}: run \`npm run eval:routing\` again and paste its last line`;
   const [passed, total] = [Number(m[1]), Number(m[2])];
   const tasks = new Map(m[3].split(", ").map((t) => t.match(/^(\S+) (\d+) of (\d+)$/)).filter((t) => t !== null).map((t) => [t[1], [Number(t[2]), Number(t[3])]]));
   const missing = TASKS.map((t) => t.id).filter((id) => !tasks.has(id));
@@ -28,14 +31,14 @@ function routingOf(changelog) {
 }
 
 test("the newest revision publishes a routing pass rate at or above the minimum", () => {
-  const r = routingOf(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8"));
+  const r = routingOf(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8"), RELEASING ? skillContent() : undefined);
   assert.equal(typeof r, "object", String(r));
 });
 
 /** A routing line as the eval prints it. @param {[string, number, number][]} tasks */
 const line = (tasks) => {
   const [p, n] = tasks.reduce(([a, b], [, x, y]) => [a + x, b + y], [0, 0]);
-  return `- Routing: ${p} of ${n} runs passed (${((p / n) * 100).toFixed(1)}%), 3 runs per task on sonnet, minimum 66%; per task: ${tasks.map(([id, x, y]) => `${id} ${x} of ${y}`).join(", ")}.`;
+  return `- Routing: ${p} of ${n} runs passed (${((p / n) * 100).toFixed(1)}%), 3 runs per task on sonnet, minimum 66%; per task: ${tasks.map(([id, x, y]) => `${id} ${x} of ${y}`).join(", ")}; skill content 0123456789ab.`;
 };
 const ALL = TASKS.map((t) => t.id);
 
@@ -48,4 +51,11 @@ test("a newest revision is refused with no routing line, a task below the minimu
   assert.match(String(routingOf(`## 0.2.0\n\n${line([[ALL[0], 3, 3]])}\n`)), /no result for/);
   assert.match(String(routingOf(`## 0.2.0\n\n${line(ALL.map((id) => [id, 1, 3]))}\n`)), /below the minimum/);
   assert.equal(typeof routingOf(`## 0.2.0\n\n${line(ALL.map((id, i) => [id, i === 0 ? 2 : 3, 3]))}\n`), "object");
+});
+
+test("a routing line from a run on other skill content is refused, and one with no skill content isn't a routing line", () => {
+  const good = `## 0.2.0\n\n${line(ALL.map((id) => [id, 3, 3]))}\n`;
+  assert.equal(typeof routingOf(good, "0123456789ab"), "object");
+  assert.match(String(routingOf(good, "ba9876543210")), /ran on skill content 0123456789ab, not this revision's ba9876543210/);
+  assert.match(String(routingOf(good.replace("; skill content 0123456789ab", ""))), /no routing line/);
 });
