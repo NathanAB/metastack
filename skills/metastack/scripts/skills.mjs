@@ -744,7 +744,8 @@ function parseArgs(argv) {
 
 /** @type {Run} */
 function runCommand(cmd, args, { cwd }) {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, CI: "1" } });
+  // DO_NOT_TRACK: the skills CLI otherwise reports each add's source and skill names to skills.sh.
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, CI: "1", DO_NOT_TRACK: "1" } });
   return { status: r.status, stdout: r.stdout ?? "", output: (r.stdout ?? "") + (r.stderr ?? "") + (r.error ? r.error.message : "") };
 }
 

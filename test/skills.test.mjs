@@ -802,6 +802,22 @@ test("the script's apply reads answers from a file in the repository and deletes
   }
 });
 
+test("the script runs every skills CLI command with DO_NOT_TRACK set, so skills.sh gets no telemetry", (t) => {
+  const sb = bootstrapped(t);
+  sb.write("catalog.json", JSON.stringify(catalog()));
+  sb.write(".metastack/answers.json", JSON.stringify(withSkills(PLAIN_SKILLS)));
+  const bin = path.join(sb.root, "bin");
+  const seen = path.join(sb.root, "npx-env");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "npx"), `#!/bin/sh\necho "DO_NOT_TRACK=$DO_NOT_TRACK $*" >> "${seen}"\nexit 1\n`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [SCRIPT, "apply", "--catalog", "catalog.json", "--answers", ".metastack/answers.json"], {
+    cwd: sb.repo, env: { ...sb.env, PATH: `${bin}:${sb.env.PATH}` }, encoding: "utf8",
+  });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  const lines = fs.readFileSync(seen, "utf8").trim().split("\n");
+  assert.ok(lines.length > 0 && lines.every((l) => l.startsWith("DO_NOT_TRACK=1 ")), lines.join("\n"));
+});
+
 // --- Check -----------------------------------------------------------------
 
 /**
