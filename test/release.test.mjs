@@ -98,8 +98,23 @@ test("the skill content hash changes with any file of the skill, but not with it
   fs.appendFileSync(path.join(dir, "CHANGELOG.md"), "\n- Another line.\n");
   fs.writeFileSync(path.join(dir, ".DS_Store"), "junk");
   assert.equal(skillContent(dir), before);
-  fs.appendFileSync(path.join(dir, "SKILL.md"), "\nOne more line.\n");
-  assert.notEqual(skillContent(dir), before);
+  // Each of these is a change to the skill, and each must change the hash.
+  const changes = {
+    "a line in SKILL.md": () => fs.appendFileSync(path.join(dir, "SKILL.md"), "\nOne more line.\n"),
+    "the Catalog": () => fs.appendFileSync(path.join(dir, "catalog.json"), "\n"),
+    "a file in a subfolder": () => fs.appendFileSync(path.join(dir, "references", "bootstrap.md"), "\nOne more line.\n"),
+    "a rename with the same bytes": () => fs.renameSync(path.join(dir, "references", "bootstrap.md"), path.join(dir, "references", "bootstrap-renamed.md")),
+    "a new symlink": () => fs.symlinkSync("SKILL.md", path.join(dir, "references", "link.md")),
+    "a symlink's target": () => {
+      fs.rmSync(path.join(dir, "references", "link.md"));
+      fs.symlinkSync("catalog.json", path.join(dir, "references", "link.md"));
+    },
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    const was = skillContent(dir);
+    change();
+    assert.notEqual(skillContent(dir), was, `${what} left the hash as it was`);
+  }
 });
 
 test("a newest revision is refused when it isn't a higher version, lacks a group, or a release check didn't run whole", () => {

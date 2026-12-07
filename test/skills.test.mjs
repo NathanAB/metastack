@@ -460,6 +460,9 @@ test("apply runs the planned commands in the repo, marks the skills and prints t
     agents: AGENTS,
     choice: { packs: [], add: [], drop: ["frontend-polish", "shadcn-ui", "observability"] },
     installed: ["grilling", "poteto-mode", "setup-matt", "setup-pstack", "tdd", "triage"],
+    sources: Object.fromEntries(
+      ["grilling", "poteto-mode", "setup-matt", "setup-pstack", "tdd", "triage"].map((n) => [n, ["poteto-mode", "setup-pstack", "tdd"].includes(n) ? { source: "michael-denyer/pstack-claude", commit: B } : { source: "mattpocock/skills", commit: A }]),
+    ),
   });
   assert.equal(sb.read(MANIFEST).toString(), JSON.stringify(m, null, 2) + "\n");
   const out = lines.join("\n");
@@ -493,7 +496,8 @@ test("an Update removes a skill the Catalog moved to its exclusions, and keeps a
   const first = fakeCli(sb.repo);
   const choice = { packs: [], add: ["loop-me"], drop: ["frontend-polish", "shadcn-ui", "observability", "tdd", "setup-pstack", "poteto-mode"] };
   apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(choice, "ignored"), run: first.run });
-  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: ["grilling", "loop-me", "setup-matt", "triage"] });
+  const at = (/** @type {string[]} */ names) => Object.fromEntries(names.map((n) => [n, { source: "mattpocock/skills", commit: A }]));
+  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: ["grilling", "loop-me", "setup-matt", "triage"], sources: at(["grilling", "loop-me", "setup-matt", "triage"]) });
 
   const next = catalog();
   next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "triage");
@@ -501,7 +505,7 @@ test("an Update removes a skill the Catalog moved to its exclusions, and keeps a
   const { run, calls } = fakeCli(sb.repo);
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
   assert.deepEqual(calls.map((c) => c.args.slice(2)), [removeCmd("triage")]);
-  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: ["grilling", "loop-me", "setup-matt"] });
+  assert.deepEqual(sb.manifest().skills, { folders: "ignored", agents: AGENTS, choice, installed: ["grilling", "loop-me", "setup-matt"], sources: at(["grilling", "loop-me", "setup-matt"]) });
   assert.match(lines.join("\n"), /loop-me: unchanged/);
 });
 
@@ -969,4 +973,94 @@ test("an Update never removes a skill the Catalog dropped when the maintainer re
   assert.deepEqual(calls, []);
   assert.ok(fs.existsSync(path.join(sb.repo, ".agents/skills/grilling/SKILL.md")));
   assert.deepEqual(sb.manifest().skills.installed, ["setup-matt", "triage"]);
+});
+
+// --- Apply: what Metastack installed, by its own record ----------------------
+
+/** An applied sandbox that has pstack's tdd, with matt's planning skills, in `folders` mode. */
+function withTdd(/** @type {import("node:test").TestContext} */ t, folders = "committed") {
+  const sb = bootstrapped(t);
+  const keep = { drop: PLAIN_SKILLS.drop.filter((n) => n !== "tdd") };
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(keep, folders), run: fakeCli(sb.repo).run });
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt", "tdd", "triage"]);
+  return { sb, keep };
+}
+
+/** The maintainer re-adds tdd from mattpocock/skills, another source the Catalog lists it under (as excluded). */
+const readdTdd = (/** @type {any} */ sb) =>
+  fakeCli(sb.repo).run("npx", ["-y", "skills@1.10.1", ...addCmd(`mattpocock/skills#${A}`, ["tdd"], true)], { cwd: sb.repo });
+
+test("turning off a skill the maintainer re-added from another Catalog source never removes it", (t) => {
+  const { sb, keep } = withTdd(t);
+  readdTdd(sb);
+  const { run, calls } = fakeCli(sb.repo);
+  const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills({ drop: [...keep.drop, "tdd"] }), run });
+  assert.deepEqual(calls, []);
+  assert.equal(JSON.parse(sb.read("skills-lock.json").toString()).skills.tdd.source, "mattpocock/skills");
+  assert.ok(fs.existsSync(path.join(sb.repo, ".agents/skills/tdd/SKILL.md")));
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt", "triage"]);
+  assert.match(lines.join("\n"), /tdd: left alone/);
+});
+
+test("an Update whose Catalog drops a skill the maintainer re-added from another Catalog source never removes it", (t) => {
+  const { sb } = withTdd(t);
+  readdTdd(sb);
+  const next = catalog();
+  next.sources[1].skills = next.sources[1].skills.filter((s) => s.name !== "tdd");
+  const { run, calls } = fakeCli(sb.repo);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
+  assert.deepEqual(calls, []);
+  assert.ok(fs.existsSync(path.join(sb.repo, ".agents/skills/tdd/SKILL.md")));
+});
+
+test("an Update whose Catalog drops a whole source removes the skills Metastack installed from it", (t) => {
+  const { sb } = withTdd(t);
+  const next = catalog();
+  next.sources = next.sources.filter((e) => e.id !== "pstack");
+  const { run, calls } = fakeCli(sb.repo);
+  const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [removeCmd("tdd")]);
+  assert.equal(fs.existsSync(path.join(sb.repo, ".agents/skills/tdd")), false);
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt", "triage"]);
+  assert.match(lines.join("\n"), /tdd: removed/);
+});
+
+test("the Manifest records the source and commit Metastack installed each skill from", (t) => {
+  const { sb } = withTdd(t);
+  assert.deepEqual(sb.manifest().skills.sources, {
+    grilling: { source: "mattpocock/skills", commit: A },
+    "setup-matt": { source: "mattpocock/skills", commit: A },
+    tdd: { source: "michael-denyer/pstack-claude", commit: B },
+    triage: { source: "mattpocock/skills", commit: A },
+  });
+});
+
+test("an Update from a Manifest with no source record moves and removes as before, then records the sources", (t) => {
+  const { sb } = withTdd(t);
+  const m = sb.manifest();
+  delete m.skills.sources;
+  sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+  const next = moved();
+  next.sources = next.sources.filter((e) => e.id !== "pstack");
+  const { run, calls } = fakeCli(sb.repo);
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [removeCmd("tdd"), addCmd(`mattpocock/skills#${F}`, ["setup-matt", "grilling", "triage"], true)]);
+  assert.deepEqual(Object.keys(sb.manifest().skills.sources), ["grilling", "setup-matt", "triage"]);
+});
+
+test("in ignored mode, a skill folder Metastack gives up loses its .gitignore lines, and the others keep theirs", (t) => {
+  const { sb, keep } = withTdd(t, "ignored");
+  sb.write(".gitignore", "node_modules/\n");
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(keep, "ignored"), run: fakeCli(sb.repo).run });
+  const ignored = () => sb.read(".gitignore").toString().split("\n");
+  for (const n of ["grilling", "tdd", "triage"]) assert.ok(ignored().includes(`/.agents/skills/${n}`), `${n} is ignored: ${ignored()}`);
+
+  // tdd re-added from elsewhere, and triage dropped by the Catalog.
+  readdTdd(sb);
+  const next = catalog();
+  next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "triage");
+  apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run: fakeCli(sb.repo).run });
+  const lines = ignored();
+  for (const n of ["tdd", "triage"]) for (const dir of [".agents/skills", ".claude/skills"]) assert.ok(!lines.includes(`/${dir}/${n}`), `/${dir}/${n} is still ignored`);
+  assert.ok(lines.includes("/.agents/skills/grilling") && lines.includes("/.claude/skills/metastack") && lines.includes("node_modules/"), lines.join("\n"));
 });

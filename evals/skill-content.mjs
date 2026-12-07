@@ -16,17 +16,21 @@ export const RELEASING =
 export const SKILL = path.resolve(import.meta.dirname, "..", "skills", "metastack");
 
 /**
- * A hash of every file under `dir`, each by its path and bytes, leaving out the
- * CHANGELOG (it holds the lines, so a line could never match) and Finder's `.DS_Store`.
+ * A hash of every file and symlink under `dir`, at any depth: each by its path,
+ * then its bytes or, for a symlink, its link text. It leaves out the CHANGELOG
+ * (it holds the lines, so a line could never match) and Finder's `.DS_Store`.
  * @param {string} [dir] @returns {string} 12 hex digits
  */
 export function skillContent(dir = SKILL) {
-  const files = fs
+  const entries = fs
     .readdirSync(dir, { recursive: true, encoding: "utf8" })
-    .map((rel) => rel.split(path.sep).join("/"))
-    .filter((rel) => rel !== "CHANGELOG.md" && path.posix.basename(rel) !== ".DS_Store" && fs.lstatSync(path.join(dir, rel)).isFile())
-    .sort();
+    .map((rel) => ({ rel: rel.split(path.sep).join("/"), stat: fs.lstatSync(path.join(dir, rel)) }))
+    .filter(({ rel, stat }) => rel !== "CHANGELOG.md" && path.posix.basename(rel) !== ".DS_Store" && (stat.isFile() || stat.isSymbolicLink()))
+    .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   const h = createHash("sha256");
-  for (const rel of files) h.update(`${rel}\0`).update(fs.readFileSync(path.join(dir, rel))).update("\0");
+  for (const { rel, stat } of entries) {
+    const body = stat.isSymbolicLink() ? Buffer.from(`link:${fs.readlinkSync(path.join(dir, rel))}`) : fs.readFileSync(path.join(dir, rel));
+    h.update(`${stat.isSymbolicLink() ? "l" : "f"} ${rel}\0`).update(body).update("\0");
+  }
   return h.digest("hex").slice(0, 12);
 }
