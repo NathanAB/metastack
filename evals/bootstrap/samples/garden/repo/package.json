@@ -1,0 +1,9 @@
+{
+  "name": "garden",
+  "private": true,
+  "description": "Plan a vegetable garden by bed and season",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "check": "bun run --filter '*' check"
+  }
+}

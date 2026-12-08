@@ -1,0 +1,55 @@
+# Guardrail Proof
+
+Every enabled Guardrail is proven before bootstrap finishes. You choose what to plant. The Installer plants it, runs the Guardrail, checks that it refused with output naming the planted file and the fix, removes the plant, and records the result in the Manifest. Only a proven Guardrail goes in the root map's table.
+
+Trying a Guardrail's tools before the Proof: Never write to `$TMPDIR`, `/tmp` or any other folder outside the repository, not even through a shell redirect. A scratch file, such as one to try a tool, goes inside the repository and is removed before you show the diff.
+
+The `guardrail` key of `modules/<m>/module.json` lists the `kinds` a Proof must cover, the `optionalKinds` it may cover, the `settings` (protections a tool's setting gives, which can't be planted but can be listed as unavailable; one with `evidence` gets its root map row only while one of the named files holds the named text), and the `trigger` the Installer runs:
+
+- `commit` is a real `git commit` with only the planted file staged.
+- `command` is the command the Manifest records for that Guardrail, from the answers' `commands`.
+- `install` is the command the Manifest records too, an install, run inside the planted project's own new folder. The Installer serves two made-up packages from a registry on `127.0.0.1` and points every package manager at it: `metastack-planted-fresh`, published the moment it is asked for, and `metastack-planted-script`, years old, with an install script. The plant is `planted-<name>/package.json` holding only `private`, `name`, `version`, `packageManager` and `dependencies`, with one dependency: the made-up package the module's `fixtures` names for that kind, at exactly `1.0.0`. The Installer checks this on every Proof it is given and on every Proof it replays from the Manifest, so a plant can't carry a script or reach another host. It copies the root `package.json` fields the module's `packageFields` names for the repository's package manager (the packages' `packageManager` trait) into the plant, refusing the Proof while one is missing, and the repository's settings files the module's `config` names into that folder, keeps the package manager's home and caches inside it, and removes the whole folder afterwards. A plant depending on `metastack-planted-fresh` must be refused with output naming it and holding the fix; one depending on `metastack-planted-script` must leave its install script unrun, with output holding the fix.
+
+## 1. Choose what to plant
+
+Start from the module guide's plant table. For each kind in `kinds`, and each optional kind the maintainer turned on, write one violation:
+
+- `file`: a new path whose name starts with `planted` (`src/planted-lint.ts`; a test: `src/planted.test.ts` or the stack's equivalent). It must not exist yet, and must sit in the working tree, not inside a `.git` folder.
+- `planted`: the whole text of that file. Make it the smallest violation of that kind and nothing else, in the repository's own style (semicolons, quotes, indentation), so it passes every check the Guardrail runs before the one it targets: a lint violation the type checker would also catch proves the type check, not the linter.
+- `fix`: words the Guardrail's output must contain, naming what to change: at least 8 characters of the refusing tool's own message for that violation, not part of the planted path, and never a line the Guardrail prints on every failure. The plant table gives them for the Tested Environment.
+
+The Installer can't tell which of a Guardrail's steps refused a plant. It checks only that the run failed and that the output names the file and holds the `fix` words, so the `kind` you write is your claim. A `format` plant the linter refuses first still records as proving `format`. Keep each plant clean for every step but its own, and take the `fix` words from a message only the targeted tool prints.
+
+## 2. Hand it to the Installer
+
+Commit or unstage any staged changes first. Then, from the repository root, pass the plan on stdin:
+
+```sh
+node <skill folder>/scripts/install.mjs --proof - <<'EOF'
+{
+  "guardrail": "quality-gate",
+  "violations": [
+    { "kind": "types", "file": "src/planted-types.ts", "planted": "export const plantedType: number = \"not a number\"", "fix": "Type 'string' is not assignable to type 'number'" }
+  ],
+  "unavailable": [ { "kind": "dead-code", "reason": "no dead-code tool exists for this stack" } ],
+  "baselines": [ { "file": "eslint-suppressions.json", "count": 12, "note": "existing lint violations recorded" } ]
+}
+EOF
+```
+
+- Exit 0 means every planted violation was refused. The Proof is recorded with each exit code and the lines the Guardrail printed.
+- Exit 1 means nothing was recorded, and the Installer says why. When the output didn't hold the `fix` words, it prints that output: take the words from it and run again. When the Guardrail let a violation through, or its output didn't name the planted file, fix the Guardrail, not the plan.
+- `unavailable` is for a kind or setting the repository's stack has no tool for, a kind left out of the gate with the maintainer's agreement (a type checker with no baseline on a repository that has type errors), and an optional kind the maintainer turned off. Give the reason in words the maintainer will recognise, on one line with no `|`.
+- `baselines` is only for a Guardrail started from a baseline: one entry for each file that holds one, with `count`, the number of existing violations it holds. A reviewer compares a later count against this one, since rerunning the baseline's command can grow it.
+
+The Installer removes each planted file, unstages it and undoes any commit it made. Ctrl-C or a `kill` stops the Guardrail run too, cleans up, and exits non-zero with nothing recorded. Each run gets 600 seconds; for a slower Guardrail, set `METASTACK_PROOF_TIMEOUT` to more seconds. A run killed outright is finished by the next Installer run other than `--rules`, once the Guardrail run it started has ended.
+
+## 3. Report it
+
+After every Guardrail is proven, run `node <skill folder>/scripts/install.mjs --rules`. It prints the root map's table rows for the proven Guardrails and names every Guardrail that is not enforced. Tell the maintainer, in the bootstrap summary:
+
+- for each proven Guardrail: what was planted and the output it produced, from the Manifest's `proofs`;
+- for each Guardrail that is not enforced: that it is not enforced, and why;
+- each kind a Guardrail does not check, and why.
+
+A Proof goes stale when its Guardrail changes. `install.mjs --proof` with nothing on stdin replays every recorded Proof and drops each one that no longer blocks, and every Update does the same at its end. `--rules` runs no Guardrail. It leaves out a Guardrail when a Managed File it relies on is gone or no longer what Metastack wrote, and a commit Guardrail when the pre-commit hook git runs isn't `.githooks/pre-commit`, doesn't name it, and isn't a hook runner's whose config names it (`core.hooksPath` unset or pointed elsewhere, say). Any other break, such as a check that no longer refuses, shows only when the Proof is replayed. Both check the Manifest's recorded command and Proofs as a fresh one is checked, and treat a record that fails as no Proof.

@@ -1,0 +1,8 @@
+[package]
+name = "ledger"
+version = "0.3.0"
+edition = "2021"
+description = "A command-line tool that totals plain-text household ledgers by month and category."
+license = "MIT"
+
+[dependencies]

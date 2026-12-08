@@ -1,0 +1,14 @@
+{
+  "name": "metastack",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "eval": "node evals/bootstrap/run.mjs",
+    "eval:routing": "node evals/routing/run.mjs",
+    "eval:update": "node evals/update/run.mjs"
+  }
+}

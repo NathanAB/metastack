@@ -1,0 +1,102 @@
+{
+  "steps": {
+    "plan": [
+      {
+        "needs": [
+          "grill-with-docs",
+          "to-spec",
+          "to-tickets"
+        ],
+        "text": "1. **Plan** what to build and why, for work bigger than one session or with open questions: a grill, then a spec, then tickets. The planning skills that start each step are in \"Skills only the maintainer can start\"."
+      },
+      {
+        "needs": [],
+        "text": "1. **Plan** what to build and why, for work bigger than one session or with open questions. Settle the open questions with the maintainer before writing code."
+      }
+    ],
+    "build": [
+      {
+        "needs": [
+          "poteto-mode"
+        ],
+        "text": "2. **Build.** Planning hands off to building once the maintainer approves the tickets, or at once for work too small to plan. Building starts in poteto mode: load the `poteto-mode` skill and follow the playbook it matches, through opening the pull request."
+      },
+      {
+        "needs": [],
+        "text": "2. **Build.** Planning hands off to building once the maintainer approves the plan, or at once for work too small to plan. Build in small steps, each ending in a check that passes."
+      }
+    ]
+  },
+  "joins": [
+    {
+      "needs": [
+        "grill-with-docs",
+        "to-spec",
+        "to-tickets"
+      ],
+      "text": "**One approval stop.** Once the maintainer types `/grill-with-docs`, that one command covers the grill, the spec and the tickets. After the grill's last round, read the `to-spec` and `to-tickets` skills' own `SKILL.md` and follow them yourself, skipping each one's check-ins. Draft the spec and the tickets, then stop once, at the ticket breakdown, for the maintainer to approve both. Stop earlier only for a question only the maintainer can answer."
+    },
+    {
+      "needs": [
+        "poteto-mode"
+      ],
+      "text": "**One pull request format.** poteto mode's playbook for opening a pull request writes every pull request. A Harness's own \"create PR\" step doesn't replace it."
+    },
+    {
+      "needs": [
+        "poteto-mode"
+      ],
+      "text": "**Agents the Harness doesn't have.** When a pstack skill names an agent that isn't installed here, such as `poteto-agent` or `comment-sicko`, give the same brief to a general-purpose subagent. The skills CLI installs skills, not agents."
+    },
+    {
+      "needs": [
+        "poteto-mode",
+        "diagnosing-bugs"
+      ],
+      "text": "**Bugs.** poteto mode's bug playbook runs every bug fix from report to merged test. When the cause isn't clear after the first look, it uses `diagnosing-bugs` to get a loop that goes red on the bug, then carries on to the fix."
+    },
+    {
+      "needs": [
+        "retro",
+        "correct"
+      ],
+      "text": "**Lessons to checks.** Each lesson from `retro` that the maintainer accepts goes to `correct` when a check can enforce it."
+    },
+    {
+      "needs": [
+        "retro",
+        "reflect"
+      ],
+      "text": "**Lessons to skills.** Each lesson from `retro` that the maintainer accepts goes to `reflect` when it is a change to a skill."
+    },
+    {
+      "needs": [
+        "writing-for-agents",
+        "technical-writing"
+      ],
+      "text": "**Writing.** A file an agent reads (a skill, the root map, this guide, the coding standards) follows `writing-for-agents`. Docs, pull request descriptions and commit messages for people follow `technical-writing`."
+    },
+    {
+      "needs": [
+        "unslop"
+      ],
+      "text": "**Last pass on prose.** `unslop` is the last pass over any prose you write, and keeps the structure the writing rules above gave it."
+    },
+    {
+      "needs": [
+        "domain-modeling",
+        "principle-model-the-domain"
+      ],
+      "text": "**Domain.** `domain-modeling` owns the words: the glossary and the ADRs. `principle-model-the-domain` owns how the code holds them: types and state. A new term enters the glossary before it becomes a type."
+    },
+    {
+      "needs": [
+        "frontend-design"
+      ],
+      "text": "**Design.** The repository's existing components and tokens win over a design skill's own taste. Build screens from them; `frontend-design` and the other design skills choose among them and never add a one-off style. When none fits, add a token or a component variant where the others live, then use it.",
+      "without": [
+        "design-system"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+name: test
+
+on:
+  push:
+    branches: [main, "spec/**"]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.20.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Run unit tests
+        run: >-
+          node -e '
+            const fs = require("node:fs");
+            const { spawnSync } = require("node:child_process");
+            const dedicated = new Set([
+              "tested-environment.test.mjs",
+              "tested-environment-proofs.test.mjs",
+              "tested-defaults.test.mjs",
+              "secret-safety.test.mjs",
+              "skills-cli.test.mjs",
+            ]);
+            const files = fs.readdirSync("test")
+              .filter((f) => f.endsWith(".test.mjs") && !dedicated.has(f))
+              .sort()
+              .map((f) => `test/${f}`);
+            const r = spawnSync(process.execPath, ["--test", ...files], { stdio: "inherit" });
+            process.exit(r.status ?? 1);
+          '
+
+  tested-env:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.20.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bun-cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('test/fixtures/tested-environment/bun.lock', 'skills/metastack/modules/*/package-fragment.json') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - name: Run Tested Environment gate and baseline tests
+        run: node --test test/tested-environment.test.mjs
+        env:
+          METASTACK_TESTED_ENV: "1"
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-cache
+
+  tested-env-proofs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.20.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/bun-cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('test/fixtures/tested-environment/bun.lock', 'skills/metastack/modules/*/package-fragment.json') }}
+          restore-keys: ${{ runner.os }}-bun-
+      - name: Run Tested Environment Guardrail Proof tests
+        run: node --test test/tested-environment-proofs.test.mjs
+        env:
+          METASTACK_TESTED_ENV: "1"
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-cache
+
+  skills-and-extras:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.20.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/bun-cache
+            ${{ runner.temp }}/npm-cache
+          key: ${{ runner.os }}-skills-bun-${{ hashFiles('skills/metastack/catalog.json', 'test/skills-cli.test.mjs', 'test/fixtures/tested-environment/bun.lock', 'skills/metastack/modules/*/package-fragment.json') }}
+          restore-keys: |
+            ${{ runner.os }}-skills-bun-
+            ${{ runner.os }}-bun-
+      - name: Run skills CLI, defaults, and secret safety tests
+        run: node --test test/skills-cli.test.mjs test/tested-defaults.test.mjs test/secret-safety.test.mjs
+        env:
+          METASTACK_SKILLS_CLI: "1"
+          METASTACK_TESTED_ENV: "1"
+          BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-cache
+          npm_config_cache: ${{ runner.temp }}/npm-cache
+          GITHUB_TOKEN: ${{ github.token }}

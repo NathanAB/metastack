@@ -1,8 +1,8 @@
 # Curated composition over standalone reinvention
 
-`metastack` composes cherry-picked **Upstream Skills** and off-the-shelf tools and adds only what they lack: the **Catalog** that chooses among them, the workflow guide that joins them, and the **Guardrails**. It leaves out skills that conflict or repeat each other instead of installing whole packs.
+Metastack composes cherry-picked **Upstream Skills** and off-the-shelf tools and adds only what they lack: the **Catalog** that chooses among them, the workflow guide that joins them, and the **Guardrails**. It leaves out skills that conflict or repeat each other instead of installing whole packs.
 
-Every **Catalog** source is a third party's repository that agents will take instructions from, so each entry is pinned to a revision a `metastack` release reviewed. Bootstrap and **Update** install that revision, and only a release moves it. Keeping current means taking a new `metastack` release, not tracking each source's newest commit.
+Every **Catalog** source is a third party's repository that agents will take instructions from, so each entry is pinned to a revision a Metastack release reviewed. Bootstrap and **Update** install that revision, and only a release moves it. Keeping current means taking a new Metastack release, not tracking each source's newest commit.
 
 ## Considered Options
 

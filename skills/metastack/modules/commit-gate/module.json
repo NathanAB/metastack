@@ -1,0 +1,10 @@
+{
+  "name": "Commit gate",
+  "question": "Turn on the commit gate? Once a clone's dependencies are installed, every commit is refused when a staged file fails format or lint; the quality gate in CI catches what a clone without them lets through. A type check at commit time is optional, since it checks the whole project.",
+  "default": "on",
+  "guardrail": {
+    "trigger": "commit",
+    "kinds": ["format", "lint"],
+    "optionalKinds": ["types"]
+  }
+}

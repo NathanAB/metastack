@@ -1,0 +1,17 @@
+{
+  "source": "Issue #1, Testing Decisions, \"Risks to cover\". Copied verbatim except bold markers dropped and the product name written as Metastack.",
+  "risks": [
+    "A file outside the target repository is read from a global agent folder, or written anywhere but a package manager's own cache.",
+    "An Update changes a Repo-owned File, overwrites an edited Metastack Managed File, or removes a skill the maintainer added.",
+    "A bootstrap or Update mixes its changes with uncommitted work, or stops halfway leaving the repository in a state that isn't one revertible change.",
+    "The same Manifest and revision produce different Metastack Managed Files on two runs.",
+    "A Guardrail is listed as enforced without a Guardrail Proof, or its Guardrail Proof passes while a planted violation gets through.",
+    "An existing repository's custom instructions, hook runner or skills are lost.",
+    "A repository without a UI gets UI Guardrails or screenshot rules; one without a database gets database guidance.",
+    "A staged secret reaches a commit, or worktree creation copies or prints a secret.",
+    "Worktree teardown removes a worktree that is dirty, unmerged or in use, or fails to recognize a squash-merged branch as merged.",
+    "An Adapted Engineering System is presented as tested.",
+    "A release ships a Catalog entry that no longer resolves.",
+    "A bootstrap or Update installs a skill revision that no Metastack release reviewed."
+  ]
+}

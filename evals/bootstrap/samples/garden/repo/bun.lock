@@ -1,0 +1,9 @@
+{
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": { "name": "garden" },
+    "apps/web": { "name": "@garden/web" },
+    "packages/shared": { "name": "@garden/shared" }
+  },
+  "packages": {}
+}

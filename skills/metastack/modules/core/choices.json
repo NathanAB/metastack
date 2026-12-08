@@ -1,0 +1,18 @@
+{
+  "commit-approval": {
+    "question": "Who approves a commit?",
+    "default": "maintainer",
+    "values": {
+      "maintainer": "An agent commits only after the maintainer says to, for example \"commit\" or \"ship it\". One approval covers the work in front of it, not later commits.",
+      "agent": "An agent commits on its own once the change's checks pass, in small commits the maintainer can review and revert."
+    }
+  },
+  "merge-approval": {
+    "question": "Who approves a merge?",
+    "default": "maintainer",
+    "values": {
+      "maintainer": "A change merges only after the maintainer approves the merge.",
+      "agent": "An agent merges a change on its own once its required checks pass."
+    }
+  }
+}

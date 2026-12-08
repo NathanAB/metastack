@@ -1,0 +1,4 @@
+#!/bin/sh
+bun run check:staged && exit 0
+echo "Commit gate: the staged files named above fail. \`bun run format\` fixes formatting; fix each lint error where it points, then stage the fixes and commit again. If a tool is missing, run \`bun install\`." >&2
+exit 1

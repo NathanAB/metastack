@@ -1,0 +1,48 @@
+# Secret safety
+
+**Principle.** A secret leaks two ways: in a commit, or into an agent's context, where it can reach a log, a transcript or a pull request. So the environment is declared in a schema with [varlock](https://varlock.dev), agents inspect it only through `varlock load --agent`, which redacts every sensitive value, and the commit hook refuses a staged file holding a credential or the value of one of the repository's own secrets.
+
+**What it is made of.**
+
+- `.githooks/pre-commit`, the same Metastack Managed File the commit gate uses. It runs every check in `.githooks/pre-commit.d/`. With both modules on it belongs to the commit gate; either one alone writes it.
+- `.githooks/pre-commit.d/secret-safety`, the fitted check, and `lint-staged.secret-safety.config.mjs`, both Repo-owned Files. The check runs [lint-staged](https://github.com/lint-staged/lint-staged) with that config, the pre-commit setup [secretlint's own README](https://github.com/secretlint/secretlint#pre-commit-hook-per-project) gives. lint-staged hides unstaged changes while its tasks run, so both scanners read the staged content, not the working copy. [secretlint](https://github.com/secretlint/secretlint) with its recommended rules finds credentials by their shape (provider keys, private keys, passwords in URLs); `--no-glob` keeps a path with brackets, such as `app/[id]/page.ts`, from being read as a pattern. When `.env.schema` exists, [`varlock scan --staged`](https://varlock.dev/reference/cli-commands/) finds the resolved value of any variable the schema marks sensitive. The two cover each other: secretlint knows no project's own values, and varlock knows no generic patterns.
+- `.env.schema`, the declared environment, a Repo-owned File.
+- The workflow guide's "Secrets" section, which tells agents how to inspect the environment and not to read env files.
+
+Starters are in `modules/secret-safety/repo-owned/`; the `package.json` lines are in `modules/secret-safety/package-fragment.json`.
+
+**When to offer it.** When the inspection found environment secrets: a `.env*` file or `.env.example`, a `.env.schema`, or code reading the environment (`process.env`, `import.meta.env`, `Bun.env`, `os.environ`). Record the evidence as the repository trait `envSecrets`, a list of paths, or `null` when none was found; the Installer refuses the module without it.
+
+## On the Tested Environment
+
+1. **Schema.** Run `bunx varlock init`. It turns `.env.example`, or the env files it finds, into `.env.schema` ([varlock: getting started](https://varlock.dev/getting-started/installation/)). Check each item: mark every secret `@sensitive` (the schema's `@defaultSensitive=true` does this for all but those marked `@sensitive=false`), and keep only placeholders and public defaults as values. Delete `.env.example` once its items are in the schema, with the maintainer's agreement.
+2. **Ignore the values.** `.gitignore` holds `.env`, `.env.local` and `.env.*.local`. When an env file holding real values is already tracked, stop and tell the maintainer: it must leave the index (`git rm --cached`), and every value in it must be rotated, since git history keeps it.
+3. Merge `package-fragment.json` into `package.json`. With the commit gate on, or a hook runner already present, leave out `prepare`.
+4. Copy `repo-owned/.secretlintrc.json`, `repo-owned/.secretlintignore`, `repo-owned/lint-staged.secret-safety.config.mjs` and `repo-owned/.githooks/pre-commit.d/secret-safety` (executable). `.secretlintignore` leaves out `.metastack/manifest.json`, whose recorded Proof holds the made-up credential the Proof planted. Add any test fixture that holds a fake key on purpose, one path per line.
+5. Wire `.githooks/pre-commit` into every clone the way the commit gate's guide says, under "On the Tested Environment" steps 5 and 6 or "With a hook runner already". Skip this when the commit gate already did it.
+6. **With the quality gate on,** merge `knip-fragment.json` into `knip.json`, adding each list's entries to the same key. The hook runs `lint-staged.secret-safety.config.mjs`, secretlint and varlock by name, which knip can't see, so without these entries the quality gate fails straight after setup. With the commit gate off, add `lint-staged` to `ignoreDependencies` too.
+7. Run `bun install`, then commit nothing yet: the Proof comes first.
+
+## On any other stack
+
+- **Schema:** varlock works with any language that reads environment variables, run through `npx` or a standalone binary ([varlock installation](https://varlock.dev/getting-started/installation/)). Use it the same way.
+- **Credential scan:** [gitleaks](https://github.com/gitleaks/gitleaks) is the stack-neutral choice: `gitleaks git --staged --redact --verbose` scans the staged changes, names each file and exits non-zero. Without `--verbose` it doesn't name the file, so the Proof can't pass. With the Python `pre-commit` framework already in place, add gitleaks's own hook there instead. Put `.metastack/manifest.json` in `.gitleaksignore` or its `[allowlist]`.
+- The check ends with the starter's closing line, so the refusal says what to do instead, in the repository's own commands.
+
+## Proof
+
+Follow [references/guardrail-proof.md](../../references/guardrail-proof.md). The Installer proves this gate with a real `git commit` of the planted file alone, so the plant must pass every check that runs before this one, such as the commit gate's. Never plant a real secret, or a fixed one copied from anywhere: build a made-up credential at run time, such as `node -e "console.log('https://planted:' + require('crypto').randomBytes(12).toString('hex') + '@example.com/')"`. It is recorded in the Manifest's Proof, so it must be worthless.
+
+| Kind | Planted file | Planted text | Fix words |
+| --- | --- | --- | --- |
+| staged-secret | `planted-secret.txt` | a URL with a password, `https://planted:<24 random hex characters>@example.com/`, built at run time | `found basic auth credential` |
+
+On another stack, take the fix words from the scanner's own message for the planted line (gitleaks prints the `RuleID`, such as `generic-api-key`).
+
+The Proof plants a credential secretlint recognises. It can't plant the value of one of the repository's own secrets, since that would put a real value in a file, so `varlock scan` is checked by its own tests, not by the Proof; say so in the bootstrap summary.
+
+**A clone without its tools.** The hook applies once git runs `.githooks/pre-commit`, which the commit gate's wiring sets up when dependencies are installed. A clone where the hook runs but the scanners aren't installed (no `node_modules`) gets every commit refused with "its tools aren't installed. Run `bun install`", the same way the commit gate refuses when its tools are missing.
+
+**A commit stopped halfway.** While the check runs, lint-staged hides the unstaged edits of partly staged files in a backup stash and puts them back when it ends. A commit killed in between (Ctrl-C twice, a crash) can leave them out of the working copy. Find the stash named `lint-staged automatic backup` with `git stash list --format="%h %s"` and restore it with `git apply --index <hash>`, as [lint-staged's own docs](https://github.com/lint-staged/lint-staged#command-line-flags) say.
+
+**What it does not catch.** A secret in a file type or shape the scanner doesn't know and that the schema doesn't declare; a secret inside a binary file (any file holding a NUL byte), which secretlint doesn't read; a declared secret whose value isn't available in this clone, since varlock can only look for values it can resolve; a secret already in git history (rotate it); a commit made with `--no-verify`, or from a clone where git doesn't run the hook; and an agent that reads an env file anyway. The workflow guide forbids that last one, but nothing here blocks it: Metastack adds no Harness hooks (ADR 0007). For a hard boundary, varlock's [`varlock proxy run`](https://varlock.dev/guides/ai-tools/) gives an agent placeholder values only; offer it to the maintainer as an option.
