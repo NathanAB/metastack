@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -573,6 +573,113 @@ test("a re-run while a killed Proof's commit is still running stops and keeps th
   assert.equal(late.status, 0, late.output);
   assert.match(late.stderr, /interrupted Guardrail Proof[^\n]*src\/planted-format\.ts/);
   assert.deepEqual(state(sb), before);
+});
+
+/** A commit gate check that, as lint-staged does, stores a backup stash, then sends the Installer above it `signal` and waits to be killed. */
+const backupThenSignal = (/** @type {string} */ signal) => `#!/bin/sh
+git stash store -m "lint-staged automatic backup" "$(git stash create)"
+p=$PPID
+while [ "$p" -gt 1 ]; do
+  case "$(ps -o comm= -p "$p")" in *node*) kill -${signal} "$p"; break ;; esac
+  p=$(ps -o ppid= -p "$p" | tr -d ' ')
+done
+sleep 3
+exit 1
+`;
+
+/** An armed repository whose check is `check`, holding one stash entry of the maintainer's. */
+function stashedRepo(/** @type {import("node:test").TestContext} */ t, /** @type {string} */ check) {
+  const sb = armed(t);
+  sb.write(CHECK, check);
+  sb.git("add", "-A");
+  sb.git("commit", "-q", "--no-verify", "-m", "a check that backs up the index and signals the Installer");
+  sb.write("mine.txt", "work in progress\n");
+  sb.git("stash", "push", "-q", "-u", "-m", "the maintainer's own work");
+  return sb;
+}
+
+const withStash = (/** @type {ReturnType<typeof sandbox>} */ sb) => ({ ...state(sb), stash: sb.git("stash", "list", "--format=%H %gs") });
+
+test("Ctrl-C during a Proof leaves the stash list as it was, the maintainer's entry included", (t) => {
+  const sb = stashedRepo(t, backupThenSignal("INT"));
+  const before = withStash(sb);
+  const r = prove(sb, commitProof());
+  assert.equal(r.status, 130, r.output);
+  assert.match(r.stderr, /stopped by SIGINT/);
+  assert.deepEqual(withStash(sb), before);
+});
+
+test("recovering a killed Proof drops the stash entries its run added and keeps the maintainer's", async (t) => {
+  const sb = stashedRepo(t, backupThenSignal("KILL"));
+  const before = withStash(sb);
+  prove(sb, commitProof());
+  await runEnded(sb);
+  assert.match(sb.git("stash", "list"), /lint-staged automatic backup/);
+  const r = replay(sb);
+  assert.match(r.stderr, /interrupted Guardrail Proof/, r.output);
+  assert.deepEqual(withStash(sb), before);
+});
+
+/** As lint-staged --hide-all does: sets the unstaged edits and untracked files aside in its backup stash, then signals the Installer. */
+const HIDE_ALL_THEN_INT = `#!/bin/sh
+git stash push -q --keep-index --include-untracked -m "lint-staged automatic backup"
+p=$PPID
+while [ "$p" -gt 1 ]; do
+  case "$(ps -o comm= -p "$p")" in *node*) kill -INT "$p"; break ;; esac
+  p=$(ps -o ppid= -p "$p" | tr -d ' ')
+done
+sleep 3
+exit 1
+`;
+
+test("a stopped Proof keeps a hook's backup stash that holds the maintainer's uncommitted work, and says how to get it back", (t) => {
+  const sb = stashedRepo(t, HIDE_ALL_THEN_INT);
+  sb.write("README.md", "an edit the maintainer is midway through\n");
+  sb.write("notes.md", "untracked notes\n");
+  const r = prove(sb, commitProof());
+  assert.equal(r.status, 130, r.output);
+  const list = sb.git("stash", "list", "--format=%H %gs").trim().split("\n");
+  assert.equal(list.length, 2, r.output);
+  assert.match(list[0], /lint-staged automatic backup/);
+  const id = list[0].split(" ")[0];
+  // The steps the message gives, run as the maintainer would.
+  const steps = r.stderr.match(new RegExp(`${id}[^\n]*holds uncommitted work[^\n]*?: (git stash apply ${id}), then (git rm -q -f -- src/planted-format\\.ts)`));
+  assert.ok(steps, r.stderr);
+  for (const cmd of steps.slice(1)) execFileSync("sh", ["-c", cmd], { cwd: sb.repo, env: sb.env });
+  assert.equal(fs.readFileSync(path.join(sb.repo, "README.md"), "utf8"), "an edit the maintainer is midway through\n");
+  assert.equal(fs.readFileSync(path.join(sb.repo, "notes.md"), "utf8"), "untracked notes\n");
+  assert.doesNotMatch(sb.git("status", "--porcelain", "--untracked-files=all"), /planted/);
+});
+
+test("Ctrl-C during a Proof leaves the stash list as it was when git speaks another language", (t) => {
+  const sb = stashedRepo(t, backupThenSignal("INT"));
+  const before = withStash(sb);
+  const r = run(sb, ["--proof", "-"], JSON.stringify(commitProof()), { LANG: "zh_CN.UTF-8", LC_ALL: "zh_CN.UTF-8" });
+  assert.equal(r.status, 130, r.output);
+  assert.deepEqual(withStash(sb), before);
+});
+
+test("the stash cleanup drops the Proof's own entry by its id, even when another worktree stashes meanwhile", (t) => {
+  const sb = stashedRepo(t, backupThenSignal("INT"));
+  const other = path.join(sb.root, "other-wt");
+  sb.git("worktree", "add", "-q", "--detach", other);
+  const bin = path.join(sb.root, "bin");
+  fs.mkdirSync(bin);
+  const git = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim() + "/git";
+  // Stands in for another worktree that stashes just before the Installer's drop.
+  fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh
+if [ "$1" = stash ] && [ "$2" = drop ] && [ ! -e "${other}.did" ]; then
+  touch "${other}.did"; echo other > "${other}/README.md"; "${git}" -C "${other}" stash push -q -m "the other worktree's work"
+fi
+exec "${git}" "$@"
+`);
+  fs.chmodSync(path.join(bin, "git"), 0o755);
+  const r = run(sb, ["--proof", "-"], JSON.stringify(commitProof()), { PATH: `${bin}:${process.env.PATH}` });
+  assert.equal(r.status, 130, r.output);
+  const subjects = sb.git("stash", "list", "--format=%gs");
+  assert.match(subjects, /the other worktree's work/, r.output);
+  assert.match(subjects, /the maintainer's own work/);
+  assert.doesNotMatch(subjects, /lint-staged automatic backup/);
 });
 
 test("recovering an interrupted Proof unstages only the planted file and keeps the maintainer's staging, saying so", (t) => {

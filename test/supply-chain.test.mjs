@@ -287,3 +287,55 @@ test("--rules prints the cooldown row only while the update bot's config sets a 
   sb.write(".github/dependabot.yml", fs.readFileSync(path.join(MODULE, "repo-owned", ".github", "dependabot.yml")));
   assert.ok(run(sb, ["--rules"]).stdout.includes(row));
 });
+
+test("--rules prints the pinned-actions row only while every action in .github/workflows names a full commit", { skip: noBun }, (t) => {
+  const sb = armed(t);
+  assert.equal(prove(sb, supplyProof({ unavailable: [] })).status, 0);
+  const row = /** @type {string} */ (ROWS.find((r) => r.startsWith("{{kind:pinned-actions}} "))).slice("{{kind:pinned-actions}} ".length);
+  const SHA = "11bd71901bbe5b1630ceea73d27597364c9af683";
+  const workflow = (/** @type {string} */ checkout) =>
+    `on: push\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ${checkout}\n      - uses: ./.github/actions/setup\n      - name: test\n        uses: "actions/setup-node@${SHA}" # v4.4.0\n`;
+
+  const none = run(sb, ["--rules"]);
+  assert.equal(none.status, 0, none.output);
+  assert.ok(!none.stdout.includes(row), "no workflows, no evidence");
+  assert.match(none.stdout, /Not enforced: pinned-actions of Supply-chain defaults, because the repository has no GitHub workflows/);
+
+  sb.write(".github/actions/setup/action.yml", `name: setup\nruns:\n  using: composite\n  steps: []\n`);
+  sb.write(".github/workflows/ci.yml", workflow("actions/checkout@v4"));
+  const loose = run(sb, ["--rules"]);
+  assert.ok(!loose.stdout.includes(row), "a tag is not a commit");
+  assert.match(loose.stdout, /Not enforced: pinned-actions of Supply-chain defaults, because \.github\/workflows\/ci\.yml uses actions\/checkout@v4/);
+
+  sb.write(".github/workflows/ci.yml", workflow(`actions/checkout@${SHA} # v4.2.2`));
+  const pinned = run(sb, ["--rules"]);
+  assert.ok(pinned.stdout.includes(row), pinned.output);
+  assert.doesNotMatch(pinned.stdout, /Not enforced: pinned-actions/);
+});
+
+test("--rules leaves out the pinned-actions row for an unpinned action inside a local action, and for a uses it can't read", { skip: noBun }, (t) => {
+  const sb = armed(t);
+  assert.equal(prove(sb, supplyProof({ unavailable: [] })).status, 0);
+  const row = /** @type {string} */ (ROWS.find((r) => r.startsWith("{{kind:pinned-actions}} "))).slice("{{kind:pinned-actions}} ".length);
+  const SHA = "11bd71901bbe5b1630ceea73d27597364c9af683";
+  const job = (/** @type {string} */ steps) => `on: push\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n${steps}`;
+  sb.write(".github/workflows/ci.yml", job(`      - uses: actions/checkout@${SHA} # v4.2.2\n      - uses: ./.github/actions/setup\n`));
+  sb.write(".github/actions/setup/action.yml", `name: setup\nruns:\n  using: composite\n  steps:\n    - uses: actions/setup-node@v4\n`);
+  const local = run(sb, ["--rules"]);
+  assert.ok(!local.stdout.includes(row), local.output);
+  assert.match(local.stdout, /\.github\/actions\/setup\/action\.yml uses actions\/setup-node@v4/);
+
+  sb.write(".github/actions/setup/action.yml", `name: setup\nruns:\n  using: composite\n  steps:\n    - uses: actions/setup-node@${SHA} # v4.4.0\n`);
+  assert.ok(run(sb, ["--rules"]).stdout.includes(row), "every action pinned, the local one's too");
+
+  for (const [form, steps] of [
+    ["a quoted key", `      - "uses": actions/checkout@v4\n`],
+    ["a flow map", `      - { uses: actions/checkout@v4 }\n`],
+    ["a flow sequence", `      [{uses: actions/checkout@v4}]\n`],
+  ]) {
+    sb.write(".github/workflows/other.yml", job(steps));
+    const r = run(sb, ["--rules"]);
+    assert.ok(!r.stdout.includes(row), form);
+    assert.match(r.stdout, /Not enforced: pinned-actions of Supply-chain defaults, because \.github\/workflows\/other\.yml/, form);
+  }
+});

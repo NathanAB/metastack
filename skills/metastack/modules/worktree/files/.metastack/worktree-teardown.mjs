@@ -5,7 +5,8 @@
 // With --apply it removes those worktrees and their branches. It keeps
 // everything else, including a branch that is pushed but not merged, and never
 // touches a worktree outside .worktrees/ or the default branch. The default
-// branch comes from the Manifest, .metastack/manifest.json.
+// branch and the ignored folders a build makes again (traits.repository.rebuildable)
+// come from the Manifest, .metastack/manifest.json.
 //
 //   node .metastack/worktree-teardown.mjs [--apply]
 //
@@ -17,12 +18,6 @@ import path from "node:path";
 
 const MANIFEST = ".metastack/manifest.json";
 const WORKTREES = ".worktrees";
-// Ignored files and folders teardown may delete with a worktree: an install or a build makes
-// them again, or, for .DS_Store, macOS's Finder does.
-const REBUILDABLE = new Set([
-  "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "target", "dist",
-  "build", "out", ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache", ".parcel-cache", "coverage", ".DS_Store",
-]);
 
 /** @typedef {{ path: string, head: string, branch: string | null, locked: boolean, prunable: boolean }} Worktree */
 
@@ -57,8 +52,27 @@ function realpath(p) {
   }
 }
 
-/** @param {string} main */
-function readDefaultBranch(main) {
+/**
+ * Whether an ignored path is one a tool made and no person writes, so teardown may delete it wherever it is.
+ * A name alone proves that only for node_modules, which the install makes, and .DS_Store, which macOS's
+ * Finder does. Any other folder needs the mark its tool leaves: a virtualenv's pyvenv.cfg, a cache's
+ * CACHEDIR.TAG (https://bford.info/cachedir/), or nothing but .pyc files in __pycache__. A folder such as
+ * build/ or dist/ goes only when the Manifest's traits.repository.rebuildable lists its path.
+ * @param {string} abs
+ */
+function toolMade(abs) {
+  const name = path.basename(abs);
+  if (name === "node_modules" || name === ".DS_Store") return true;
+  const st = fs.lstatSync(abs, { throwIfNoEntry: false });
+  if (!st?.isDirectory()) return false;
+  if (fs.existsSync(path.join(abs, "CACHEDIR.TAG"))) return true;
+  if ((name === "venv" || name === ".venv") && fs.lstatSync(path.join(abs, "pyvenv.cfg"), { throwIfNoEntry: false })?.isFile()) return true;
+  if (name === "__pycache__") return fs.readdirSync(abs).every((f) => f.endsWith(".pyc"));
+  return false;
+}
+
+/** @param {string} main @returns {{ defaultBranch: string, rebuildable: string[] }} */
+function readTraits(main) {
   /** @type {any} */
   let manifest;
   try {
@@ -73,7 +87,15 @@ function readDefaultBranch(main) {
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) || git(["check-ref-format", "--branch", branch], main).status !== 0) {
     throw new Exit(1, `${MANIFEST} records ${JSON.stringify(branch)} as the default branch, which isn't a branch name.`);
   }
-  return branch;
+  const listed = manifest.traits.repository.rebuildable ?? [];
+  // "dist/" names the same folder as "dist".
+  const rebuildable = Array.isArray(listed) ? listed.map((p) => (typeof p === "string" ? p.replace(/\/$/, "") : p)) : listed;
+  const isPath = (/** @type {unknown} */ p) =>
+    typeof p === "string" && p !== "" && !p.startsWith("/") && !p.split("/").some((s) => s === "" || s === "." || s === "..");
+  if (!Array.isArray(rebuildable) || !rebuildable.every(isPath)) {
+    throw new Exit(1, `${MANIFEST}'s traits.repository.rebuildable must be a list of folder paths from the repository root, such as "dist" or "apps/web/build".`);
+  }
+  return { defaultBranch: branch, rebuildable };
 }
 
 /** Every worktree git knows, main checkout first. @param {string} main @returns {Worktree[]} */
@@ -137,9 +159,9 @@ function mergedReason(main, head, def, defTree) {
 /**
  * The worktree's changes, untracked files included whatever status.showUntrackedFiles says,
  * and its ignored files split into those teardown may delete and those it would lose.
- * @param {string} main @param {string} dir
+ * @param {string} main @param {string} dir @param {string[]} rebuildable
  */
-function inspect(main, dir) {
+function inspect(main, dir, rebuildable) {
   const r = git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"], dir);
   if (r.status !== 0) return null;
   let changes = 0;
@@ -155,8 +177,9 @@ function inspect(main, dir) {
       continue;
     }
     const rel = entry.slice(3).replace(/\/$/, "");
-    if (REBUILDABLE.has(path.posix.basename(rel))) continue;
+    if (rebuildable.some((p) => rel === p || rel.startsWith(`${p}/`))) continue;
     const here = path.join(dir, rel);
+    if (toolMade(here)) continue;
     // A link create made points at the same path in the main checkout.
     if (fs.lstatSync(here).isSymbolicLink() && realpath(here) === realpath(path.join(main, rel))) continue;
     lost.push(rel);
@@ -174,17 +197,21 @@ function main() {
   const root = path.dirname(common.stdout.trim());
   const realRoot = realpath(root);
   const realWorktrees = path.join(realRoot, WORKTREES) + path.sep;
-  const defaultBranch = readDefaultBranch(root);
+  const { defaultBranch, rebuildable } = readTraits(root);
+  // A missing worktree's folder can't be resolved, so resolve its parent: on macOS /var is /private/var.
+  const managed = (/** @type {string} */ p) =>
+    ((fs.existsSync(p) ? realpath(p) : path.join(realpath(path.dirname(p)), path.basename(p))) + path.sep).startsWith(realWorktrees);
 
   if (git(["remote", "get-url", "origin"], root).status === 0) {
     const fetched = git(["fetch", "-q", "--", "origin"], root);
     if (fetched.status !== 0) console.warn(`warning: could not fetch from origin; judging by what is already here.\n${fetched.stderr.trim()}`);
   }
   if (apply) {
-    for (const wt of listWorktrees(root).filter((w) => w.prunable && !w.locked)) {
+    // Not `git worktree prune`: that drops the record of every missing worktree, outside .worktrees/ too.
+    for (const wt of listWorktrees(root).filter((w) => w.prunable && !w.locked && managed(w.path))) {
+      gitOk(["worktree", "remove", "--", wt.path], root);
       console.log(`pruned  ${wt.path}  (its folder was gone; git's record of it is dropped, the branch stays)`);
     }
-    gitOk(["worktree", "prune"], root);
   }
   const remoteDef = `origin/${defaultBranch}`;
   const def = git(["rev-parse", "--verify", "-q", `refs/remotes/${remoteDef}`], root).status === 0 ? remoteDef : defaultBranch;
@@ -203,7 +230,7 @@ function main() {
     if (real === realRoot) continue;
     const rel = path.relative(realRoot, real);
     const shown = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : wt.path;
-    if (!(real + path.sep).startsWith(realWorktrees)) {
+    if (!managed(wt.path)) {
       console.log(`keep    ${shown}  (outside ${WORKTREES}/, so teardown leaves it alone)`);
       continue;
     }
@@ -216,7 +243,7 @@ function main() {
     const reasons = [];
     if (wt.locked) reasons.push("locked");
     if (wt.branch === defaultBranch) reasons.push("has the default branch checked out");
-    const state = inspect(root, wt.path);
+    const state = inspect(root, wt.path, rebuildable);
     if (!state) reasons.push("could not read its status");
     else {
       if (state.changes > 0) reasons.push("uncommitted changes");
