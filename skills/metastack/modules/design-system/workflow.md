@@ -4,4 +4,4 @@ The UI takes every color, spacing step, radius and font from one token source, a
 
 The Closed Design System wins over any design skill's own taste. The UI skills installed with it, `frontend-design`, `copy-taste`, `motion-design` and, where the UI uses shadcn, `shadcn`, advise on layout, hierarchy, copy and motion. Take that advice inside the system: a color, type or spacing change a skill suggests is made in the token source, for every screen, or not at all.
 
-`shadcn`'s skill runs `npx shadcn@latest`, which is not pinned to the version the repository uses. Run the version in `package.json` instead, as `bunx shadcn@<version> add <component>`.{{metastack:visual-restraint}}
+`shadcn`'s skill runs `npx shadcn@latest`, which is not pinned to the version the repository uses. Run the version in `package.json` instead, through the repository's package runner: `bunx shadcn@<version> add <component>` with Bun, `npx shadcn@<version> add <component>` with npm.{{metastack:visual-restraint}}

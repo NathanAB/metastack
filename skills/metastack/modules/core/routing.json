@@ -44,6 +44,12 @@
     },
     {
       "needs": [
+        "poteto-mode"
+      ],
+      "text": "**Agents the Harness doesn't have.** When a pstack skill names an agent that isn't installed here, such as `poteto-agent` or `comment-sicko`, give the same brief to a general-purpose subagent. The skills CLI installs skills, not agents."
+    },
+    {
+      "needs": [
         "poteto-mode",
         "diagnosing-bugs"
       ],
