@@ -4,7 +4,7 @@ My engineering system for coding agents, packaged so you can install it into a r
 
 One skill inspects your repository, asks one round of questions, and sets up curated third-party agent skills, a workflow guide that joins them into one flow, and optional guardrails. To keep current, you run it again.
 
-> **Pre-release.** The first release, 0.1.0, is being built on the [`spec/metastack-v1`](https://github.com/NathanAB/metastack/tree/spec/metastack-v1) branch, against [this spec](https://github.com/NathanAB/metastack/issues/1). The install command works once that branch is merged into `main`.
+> **Early release.** 0.1.0 is the first release, built against [this spec](https://github.com/NathanAB/metastack/issues/1).
 
 ## Install
 

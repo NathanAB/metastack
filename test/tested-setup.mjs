@@ -12,8 +12,13 @@ const FIXTURE = path.join(CHECKOUT, "test", "fixtures", "tested-environment");
 const MODULES = path.join(PACKAGE, "modules");
 const HOOKS = { "commit-gate": ".githooks/pre-commit.d/commit-gate", "secret-safety": ".githooks/pre-commit.d/secret-safety" };
 
-/** Shared Bun cache when CI provides one, else an isolated cache inside `root`. @param {string} root */
-export const bunCacheDir = (root) => process.env.BUN_INSTALL_CACHE_DIR || path.join(root, "bun-cache");
+/**
+ * The shared Bun cache the CI workflow provides, else an isolated cache inside
+ * `root`. Outside CI the variable is ignored, so a run on a developer's machine
+ * never writes to their own cache or to wherever their shell points it.
+ * @param {string} root
+ */
+export const bunCacheDir = (root) => (process.env.CI && process.env.BUN_INSTALL_CACHE_DIR) || path.join(root, "bun-cache");
 
 /**
  * Clones `from` to `to` without `node_modules` (fast, ~5ms), then populates

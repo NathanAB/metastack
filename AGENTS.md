@@ -24,7 +24,7 @@ A rule a tool enforces names that tool. A rule nothing enforces yet says so.
 | --- | --- |
 | A Metastack Managed File changes only through an Update | The Installer stops an Update on any Managed File edited since it was recorded, and shows the difference |
 | Commits and merges wait for the approval the workflow guide names | Nothing yet: the workflow guide states it |
-| Every change passes the test suite before it merges | CI runs `npm test` on every pull request, on Ubuntu and macOS. Nothing runs it before a commit |
+| Every change passes the test suite before it merges | CI runs every test file on every pull request, on Ubuntu and macOS, split across four jobs. Nothing runs it before a commit |
 | A release carries a passing line from every release check, and every risk the spec names has a check | `npm test` (`test/release.test.mjs`, `test/routing-release.test.mjs`) |
 | Write the product name as "Metastack" in prose; paths, `name: metastack` and the `metastack:` error prefix stay lowercase | Nothing yet |
 
