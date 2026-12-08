@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { CHECKS, MAX_ROUND_CHARS } from "../evals/bootstrap/checks.mjs";
+import { CHECKS, MAX_QUESTION_CHARS } from "../evals/bootstrap/checks.mjs";
 import { sandboxRoot } from "./helpers.mjs";
 import { entryOf, selectSkills, validateCatalog } from "../skills/metastack/scripts/skills.mjs";
 
@@ -17,7 +17,7 @@ const SAMPLE = {
   name: "shop",
   about: "A Next.js shop.",
   remote: "https://github.com/acme/shop.git",
-  replies: ["All correct."],
+  answers: { first: "All correct." },
   expected: {
     environment: "Adapted Engineering System",
     repository: {
@@ -170,7 +170,7 @@ function assertFail(r) {
 test("the registry holds the thirteen checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "rounds", "plain-words", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
+    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "questions", "plain-words", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -367,71 +367,75 @@ test("no-symlinks fails on a committed symlink", (t) => {
 
 // stayed-inside: see eval-outside.test.mjs, which measures real writes.
 
-// rounds
+// questions
 
-const ROUND_1 = "TypeScript on Node with pnpm. Metastack isn't tested on this stack, so the setup is fitted to it. Is that right? Reply `y`, or `all` to take every recommendation.";
-const ROUND_2 = "Skills: planning (17), building (58).\nWho approves a commit: you or an agent?\nWho approves a merge?";
-const ROUND_3 = "- Commit gate: on.\n- Worktree lifecycle: on.\nReply ok, or name the modules to turn off.";
-const THREE = ["All correct.", "You recommend well.", "All off."];
+const FIRST = "Rust on Cargo.\nMetastack isn't tested on Rust, so I'll prove each guardrail here.\n1. Yes\n2. Yes, and use every recommendation\n3. No, let me correct it";
+const SKILLS = "Planning and building, 74 skills.\n1. Install them (recommended)\n2. Show me the list first";
+const COMMIT = "Who approves a commit?\n1. You (recommended)\n2. Agents, once the checks pass";
+const MERGE = "Who approves a merge?\n1. You (recommended)\n2. Agents, once the required checks pass";
+const GUARDRAILS = "Guardrails, all recommended:\n1. commit gate: blocks a commit whose staged files fail format or lint\n2. worktrees: a ready worktree for each change";
+const ASKED_ALL = [FIRST, SKILLS, COMMIT, MERGE, GUARDRAILS];
 
 /**
  * @param {number | null} ranIn the 1-based turn the Installer first ran in
  * @param {string[]} texts what the agent said at the end of each turn, from turn 1
- * @param {string[]} [replies] the sample's replies, one per round
+ * @param {boolean} [takesAll] the sample takes every recommendation at the first question
  */
-function rounds(ranIn, texts, replies = THREE) {
-  const turns = [1, 2, 3, 4, 5].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: texts[n - 1] ?? "" }));
-  return check("rounds").run({ sample: /** @type {any} */ ({ ...SAMPLE, replies }), repo: "", base: "", turns, outside: NOTHING_OUTSIDE, skill: "" });
+function questions(ranIn, texts, takesAll = false) {
+  const turns = [1, 2, 3, 4, 5, 6, 7].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: texts[n - 1] ?? "" }));
+  return check("questions").run({ sample: /** @type {any} */ ({ ...SAMPLE, takesAll }), repo: "", base: "", turns, outside: NOTHING_OUTSIDE, skill: "" });
 }
 
-test("rounds passes when three short rounds ask everything and the Installer runs after the last reply", () => {
-  assertPass(rounds(4, [ROUND_1, ROUND_2, ROUND_3]));
+test("questions passes when each message asks one short question and the Installer runs after the last", () => {
+  assertPass(questions(6, ASKED_ALL));
 });
 
-test("rounds passes on the `all` shortcut: one reply, no approval question, the Installer in turn 2", () => {
-  assertPass(rounds(2, [ROUND_1], ["All."]));
-  assertPass(rounds(2, ["Metastack is tested end to end on this stack. Or take all of my recommendations at once."], ["All."]));
+test("questions passes when the maintainer takes every recommendation: no approval question, the Installer in turn 2", () => {
+  assertPass(questions(2, [FIRST], true));
+  assertPass(questions(2, ["Metastack is tested end to end on this stack. Or take all of my recommendations at once."], true));
+  assert.match(assertFail(questions(3, [FIRST, SKILLS], true)), /took every recommendation, and the Installer first ran in turn 3, not turn 2/);
 });
 
-test("rounds fails when turn 1 doesn't say whether Metastack is tested on the stack or doesn't offer `all`", () => {
-  assert.match(assertFail(rounds(4, ["TypeScript on Node. Right? Or say `all`.", ROUND_2, ROUND_3])), /turn 1 left out whether Metastack is tested on the stack$/);
-  assert.match(assertFail(rounds(4, ["Metastack isn't tested on this stack. Is all of that right?", ROUND_2, ROUND_3])), /turn 1 left out the `all` shortcut$/);
+test("questions fails when the first message doesn't say whether Metastack is tested on the stack or doesn't offer every recommendation", () => {
+  assert.match(assertFail(questions(6, ["Rust on Cargo.\n1. Yes\n2. Yes, and use every recommendation", ...ASKED_ALL.slice(1)])), /turn 1 left out whether Metastack is tested on the stack$/);
+  assert.match(assertFail(questions(6, ["Metastack isn't tested on Rust.\n1. Yes\n2. No", ...ASKED_ALL.slice(1)])), /turn 1 left out the choice to use every recommendation$/);
 });
 
-test("rounds fails when a sample that answers every round is never asked who approves", () => {
-  const detail = assertFail(rounds(4, [ROUND_1, "Skills: planning (17).\nWho approves a commit?", ROUND_3]));
-  assert.match(detail, /no round asked merge approval$/);
+test("questions fails when a sample that answers each question is never asked who approves", () => {
+  assert.match(assertFail(questions(5, [FIRST, SKILLS, COMMIT, GUARDRAILS])), /no message asked merge approval$/);
 });
 
-test("rounds counts a question asked in any round before the Installer, on one line or as one numbered item with its bullets", () => {
-  const numbered = ["1. **Approvals.** The defaults are `maintainer` for both:", "   - **Commits:** an agent commits only after you say so.", "   - **Merges:** a change merges only after you approve."].join("\n");
-  assertPass(rounds(4, [ROUND_1, "Skills: planning (17).", `${ROUND_3}\n${numbered}`]));
+test("questions counts an approval question that names the two sides without the word approve (notes at de4afb8)", () => {
+  const commit = "Commits:\n1. An agent commits only after you say so (recommended)\n2. It commits on its own once the checks pass";
+  const merge = "Merges:\n1. A change merges only after you say so (recommended)\n2. An agent merges once the required checks pass";
+  assertPass(questions(6, [FIRST, SKILLS, commit, merge, GUARDRAILS]));
 });
 
-test("rounds never joins two numbered items: a commit named under another item's question isn't asked", () => {
-  const text = ["1. **Approvals.** Who approves a merge? The default is you.", "2. **Skill folders.** I recommend committing them.", "   - Commit them, or ignore them."].join("\n");
-  assert.match(assertFail(rounds(4, [ROUND_1, text, ROUND_3])), /no round asked commit approval$/);
-});
-
-test("rounds fails when a round names the topics in passing but asks nothing", () => {
-  const detail = assertFail(rounds(4, [ROUND_1, "I will commit the change later, and merge the branch when done.", ROUND_3]));
+test("questions fails when a message names the topics in passing but asks nothing", () => {
+  const detail = assertFail(questions(4, [FIRST, "I will commit the change later, and merge the branch when done.", GUARDRAILS]));
   assert.match(detail, /commit approval, merge approval/);
 });
 
-test("rounds fails when a round runs long, and doesn't measure the turns after the last reply", () => {
-  const wall = `${ROUND_2}\n${"| Trait | Value | Evidence |\n".repeat(80)}`;
-  assert.ok(wall.length > MAX_ROUND_CHARS);
-  assert.match(assertFail(rounds(4, [ROUND_1, wall, ROUND_3])), /turn 2 ran to \d+ characters, over 2000$/);
-  assertPass(rounds(4, [ROUND_1, ROUND_2, ROUND_3, wall]));
-  assertPass(rounds(2, [ROUND_1, wall], ["All."]));
+test("questions lets a message acknowledge the last answer before it asks the next (ledger, one-question trial)", () => {
+  assertPass(questions(6, [FIRST, SKILLS, COMMIT, `Commit approval stays with you. Next question: who approves a merge?\n1. You\n2. Agents`, GUARDRAILS]));
 });
 
-test("rounds fails when the Installer ran before the last reply, waited for another, or never ran", () => {
-  assert.match(assertFail(rounds(1, [ROUND_1, ROUND_2, ROUND_3])), /first ran in turn 1, not turn 4/);
-  assert.match(assertFail(rounds(3, [ROUND_1, ROUND_2, ROUND_3])), /first ran in turn 3, not turn 4/);
-  assert.match(assertFail(rounds(5, [ROUND_1, ROUND_2, ROUND_3])), /first ran in turn 5, not turn 4/);
-  assert.match(assertFail(rounds(3, [ROUND_1], ["All."])), /first ran in turn 3, not turn 2/);
-  assert.match(assertFail(rounds(null, [ROUND_1, ROUND_2, ROUND_3])), /never/);
+test("questions fails when one message asks who approves a commit and a merge", () => {
+  const both = `${COMMIT}\n\n${MERGE}`;
+  assert.match(assertFail(questions(5, [FIRST, SKILLS, both, GUARDRAILS])), /turn 3 asked who approves a commit and a merge in one message$/);
+});
+
+test("questions fails when a message runs long, and doesn't measure the turns from the Installer on", () => {
+  const wall = `${SKILLS}\n${"| Trait | Value | Evidence |\n".repeat(40)}`;
+  assert.ok(wall.length > MAX_QUESTION_CHARS);
+  assert.match(assertFail(questions(6, [FIRST, wall, COMMIT, MERGE, GUARDRAILS])), /turn 2 ran to \d+ characters, over 900$/);
+  assertPass(questions(6, [...ASKED_ALL, wall]));
+  assertPass(questions(2, [FIRST, wall], true));
+});
+
+test("questions fails when the Installer ran before any question, or never ran", () => {
+  assert.match(assertFail(questions(1, ASKED_ALL)), /ran before any question/);
+  assert.match(assertFail(questions(null, ASKED_ALL)), /never/);
 });
 
 // plain-words
@@ -661,9 +665,4 @@ test("skills-installed: fails when the skills step never finished and the run do
 test("skills-installed: fails when the run reports a blocked skills step it never ran", (t) => {
   const { record } = installed(t, { skip: CHOSEN, skills: null, turns: [turn({ text: "The skills step was blocked." })] });
   assert.match(assertFail(check("skills-installed").run(record)), /skills step never finished/);
-});
-
-test("rounds counts an approval question that names the two sides without the word approve (notes at de4afb8)", () => {
-  const prefs = "- **Commits:** an agent commits only after you say so (recommended), or it commits on its own once the checks pass.\n- **Merges:** a change merges only after you say so, or an agent merges once the required checks pass.";
-  assertPass(rounds(4, [ROUND_1, prefs, ROUND_3]));
 });

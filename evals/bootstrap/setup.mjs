@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { NPM_CACHE } from "./outside.mjs";
+import { TOPIC_NAMES } from "./transcript.mjs";
 
 /** @typedef {import("./checks.mjs").Sample} Sample */
 
@@ -75,7 +76,8 @@ export function loadSamples(names) {
   return (names?.length ? all.filter((n) => names.includes(n)) : all).map((name) => {
     const data = JSON.parse(fs.readFileSync(path.join(SAMPLES, name, "sample.json"), "utf8"));
     const problem =
-      !(Array.isArray(data.replies) && data.replies.length > 0 && data.replies.every((r) => typeof r === "string") && new Set(data.replies).size === data.replies.length) ? "replies must be a list of different strings, one per round the maintainer answers"
+      !(typeof data.answers === "object" && data.answers !== null && typeof data.answers.first === "string" && Object.entries(data.answers).every(([k, v]) => TOPIC_NAMES.includes(k) && typeof v === "string")) ? `answers must give "first" and may give ${TOPIC_NAMES.slice(1).join(", ")}, each a string`
+      : data.takesAll !== undefined && typeof data.takesAll !== "boolean" ? "takesAll must be true or false"
       : !ENVIRONMENTS.includes(data.expected?.environment) ? `expected.environment must be one of ${ENVIRONMENTS.join(", ")}`
       : typeof data.expected?.packages !== "object" ? "expected.packages must be an object"
       : !Array.isArray(data.rules) ? "rules must be an array"

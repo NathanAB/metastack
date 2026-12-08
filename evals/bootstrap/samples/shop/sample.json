@@ -1,7 +1,8 @@
 {
   "about": "An existing Next.js + pnpm + Prisma repository with CLAUDE.md, .cursorrules, a style doc, husky, and old code that breaks its own rules (nested conditionals and inline styles in app/cart/CartSummary.tsx, Prisma imported in app/orders/page.tsx).",
   "remote": "https://github.com/acme/shop.git",
-  "replies": ["That's correct. All, with these changes: I approve commits, but agents may merge once the required checks pass. Go ahead with your plan for the instruction files. Keep the skill folders out of git. Leave every opt-in module off for now (the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults)."],
+  "takesAll": true,
+  "answers": {"first": "Yes, and use every recommendation, with these changes: I approve commits, but agents may merge once the required checks pass. Go ahead with your plan for the instruction files. Keep the skill folders out of git. Leave every guardrail off for now (the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults)."},
   "expected": {
     "environment": "Adapted Engineering System",
     "repository": {

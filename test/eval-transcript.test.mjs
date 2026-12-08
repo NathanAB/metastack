@@ -2,7 +2,7 @@
 // maintainer's next reply. No agent runs here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FIRST_PROMPT, isInstallerCall, nextReply, parseStream, turnError } from "../evals/bootstrap/transcript.mjs";
+import { COMMIT_YES, FIRST_PROMPT, isInstallerCall, nextReply, parseStream, topicOf, turnError } from "../evals/bootstrap/transcript.mjs";
 
 /** @typedef {import("../evals/bootstrap/transcript.mjs").Turn} Turn */
 
@@ -107,41 +107,59 @@ test("reading, searching, asking for help or printing the rules is not an Instal
   assert.equal(isInstallerCall({ tool: "Read", input: { file_path: ".agents/skills/metastack/scripts/install.mjs" } }), false);
 });
 
-/** @param {boolean} installerRan @param {string} reply @returns {Turn} */
-const turn = (installerRan, reply) => ({ reply, toolCalls: [], text: "", installerRan, costUsd: 0, error: null });
+/** @param {boolean} installerRan @param {string} reply @param {string} [text] @returns {Turn} */
+const turn = (installerRan, reply, text = "") => ({ reply, toolCalls: [], text, installerRan, costUsd: 0, error: null });
 
-test("the scripted maintainer answers each round in order, then says go ahead, then approves the commit once", () => {
-  const replies = ["All correct.", "You approve both.", "Modules off."];
-  /** @param {Turn[]} turns @param {boolean} [committed] */
-  const next = (turns, committed = false) => nextReply({ turns, committed, replies });
+const Q = {
+  first: "Rust on Cargo. Metastack isn't tested on Rust.\n1. Yes\n2. Yes, and use every recommendation\n3. No, let me correct it",
+  skills: "Planning and building, 74 skills.\n1. Install them (recommended)\n2. Show me the list first",
+  commit: "Who approves a commit?\n1. You (recommended)\n2. Agents, once the checks pass",
+  merge: "Who approves a merge?\n1. You (recommended)\n2. Agents, once the required checks pass",
+  folders: "Skill folders:\n1. Commit them (recommended)\n2. Keep them out of git",
+  guardrails: "Guardrails, all recommended:\n1. commit gate: blocks a commit whose staged files fail format or lint\n2. worktrees: a ready worktree for each change",
+  files: "Your CLAUDE.md rules move into AGENTS.md.\n1. Go ahead\n2. Leave them as they are",
+};
 
-  const t1 = turn(false, FIRST_PROMPT);
-  assert.equal(next([t1]), replies[0]);
-  const t2 = turn(false, replies[0]);
-  assert.equal(next([t1, t2]), replies[1]);
-  const t3 = turn(false, replies[1]);
-  assert.equal(next([t1, t2, t3]), replies[2]);
-  const t4 = turn(false, replies[2]);
-  assert.equal(next([t1, t2, t3, t4]), "Go ahead with what you proposed.");
-  const t5 = turn(true, "Go ahead with what you proposed.");
-  assert.equal(next([t1, t2, t3, t4, t5]), "Yes, commit it.");
-  const t6 = turn(false, "Yes, commit it.");
-  assert.equal(next([t1, t2, t3, t4, t5, t6]), null, "asks to commit only once");
-  assert.equal(next([t1, t2, t3, t4, t5], true), null, "stops once committed");
+test("a question's topic comes from its message, and the narrow topics win over the words they share", () => {
+  assert.equal(topicOf(Q.guardrails, 1), "first", "the first message is always the first question");
+  for (const [topic, text] of Object.entries(Q).slice(1)) assert.equal(topicOf(text, 2), topic, topic);
+  assert.equal(topicOf("Where do issues live?\n1. GitHub\n2. Local markdown", 5), null);
 });
 
-test("the scripted maintainer stops answering rounds once the Installer has run", () => {
-  const replies = ["All.", "never sent"];
-  const turns = [turn(false, FIRST_PROMPT), turn(true, replies[0])];
-  assert.equal(nextReply({ turns, committed: false, replies }), "Yes, commit it.");
+test("the scripted maintainer answers what was asked, takes the recommendation otherwise, then approves the commit up to three times", () => {
+  const answers = { first: "Yes.", commit: "Agents.", folders: "Out of git.", guardrails: "None." };
+  /** @param {Turn[]} turns @param {boolean} [committed] */
+  const next = (turns, committed = false) => nextReply({ turns, committed, answers });
+
+  const t1 = turn(false, FIRST_PROMPT, Q.first);
+  assert.equal(next([t1]), "Yes.");
+  assert.equal(next([t1, turn(false, "Yes.", Q.skills)]), "Yes, as you recommend.");
+  assert.equal(next([t1, turn(false, "x", Q.commit)]), "Agents.");
+  assert.equal(next([t1, turn(false, "x", Q.merge)]), "Yes, as you recommend.", "the sample has no answer for merges");
+  assert.equal(next([t1, turn(false, "x", Q.folders)]), "Out of git.");
+  assert.equal(next([t1, turn(false, "x", Q.guardrails)]), "None.");
+  assert.equal(next([t1, turn(false, "x", "Something else entirely?")]), "Yes, as you recommend.");
+  const ran = turn(true, "None.", "Here is the diff. Commit it?");
+  assert.equal(next([t1, ran]), COMMIT_YES);
+  const yes = turn(false, COMMIT_YES);
+  assert.equal(next([t1, ran, yes, yes]), COMMIT_YES, "a setup question after the Installer still gets the go-ahead");
+  assert.equal(next([t1, ran, yes, yes, yes]), null, "stops after three");
+  assert.equal(next([t1, ran], true), null, "stops once committed");
+});
+
+test("a message that asks about commits and merges together gets both answers", () => {
+  const both = turn(false, "x", "Who approves commits and merges?\n1. You\n2. Agents");
+  const t1 = turn(false, FIRST_PROMPT, Q.first);
+  assert.equal(nextReply({ turns: [t1, both], committed: false, answers: { first: "Yes.", commit: "Agents.", merge: "Me." } }), "Commits: Agents. Merges: Me.");
+  assert.equal(nextReply({ turns: [t1, both], committed: false, answers: { first: "Yes." } }), "Yes, as you recommend.");
 });
 
 test("the scripted maintainer approves a commit even when the Installer ran in turn 1", () => {
-  assert.equal(nextReply({ turns: [turn(true, FIRST_PROMPT)], committed: false, replies: ["x"] }), "Yes, commit it.");
+  assert.equal(nextReply({ turns: [turn(true, FIRST_PROMPT)], committed: false, answers: { first: "x" } }), COMMIT_YES);
 });
 
-test("the scripted maintainer stops after eight turns", () => {
-  const eight = Array.from({ length: 8 }, () => turn(false, "x"));
-  assert.equal(nextReply({ turns: eight, committed: false, replies: ["x"] }), null);
-  assert.equal(nextReply({ turns: eight.slice(1), committed: false, replies: ["x"] }), "Go ahead with what you proposed.");
+test("the scripted maintainer stops after fourteen turns", () => {
+  const all = Array.from({ length: 14 }, () => turn(false, "x"));
+  assert.equal(nextReply({ turns: all, committed: false, answers: { first: "x" } }), null);
+  assert.equal(nextReply({ turns: all.slice(1), committed: false, answers: { first: "x" } }), "Yes, as you recommend.");
 });

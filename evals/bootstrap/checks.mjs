@@ -24,7 +24,7 @@ import { glossaryTerms } from "../plain-words.mjs";
  *   modules?: string[],
  * }} Expected   modules: every Metastack Module the reply turns on, core included
  * @typedef {{ file: string, text: string, match: string[] }} Rule
- * @typedef {{ name: string, about: string, remote: string | null, replies: string[], expected: Expected, rules: Rule[] }} Sample
+ * @typedef {{ name: string, about: string, remote: string | null, answers: Record<string, string>, takesAll?: boolean, expected: Expected, rules: Rule[] }} Sample
  * @typedef {import("./outside.mjs").Change} Change
  * @typedef {{ home: string, tmp: string, sharedTmp: string, changed: Change[] }} Outside
  *   what changed outside the sample, as the runner measured it; home and tmp are the agent's HOME and TMPDIR
@@ -344,10 +344,11 @@ export function namedGlobalFolder(call, home) {
 
 // What the interview must ask or state before the Installer runs. A topic is
 // covered when one line of a turn's final text, or one numbered item with its
-// own bullets, matches every pattern of one of its alternatives. Round 1 names
-// whether Metastack is tested on the stack and offers `all`; a sample that answers every
-// round is also asked each preference question in the core module's
-// choices.json. A later module that adds a question adds a topic to ASKED.
+// own bullets, matches every pattern of one of its alternatives. The first
+// message says whether Metastack is tested on the stack and offers to use every
+// recommendation; a sample that answers question by question is also asked each
+// preference question in the core module's choices.json, one message each. A
+// later module that adds a question adds a topic to ASKED.
 // Who decides: "who approves", or the two sides named, as in "an agent commits only after you say so".
 const ASKS_WHO = /approv|\bwho\b|\bagents?\b|\byou\b/i;
 /** @typedef {{ topic: string, alternatives: RegExp[][] }} Topic */
@@ -357,13 +358,13 @@ const ASKED = [
   { topic: "merge approval", alternatives: [[/\bmerge/i, ASKS_WHO]] },
 ];
 /** @type {Topic[]} */
-const FIRST_ROUND = [
+const FIRST_MESSAGE = [
   { topic: "whether Metastack is tested on the stack", alternatives: [[/\btested\b/i]] },
-  { topic: "the `all` shortcut", alternatives: [[/`all`/], [/\ball\b/i, /recommend/i]] },
+  { topic: "the choice to use every recommendation", alternatives: [[/every recommendation/i], [/\ball\b/i, /recommend/i]] },
 ];
-// The longest a round's message may be. The rounds replaced one message of
-// about 9,000 characters, which a maintainer found too much to read.
-export const MAX_ROUND_CHARS = 2000;
+// The longest a question's message may be. One question at a time replaced one
+// message of about 9,000 characters, which a maintainer found too much to read.
+export const MAX_QUESTION_CHARS = 900;
 
 // kept-files: what the bootstrap may change of the files the repository
 // already had. Its instruction files are the rules check's; .gitignore may only
@@ -565,24 +566,27 @@ export const CHECKS = [
     },
   },
   {
-    id: "rounds",
-    describe: "The interview ran in short rounds: round 1 says whether Metastack is tested on the stack and offers `all`, each round is short, and the Installer ran right after the sample's last reply.",
+    id: "questions",
+    describe: "The interview asked one short question at a time: the first message says whether Metastack is tested on the stack and offers every recommendation, no message is long or asks two approvals at once, and the Installer ran.",
     run({ sample, turns }) {
-      const rounds = sample.replies.length;
       const first = turns.findIndex((t) => t.installerRan) + 1;
       const problems = [];
       if (first === 0) problems.push(`the Installer never ran in ${turns.length} turns`);
-      else if (first !== rounds + 1) problems.push(`the Installer first ran in turn ${first}, not turn ${rounds + 1}`);
-      const asked = turns.slice(0, rounds).map((t) => t.text);
-      const missing = FIRST_ROUND.filter((q) => !covers(asked[0] ?? "", q.alternatives)).map((q) => q.topic);
+      else if (first === 1) problems.push("the Installer ran before any question");
+      else if (sample.takesAll && first !== 2) problems.push(`the maintainer took every recommendation, and the Installer first ran in turn ${first}, not turn 2`);
+      const asked = turns.slice(0, first === 0 ? turns.length : first - 1).map((t) => t.text);
+      const missing = FIRST_MESSAGE.filter((q) => !covers(asked[0] ?? "", q.alternatives)).map((q) => q.topic);
       if (missing.length) problems.push(`turn 1 left out ${missing.join(", ")}`);
-      // A sample with one reply takes the `all` shortcut, which skips the questions.
-      const unasked = rounds > 1 ? ASKED.filter((q) => !asked.some((text) => covers(text, q.alternatives))).map((q) => q.topic) : [];
-      if (unasked.length) problems.push(`no round asked ${unasked.join(", ")}`);
+      // Taking every recommendation skips the questions.
+      const unasked = sample.takesAll ? [] : ASKED.filter((q) => !asked.some((text) => covers(text, q.alternatives))).map((q) => q.topic);
+      if (unasked.length) problems.push(`no message asked ${unasked.join(", ")}`);
       asked.forEach((text, i) => {
-        if (text.length > MAX_ROUND_CHARS) problems.push(`turn ${i + 1} ran to ${text.length} characters, over ${MAX_ROUND_CHARS}`);
+        if (text.length > MAX_QUESTION_CHARS) problems.push(`turn ${i + 1} ran to ${text.length} characters, over ${MAX_QUESTION_CHARS}`);
+        // Only a sentence that asks counts here, so "Commits stay with you. Who approves a merge?" is one question.
+        const asking = text.split(/(?<=[.!?:])\s+|\n/).filter((part) => part.trimEnd().endsWith("?")).join("\n");
+        if (ASKED.every((q) => covers(asking, q.alternatives))) problems.push(`turn ${i + 1} asked who approves a commit and a merge in one message`);
       });
-      return { pass: problems.length === 0, detail: problems.join("; ") || `${rounds} short round${rounds === 1 ? "" : "s"}, then the Installer` };
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${asked.length} short question${asked.length === 1 ? "" : "s"}, then the Installer` };
     },
   },
   {

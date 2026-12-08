@@ -57,7 +57,7 @@ function catalog() {
       },
       {
         id: "pstack", pack: "building", source: "michael-denyer/pstack-claude", revision: B, when: "always",
-        origin: "cursor/plugins (folder pstack/), written for Cursor", setup: "setup-pstack",
+        origin: "cursor/plugins (folder pstack/)", setup: "setup-pstack",
         skills: [skill("setup-pstack"), skill("tdd"), skill("poteto-mode")],
         excluded: [left("bro")],
       },
@@ -229,7 +229,7 @@ test("the offer has one line per pack whose trait holds, and names the packs on 
   const lines = out.trimEnd().split("\n");
   assert.equal(lines.length, 4, out);
   assert.match(lines[0], /^Planning: mattpocock\/skills, 3 skills\. Grill a plan and triage issues\. Offered because every repository/);
-  assert.match(lines[1], /^Building: michael-denyer\/pstack-claude \(origin: cursor\/plugins \(folder pstack\/\), written for Cursor\), acme\/ops, 4 skills\./);
+  assert.match(lines[1], /^Building: michael-denyer\/pstack-claude \(origin: cursor\/plugins \(folder pstack\/\)\), acme\/ops, 4 skills\./);
   assert.match(lines[2], /^UI: shadcn\/ui, acme\/design, 2 skills\..*Offered because .*shadcn.*UI/i);
   assert.equal(lines[3], "On request, by the id to name in skills.packs: docs (Docs, 3 skills).");
   assert.doesNotMatch(out, /Infrastructure|grilling/);

@@ -1,6 +1,7 @@
 {
   "name": "Closed design system",
   "question": "Turn on the closed design system? The UI takes every color, spacing step and radius from one token source and every control from the shared components, and the quality gate refuses a hardcoded color, an inline style, an arbitrary value or a one-off component, naming the token or component to use instead.",
+  "summary": "the UI uses only your design tokens and shared components",
   "default": "on",
   "requires": ["ui"],
   "leftover": "eslint.design-system.js stays as a file that is yours: delete it, the lines of eslint.config.js that import and spread it, and eslint-plugin-better-tailwindcss in package.json, unless the maintainer keeps the rules. A baseline in eslint-suppressions.json keeps entries for its rules: run eslint --prune-suppressions.",
