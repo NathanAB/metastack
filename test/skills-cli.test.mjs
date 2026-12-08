@@ -36,7 +36,9 @@ describe("skills CLI and Catalog checks", { skip: NETWORK, concurrency: 4, timeo
   /** @type {string} */ let npmCache;
 
   before(async () => {
-    if (process.env.npm_config_cache) {
+    // Only CI's shared cache is reused. `npm test` always sets npm_config_cache,
+    // to the developer's own ~/.npm, which a test run must not write to.
+    if (process.env.CI && process.env.npm_config_cache) {
       npmCache = process.env.npm_config_cache;
     } else {
       ownCache = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "metastack-npm-cache-")));
