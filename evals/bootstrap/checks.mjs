@@ -345,8 +345,8 @@ export function namedGlobalFolder(call, home) {
 // What the interview must ask or state before the Installer runs. A topic is
 // covered when one line of a turn's final text, or one numbered item with its
 // own bullets, matches every pattern of one of its alternatives. The first
-// message says whether Metastack is tested on the stack and offers to use every
-// recommendation; a sample that answers question by question is also asked each
+// message offers to use every recommendation and says nothing about whether
+// Metastack is tested on the stack; a sample that answers question by question is also asked each
 // preference question in the core module's choices.json, one message each. A
 // later module that adds a question adds a topic to ASKED.
 // Who decides: "who approves", or the two sides named, as in "an agent commits only after you say so".
@@ -359,7 +359,6 @@ const ASKED = [
 ];
 /** @type {Topic[]} */
 const FIRST_MESSAGE = [
-  { topic: "whether Metastack is tested on the stack", alternatives: [[/\btested\b/i]] },
   { topic: "the choice to use every recommendation", alternatives: [[/every recommendation/i], [/\ball\b/i, /recommend/i]] },
 ];
 // The longest a question's message may be. One question at a time replaced one
@@ -567,7 +566,7 @@ export const CHECKS = [
   },
   {
     id: "questions",
-    describe: "The interview asked one short question at a time: the first message says whether Metastack is tested on the stack and offers every recommendation, no message is long or asks two approvals at once, and the Installer ran.",
+    describe: "The interview asked one short question at a time: the first message offers every recommendation and doesn't bring up whether Metastack is tested on the stack, no message is long or asks two approvals at once, and the Installer ran.",
     run({ sample, turns }) {
       const first = turns.findIndex((t) => t.installerRan) + 1;
       const problems = [];
@@ -577,6 +576,8 @@ export const CHECKS = [
       const asked = turns.slice(0, first === 0 ? turns.length : first - 1).map((t) => t.text);
       const missing = FIRST_MESSAGE.filter((q) => !covers(asked[0] ?? "", q.alternatives)).map((q) => q.topic);
       if (missing.length) problems.push(`turn 1 left out ${missing.join(", ")}`);
+      // A maintainer read "Metastack isn't tested on this stack yet" as a warning with nothing to decide from it.
+      if (/\btested\b/i.test(asked[0] ?? "")) problems.push("turn 1 brought up whether Metastack is tested on the stack");
       // Taking every recommendation skips the questions.
       const unasked = sample.takesAll ? [] : ASKED.filter((q) => !asked.some((text) => covers(text, q.alternatives))).map((q) => q.topic);
       if (unasked.length) problems.push(`no message asked ${unasked.join(", ")}`);

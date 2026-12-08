@@ -4,7 +4,7 @@ Metastack sets up one repository so coding agents can work on it safely: reviewe
 
 ## Metastack setup
 
-Metastack's setup here is fitted to JavaScript modules on Node with npm and no dependencies. Metastack has not run this stack end to end, so each guardrail turned on is proven in this repository instead.
+Metastack's setup here is fitted to JavaScript modules on Node with npm and no dependencies. Each guardrail turned on was proven in this repository.
 
 ## Where things are
 

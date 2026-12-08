@@ -26,6 +26,16 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - `--rules` leaves out a guardrail at once when a file Metastack manages that it relies on changed or a commit guardrail has no pre-commit hook to run, a proof leaves nothing staged, a plant inside `.git` is refused when the plan is checked, and the offer shows a note for each skill that reaches past the repository (`shadcn`, `security-audit`).
 - The skill can start from a copy installed for the whole machine. Run from outside the repository, it installs the repository's own copy with `npx skills add NathanAB/metastack -y --copy` and carries on from that copy, so every script that changes the repository still comes from the copy `skills-lock.json` records. Before, it stopped and asked the maintainer to install it.
 - `scripts/update.mjs` runs an update with no agent: it fetches the newest Metastack into the repository, runs the install script and the skills step from that copy, and leaves the change for review, or with `--commit` lands it as one commit. It commits nothing while something is unsettled: uncommitted work, an edited file Metastack manages, setup skills to run, a guardrail that stopped blocking, or leftovers of a module turned off. Each of those is named, and asking the agent to update Metastack picks up from there.
+- `scripts/fit.mjs` does the measuring a bootstrap used to do by hand, each as one command that prints JSON and changes nothing: `style` reads the code's quotes, semicolons, indent and line width for the formatter's settings, and names generated files and data folders to leave out; `format-size` asks the repository's own Prettier how many files and lines a full format would change; `baseline oxlint` and `baseline knip` turn existing findings into the config that records them; `hook commit-gate` and `hook secret-safety` print the commit checks for npm, pnpm or Yarn.
+- The interview asks one question for every missing tool ("Add oxlint, Prettier and knip?") instead of one per tool, and asks whether to format the repository after measuring it, in the words `fit.mjs format-size` prints. When formatting would make the code more than one line in ten longer, the question gives the lines it would add and recommends neither choice.
+- `--proof` takes every guardrail's plan in one call, as a list on stdin or in `.metastack/proofs.json`, which it reads and deletes. It proves each in turn, prints the seconds each took, carries on past one that is refused, and exits 1 naming how many were not proven.
+- A commit guardrail's proof ends with a harmless commit that must go through, so a hook that refuses everything is reported as broken and not recorded as proven. The seconds that commit took are recorded.
+- A check that prints a planted file's path from a subfolder still proves: the file's own name is enough.
+- The quality gate's command runs the tests last, after the dead-code check, so a quicker check fails sooner and a proof runs the tests once.
+- Secret safety no longer installs `@secretlint/secretlint-rule-preset-recommend`: secretlint 14 has those rules built in, and the separate package is deprecated.
+- The skill says how to run in a sandbox: ask once to run network and `.git/` commands outside it, and run each command plain, with nothing in front of it or piped after it.
+- The first question no longer says whether Metastack is tested on the stack, and the fitted line in `AGENTS.md` says each guardrail turned on was proven in the repository.
+- The closing report names each file of yours that bootstrap edited and the size of a reformat. A setup skill asks before it creates anything on a service others see, such as issue labels.
 
 ### Skills
 
@@ -36,6 +46,6 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 
 ### Release checks
 
-- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content 074ebbe0c8af.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 074ebbe0c8af.
-- Update check: from c239068 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 074ebbe0c8af.
+- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content a2d71e253f89.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content a2d71e253f89.
+- Update check: from 88051ab (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content a2d71e253f89.

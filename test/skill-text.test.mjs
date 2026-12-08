@@ -63,7 +63,9 @@ test("the interview asks one question per message, as numbered choices with the 
   assert.match(interview, /^## 2\. Interview, one question at a time$/m);
   assert.match(interview, /Each message asks exactly one question and nothing else: /);
   assert.match(interview, /the choices as a numbered list with your recommendation first and marked "\(recommended\)"\. The two sentences together are at most 30 words/);
-  assert.match(interview, /A question names no file, folder, command or setting, and no tool unless the choice is between tools\./);
+  assert.match(interview, /A question names no file, folder, command or setting, and no tool unless the question is which tools to add or use\./);
+  assert.match(interview, /Work out all of them before you ask, across every module turned on, and ask once/);
+  assert.match(interview, /Never one message per tool\./);
   assert.match(interview, /Where a step has a recommended way and no question below, take it and say so in one line of your closing report\. The one other question you may ask is for something these instructions didn't expect/);
   assert.match(interview, /no account of what you ran, found or will do, no "next question", no repeating or acknowledging the last answer, no evidence, nothing a later question covers\. A choice is at most eight words and ends at "\(recommended\)" when it carries that mark: no colon, clause or sentence of explanation after it\./);
   assert.deepEqual(
@@ -163,9 +165,9 @@ test("a setup skill's open question takes the recommendation when there is a cle
 test("the skill speaks to the maintainer in plain words, never Metastack's own terms", () => {
   const skill = read("SKILL.md");
   assert.match(skill, /Metastack's own terms are for these instructions, never for the maintainer\. Everything you say to the maintainer, and every file you write for the repository, uses plain words/);
-  assert.match(skill, /Never say "Engineering System", "Tested Environment" or "Adapted": say whether the stack is the one Metastack is tested on\./);
+  assert.match(skill, /Never say "Engineering System", "Tested Environment" or "Adapted"\. Whether the stack is the one Metastack is tested on goes in `AGENTS\.md`/);
   const first = read("references/bootstrap.md").split("2. **The skills.**")[0];
-  assert.match(first, /say Metastack isn't tested on this stack yet, and no more\./);
+  assert.match(first, /Say nothing here about whether Metastack is tested on this stack/);
 });
 
 test("the skill says what to do when a repository isn't what its instructions expect", () => {
