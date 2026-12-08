@@ -21,8 +21,10 @@ Set `GITHUB_TOKEN` (for example `GITHUB_TOKEN=$(gh auth token)`) if GitHub rate-
 It prints each step with the seconds since the start, then one `PASS` or `FAIL` line per check. When every check passes, its last line is the one a release records:
 
 ```
-- Update check: from 1810770 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, ...
+- Update check: from 1810770 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, ...; skill content 3f2a9c01b7de.
 ```
+
+The skill content is the `--to` folder's hash (`evals/skill-content.mjs`); the release gate refuses a line whose hash isn't this revision's.
 
 It exits 0 when every check passed, 1 when a check or a step failed, and 2 on a bad option. A full run takes about a minute.
 

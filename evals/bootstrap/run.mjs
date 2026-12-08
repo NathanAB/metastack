@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 import { CHECKS, commitsSince, runChecks } from "./checks.mjs";
 import { attributeShared, outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
 import { MIN, belowMinimum, formatReport, releaseLine, summarize } from "./report.mjs";
+import { skillContent } from "../skill-content.mjs";
 import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mjs";
 
@@ -299,6 +300,7 @@ export async function main(argv, deps = REAL) {
   const jobs = samples.flatMap((sample) => Array.from({ length: opts.runs }, (_, i) => ({ sample, run: i + 1, opts, resultsDir, workDir })));
   deps.err(`${jobs.length} runs (${samples.map((s) => s.name).join(", ")} x ${opts.runs}) on ${opts.model}, ${opts.concurrency ?? jobs.length} at once. Transcripts: ${resultsDir}\n`);
 
+  const content = skillContent(opts.skill);
   const started = deps.now();
   const results = await pool(jobs, opts.concurrency ?? jobs.length, (job) =>
     deps.runOne(job).catch(
@@ -324,7 +326,7 @@ export async function main(argv, deps = REAL) {
   deps.out(`\nResults: ${resultsFile}\n`);
   const completed = results.some((r) => r.status === "checked");
   if (!completed || belowMinimum(summary, opts.min).length) return 1;
-  deps.out(`\n${releaseLine({ results, min: opts.min, model: opts.model })}\n`);
+  deps.out(`\n${releaseLine({ results, min: opts.min, model: opts.model, content })}\n`);
   return 0;
 }
 

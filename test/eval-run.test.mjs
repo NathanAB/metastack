@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { main } from "../evals/bootstrap/run.mjs";
+import { skillContent } from "../evals/skill-content.mjs";
 import { sandboxRoot } from "./helpers.mjs";
 
 /** @typedef {import("../evals/bootstrap/run.mjs").Deps} Deps */
@@ -84,7 +85,7 @@ test("every check met exits 0, after the runs asked for", async (t) => {
   assert.match(out, /Every check met the minimum/);
   assert.equal(
     out.trimEnd().split("\n").at(-1),
-    "- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 4 runs, 2 per sample, on sonnet; samples: garden, shop.",
+    `- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 4 runs, 2 per sample, on sonnet; samples: garden, shop; skill content ${skillContent()}.`,
   );
   const [results] = fs.readdirSync(root).filter((f) => f.startsWith("metastack-bootstrap-results-"));
   const saved = JSON.parse(fs.readFileSync(path.join(root, results, "results.json"), "utf8"));

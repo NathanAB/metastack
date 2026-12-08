@@ -34,6 +34,6 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 
 ### Release checks
 
-- Routing: 8 of 9 runs passed (88.8%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop.
-- Update check: from 1810770 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths.
+- Routing: 8 of 9 runs passed (88.8%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content 89f2ac6b92b2.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 89f2ac6b92b2.
+- Update check: from 1810770 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 89f2ac6b92b2.

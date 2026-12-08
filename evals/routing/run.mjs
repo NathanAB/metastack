@@ -16,6 +16,7 @@ import { agentEnv, claudeArgs } from "../bootstrap/setup.mjs";
 import { parseStream } from "../bootstrap/transcript.mjs";
 import { buildTemplate, prepare } from "./setup.mjs";
 import { MIN, TASKS } from "./tasks.mjs";
+import { skillContent } from "../skill-content.mjs";
 
 /**
  * @typedef {import("./tasks.mjs").Task} Task
@@ -103,10 +104,10 @@ const rate = (passed, total) => (Math.floor((passed * 1000) / total) / 10).toFix
 
 /**
  * The line a release pastes into its CHANGELOG section, or null when no run completed.
- * @param {{ results: RunResult[], runs: number, model: string, min: number }} args
+ * @param {{ results: RunResult[], runs: number, model: string, min: number, content: string }} args   content: the skill content the runs used
  * @returns {string | null}
  */
-export function changelogLine({ results, runs, model, min }) {
+export function changelogLine({ results, runs, model, min, content }) {
   const done = results.filter((r) => r.status === "checked");
   if (!done.length) return null;
   const passes = (/** @type {RunResult} */ r) => r.status === "checked" && "pass" in r.checks[CHECK] && r.checks[CHECK].pass;
@@ -115,7 +116,7 @@ export function changelogLine({ results, runs, model, min }) {
     const mine = done.filter((r) => r.sample === id);
     return `${id} ${mine.filter(passes).length} of ${mine.length}`;
   });
-  return `- Routing: ${passed} of ${done.length} runs passed (${rate(passed, done.length)}%), ${runs} runs per task on ${model}, minimum ${Number((min * 100).toPrecision(12))}%; per task: ${tasks.join(", ")}.`;
+  return `- Routing: ${passed} of ${done.length} runs passed (${rate(passed, done.length)}%), ${runs} runs per task on ${model}, minimum ${Number((min * 100).toPrecision(12))}%; per task: ${tasks.join(", ")}; skill content ${content}.`;
 }
 
 /** @param {string} line */
@@ -246,6 +247,7 @@ export async function main(argv, deps = REAL) {
 
   const workDir = fs.realpathSync(fs.mkdtempSync(path.join(deps.tmp, "work-")));
   deps.err("Preparing the bootstrapped fixture (installs the Upstream Skills; needs the network)...\n");
+  const content = skillContent(opts.skill);
   const template = deps.buildTemplate({ skillDir: opts.skill, tmp: workDir });
 
   if (opts.dryRun) {
@@ -277,7 +279,7 @@ export async function main(argv, deps = REAL) {
   const summary = summarize(results);
   // Only a run that meets the minimum, per task and overall, has a line to publish.
   const met = belowMinimum(summary, opts.min, { perSample: "rate" }).length === 0;
-  const line = met ? changelogLine({ results, runs: opts.runs, model: opts.model, min: opts.min }) : null;
+  const line = met ? changelogLine({ results, runs: opts.runs, model: opts.model, min: opts.min, content }) : null;
   const { tasks, ...shown } = opts;
   fs.writeFileSync(path.join(resultsDir, "results.json"), JSON.stringify({ options: { ...shown, tasks: tasks.map((t) => t.id) }, wallMs, summary, changelog: line, runs: results }, null, 2) + "\n");
 

@@ -101,15 +101,15 @@ const passing = (sample, run) => ({ sample, run, costUsd: 0, status: "checked", 
 test("the release line states the minimum, the runs, the model and the samples when every check met it", () => {
   const results = ["shop", "ledger", "garden"].flatMap((s) => [1, 2, 3].map((n) => passing(s, n)));
   assert.equal(
-    releaseLine({ results, min: 0.8, model: "sonnet" }),
-    "- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 9 runs, 3 per sample, on sonnet; samples: garden, ledger, shop.",
+    releaseLine({ results, min: 0.8, model: "sonnet", content: "0123456789ab" }),
+    "- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 9 runs, 3 per sample, on sonnet; samples: garden, ledger, shop; skill content 0123456789ab.",
   );
   assert.match(releaseLine({ results, min: 0.955, model: "opus" }) ?? "", /the 95% minimum/);
 });
 
 test("the release line leaves error runs out and gives the range when samples ran unevenly", () => {
   const results = [passing("shop", 1), passing("shop", 2), passing("garden", 1), ...ERRORS];
-  assert.match(releaseLine({ results, min: 0.8, model: "sonnet" }) ?? "", /; 3 runs, 1 to 2 per sample, on sonnet; samples: garden, shop\.$/);
+  assert.match(releaseLine({ results, min: 0.8, model: "sonnet", content: "0123456789ab" }) ?? "", /; 3 runs, 1 to 2 per sample, on sonnet; samples: garden, shop; skill content 0123456789ab\.$/);
 });
 
 test("there is no release line when a check missed the minimum or no run completed", () => {

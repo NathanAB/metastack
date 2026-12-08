@@ -30,10 +30,10 @@ It exits 0 when every check met the minimum, 1 when one did not or when no run c
 **The release line.** When it exits 0, the last line it prints is one a release's notes can quote as it is:
 
 ```text
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 3f2a9c01b7de.
 ```
 
-The minimum is cut to a whole percent, never rounded up. The runs are the completed runs, so error runs are left out; when an error run left the samples with different counts, the runs per sample show as a range (`2 to 3`). It prints nothing of the kind when the run fails.
+The skill content is a hash of every file in the skill folder the runs installed, the CHANGELOG left out (`evals/skill-content.mjs`). The release gate recomputes it and refuses a line from a run on other content, so a change to the skill needs a new run. The minimum is cut to a whole percent, never rounded up. The runs are the completed runs, so error runs are left out; when an error run left the samples with different counts, the runs per sample show as a range (`2 to 3`). It prints nothing of the kind when the run fails.
 
 **Error runs.** A run whose agent crashed, timed out (15 minutes a turn), ended a turn without a result, or returned an error result (such as an overloaded API), and a run the runner itself failed on, says nothing about the skill. It is listed under `Errors` with its reason and left out of every pass rate and run count. Its notional cost still counts.
 

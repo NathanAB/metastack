@@ -49,7 +49,8 @@ const DEFAULT_AGENTS = ["universal", "claude-code"];
  * @typedef {{ schema: 1, cli: string, packs: Record<string, { title: string, summary: string }>, sources: Entry[], declined?: { source: string, why: string }[] }} Catalog
  * @typedef {{ source?: string, ref?: string, commit?: string, skillPath?: string, computedHash?: string, [key: string]: unknown }} LockEntry
  * @typedef {{ packs?: string[], add?: string[], drop?: string[] }} SkillChoice
- * @typedef {"kept" | "unchanged" | "install" | "move" | "remove" | "unmark"} Action
+ * @typedef {"kept" | "clash" | "unchanged" | "install" | "move" | "remove" | "unmark"} Action
+ * @typedef {{ source: string, commit: string }} Installed   what Metastack installed a skill from, as the Manifest records it
  * @typedef {{ name: string, action: Action, source?: string, revision?: string, from?: string }} Step
  * @typedef {{ steps: Step[], commands: string[][], setup: string[], marks: string[] }} Plan
  * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, stdout: string, output: string }} Run
@@ -283,10 +284,17 @@ export function offerText(c, traits, { full }) {
  * comes from the recorded choice against the new Catalog, or is null to keep
  * every marked skill the Catalog still knows. A name in `force` is installed
  * again even at its pin: the maintainer chose to take Metastack's version.
- * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[] | null, folders: string, agents?: string[], force?: string[], update?: boolean }} input
+ * `present` names the skills with a folder in some agent's skill folder;
+ * `sources` is the Manifest's record of what Metastack installed (see ours()).
+ *
+ * Metastack never replaces, marks, moves or removes a skill folder it didn't
+ * install: a folder with no lock entry, or a marked skill whose lock entry is no
+ * longer what Metastack installed. Such a name is a clash, left alone and unmarked.
+ * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[] | null, folders: string, agents?: string[], force?: string[], update?: boolean, present?: string[], sources?: Record<string, Installed> }} input
  * @returns {Plan}
  */
-export function plan({ catalog: c, marked, lock, selection, folders, agents = DEFAULT_AGENTS, force = [], update = selection === null }) {
+export function plan({ catalog: c, marked, lock, selection, folders, agents = DEFAULT_AGENTS, force = [], update = selection === null, present = [], sources }) {
+  const mineNow = ours(c, marked, lock, sources);
   const known = new Set(ownedNames(c));
   const target = selection ?? marked.filter((n) => known.has(n));
   /** @type {Step[]} */
@@ -308,6 +316,10 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
       steps.push({ name, action: "unmark" });
       continue;
     }
+    if (have ? !mineNow.has(name) : present.includes(name)) {
+      steps.push({ name, action: "clash" });
+      continue;
+    }
     if (have && lower(have.source) === lower(e.source) && (have.commit ?? have.ref) === e.revision && !force.includes(name)) {
       steps.push({ name, action: "unchanged", source: e.source, revision: e.revision });
       continue;
@@ -322,10 +334,10 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
 
   const removed = [];
   for (const name of [...marked].sort().filter((n) => !target.includes(n))) {
-    if (lock[name]) {
+    if (mineNow.has(name)) {
       steps.push({ name, action: "remove" });
       removed.push(name);
-    } else steps.push({ name, action: "unmark" });
+    } else steps.push({ name, action: lock[name] ? "clash" : "unmark" });
   }
 
   const commands = removed.length > 0 ? [["remove", "-y", "--", ...removed]] : [];
@@ -334,6 +346,31 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
   }
   const marks = steps.filter((s) => ["unchanged", "install", "move"].includes(s.action)).map((s) => s.name).sort();
   return { steps, commands, setup, marks };
+}
+
+/**
+ * The marked skills that are still Metastack's: each one's lock entry is the
+ * source and commit the Manifest records Metastack installed it from. A Manifest
+ * written before that record has only one safe answer: the lock entry is exactly
+ * the source and pin of the Catalog entry that chooses the skill now. Anything
+ * else may be the maintainer's, so it is left alone: leaving one of Metastack's
+ * own skills behind once is better than deleting a person's skill.
+ * @param {Catalog} c @param {string[]} marked @param {Record<string, LockEntry>} lock @param {Record<string, Installed> | undefined} sources
+ * @returns {Set<string>}
+ */
+export function ours(c, marked, lock, sources) {
+  return new Set(
+    marked.filter((name) => {
+      const have = lock[name];
+      if (!have) return false;
+      if (sources) {
+        const rec = sources[name];
+        return rec !== undefined && lower(rec.source) === lower(have.source ?? "") && rec.commit === (have.commit ?? have.ref);
+      }
+      const chose = c.sources.find((e) => e.skills.some((s) => s.name === name));
+      return chose !== undefined && lower(chose.source) === lower(have.source ?? "") && chose.revision === (have.commit ?? have.ref);
+    }),
+  );
 }
 
 /** Revisions in CHANGELOG order, newest first. */
@@ -411,6 +448,7 @@ const LABELS = {
   unchanged: (s) => `unchanged at ${short(s.revision ?? "")}`,
   remove: () => "removed: no longer chosen",
   kept: () => "kept as yours, so Metastack leaves it alone",
+  clash: () => "left alone: a skill folder of this name is already here, and Metastack didn't install it, so it isn't marked",
   unmark: () => "unmarked: you removed it, so Metastack no longer tracks it",
 };
 
@@ -430,7 +468,18 @@ function recordedSkills(raw) {
   if (!Array.isArray(agents) || agents.length === 0 || agents.some((a) => !Object.hasOwn(AGENT_FOLDERS, a))) {
     throw new Exit(1, `${MANIFEST}: skills.agents must list agents from ${Object.keys(AGENT_FOLDERS).join(", ")}.`);
   }
-  return { folders: r.folders, agents: /** @type {string[]} */ (agents), choice: r.choice, installed: /** @type {string[]} */ (installed) };
+  const sources = r.sources;
+  if (sources !== undefined) {
+    const valid = isObject(sources) && Object.values(sources).every((v) => isObject(v) && typeof v.source === "string" && typeof v.commit === "string");
+    if (!valid) throw new Exit(1, `${MANIFEST}: skills.sources must map each skill Metastack installed to { "source", "commit" }.`);
+  }
+  return {
+    folders: r.folders,
+    agents: /** @type {string[]} */ (agents),
+    choice: r.choice,
+    installed: /** @type {string[]} */ (installed),
+    sources: /** @type {Record<string, Installed> | undefined} */ (sources),
+  };
 }
 
 /**
@@ -522,7 +571,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
 
   for (const rel of [LOCK, ...agents.map((a) => AGENT_FOLDERS[a]), ...[...installed, ...selection].flatMap(copies)]) assertInside(repo, rel);
 
-  const mine = installed.filter((n) => lock[n]);
+  const mine = [...ours(c, installed, lock, recorded.sources)];
   const status = mine.length > 0 ? cliStatus(run, c.cli, repo) : new Map();
   const edited = mine
     .map((name) => {
@@ -552,7 +601,8 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   }
 
   const marked = installed.filter((n) => !keep.includes(n));
-  const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers });
+  const present = selection.filter((n) => copies(n).some((rel) => fs.lstatSync(path.join(repo, rel), { throwIfNoEntry: false })));
+  const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers, present, sources: recorded.sources });
 
   const saved = snapshot(repo, [LOCK, ...agents.map((a) => AGENT_FOLDERS[a])]);
   // Metastack's own skill folder, installed by `npx skills add` before this step, is ignored with the rest.
@@ -593,13 +643,18 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   }
 
   // Ignored skill folders get their .gitignore lines here, so nothing is left for the agent to add.
-  if (ignoreLines.length > 0) {
-    const gitignore = path.join(repo, ".gitignore");
-    const had = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, "utf8") : "";
-    fs.writeFileSync(gitignore, `${had}${had && !had.endsWith("\n") ? "\n" : ""}${ignoreLines.join("\n")}\n`);
-  }
+  // A folder Metastack gives up loses the lines it added, so git sees the maintainer's own skill of that name.
+  const givenUp = new Set(installed.filter((n) => !p.marks.includes(n)).flatMap(copies).map((r) => `/${r}`));
+  const gitignore = path.join(repo, ".gitignore");
+  const had = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, "utf8") : "";
+  const kept = had.split("\n").filter((l) => !givenUp.has(l)).join("\n");
+  const updated = ignoreLines.length > 0 ? `${kept}${kept && !kept.endsWith("\n") ? "\n" : ""}${ignoreLines.join("\n")}\n` : kept;
+  if (updated !== had) fs.writeFileSync(gitignore, updated);
 
-  const next = { ...manifest, skills: { folders, agents, choice, installed: p.marks } };
+  const after = readLock(repo);
+  /** @type {Record<string, Installed>} */
+  const sources = Object.fromEntries(p.marks.map((n) => [n, { source: after[n].source ?? "", commit: after[n].commit ?? after[n].ref ?? "" }]));
+  const next = { ...manifest, skills: { folders, agents, choice, installed: p.marks, sources } };
   const file = path.join(repo, MANIFEST);
   const text = JSON.stringify(next, null, 2) + "\n";
   if (fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text);
@@ -732,7 +787,8 @@ function parseArgs(argv) {
 
 /** @type {Run} */
 function runCommand(cmd, args, { cwd }) {
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, CI: "1" } });
+  // DO_NOT_TRACK: the skills CLI otherwise reports each add's source and skill names to skills.sh.
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, CI: "1", DO_NOT_TRACK: "1" } });
   return { status: r.status, stdout: r.stdout ?? "", output: (r.stdout ?? "") + (r.stderr ?? "") + (r.error ? r.error.message : "") };
 }
 

@@ -153,10 +153,10 @@ export function formatReport({ results, min, wallMs, perSample }) {
  * when one did not or no run completed. Runs are completed runs: error runs are
  * in no count. Samples ran unevenly when some ended in an error, and then the
  * runs per sample show as a range.
- * @param {{ results: RunResult[], min: number, model: string }} args
+ * @param {{ results: RunResult[], min: number, model: string, content: string }} args   content: the skill content the runs used
  * @returns {string | null}
  */
-export function releaseLine({ results, min, model }) {
+export function releaseLine({ results, min, model, content }) {
   const done = checked(results);
   if (!done.length || belowMinimum(summarize(results), min).length) return null;
   const names = [...new Set(done.map((r) => r.sample))].sort();
@@ -165,5 +165,5 @@ export function releaseLine({ results, min, model }) {
   const perSample = low === high ? `${low}` : `${low} to ${high}`;
   // Cut, never rounded up: a 95.5% minimum is not a 96% one.
   const percent = Math.floor(Number((min * 100).toPrecision(12)));
-  return `- Bootstrap evals: every check met the ${percent}% minimum across all runs, and none failed every run of a sample; ${done.length} runs, ${perSample} per sample, on ${model}; samples: ${names.join(", ")}.`;
+  return `- Bootstrap evals: every check met the ${percent}% minimum across all runs, and none failed every run of a sample; ${done.length} runs, ${perSample} per sample, on ${model}; samples: ${names.join(", ")}; skill content ${content}.`;
 }
