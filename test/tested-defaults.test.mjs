@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CHECKOUT, PACKAGE, TESTED_PACKAGE, answers } from "./helpers.mjs";
-import { applyKnownGood } from "./tested-setup.mjs";
+import { applyKnownGood, bunCacheDir } from "./tested-setup.mjs";
 
 const on = process.env.METASTACK_TESTED_ENV === "1";
 const MODULES = path.join(PACKAGE, "modules");
@@ -27,7 +27,7 @@ test(`with every default module on (${DEFAULTS.join(", ")}), the quality gate pa
     PATH: process.env.PATH,
     HOME: path.join(root, "home"),
     TMPDIR: path.join(root, "tmp"),
-    BUN_INSTALL_CACHE_DIR: path.join(root, "bun-cache"),
+    BUN_INSTALL_CACHE_DIR: bunCacheDir(root),
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_AUTHOR_NAME: "Test",

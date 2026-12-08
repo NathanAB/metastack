@@ -6,8 +6,9 @@ import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import { MANIFEST, PACKAGE, WORKFLOW, answers, fingerprint, sandbox } from "./helpers.mjs";
+import { bunCacheDir, cloneRepoWithBun, runAsync } from "./tested-setup.mjs";
 
 const MODULE = path.join(PACKAGE, "modules", "secret-safety");
 const HOOK = ".githooks/pre-commit";
@@ -108,39 +109,50 @@ test("with its tools not installed, the hook refuses the commit saying to instal
 
 const on = process.env.METASTACK_TESTED_ENV === "1";
 
-describe("secret safety with the real tools", { skip: !on && "set METASTACK_TESTED_ENV=1 to run", timeout: 300_000 }, () => {
-  /** @param {ReturnType<typeof sandbox>} sb @param {string} cmd @param {string[]} args @param {string} [input] */
-  const run = (sb, cmd, args, input) => {
-    const r = spawnSync(cmd, args, { cwd: sb.repo, env: { ...sb.env, BUN_INSTALL_CACHE_DIR: path.join(sb.root, "bun-cache") }, encoding: "utf8", input });
-    return { status: r.status, output: (r.stdout ?? "") + (r.stderr ?? "") };
-  };
+describe("secret safety with the real tools", { skip: !on && "set METASTACK_TESTED_ENV=1 to run", concurrency: 3, timeout: 300_000 }, () => {
+  /** @type {ReturnType<typeof sandbox>} */ let base;
+  /** @type {string} */ let cacheDir;
 
-  /** A Tested Environment repository with secret safety set up from the guide's starters, proven and committed. */
-  function armed(/** @type {import("node:test").TestContext} */ t) {
-    const sb = sandbox(t);
+  before(async () => {
+    const noop = /** @type {any} */ ({ after: () => {} });
+    base = sandbox(noop);
+    cacheDir = bunCacheDir(base.root);
     const fragment = JSON.parse(fs.readFileSync(path.join(MODULE, "package-fragment.json"), "utf8"));
-    sb.write("package.json", JSON.stringify({ name: "app", private: true, ...fragment }, null, 2) + "\n");
-    fs.cpSync(path.join(MODULE, "repo-owned"), sb.repo, { recursive: true });
-    sb.write(".gitignore", ".env.local\nnode_modules/\n");
-    sb.write(".env.schema", "# @defaultSensitive=true\n# ---\nAPI_TOKEN=\n");
-    const install = run(sb, "bun", ["install"]);
+    base.write("package.json", JSON.stringify({ name: "app", private: true, ...fragment }, null, 2) + "\n");
+    fs.cpSync(path.join(MODULE, "repo-owned"), base.repo, { recursive: true });
+    base.write(".gitignore", ".env.local\nnode_modules/\n");
+    base.write(".env.schema", "# @defaultSensitive=true\n# ---\nAPI_TOKEN=\n");
+    const install = await runAsync("bun", ["install"], { cwd: base.repo, env: { ...base.env, BUN_INSTALL_CACHE_DIR: cacheDir } });
     assert.equal(install.status, 0, install.output);
-    sb.commitAll("setup");
+    base.commitAll("setup");
     const repoOwned = ["AGENTS.md", CHECK, ".secretlintrc.json", ".secretlintignore"];
-    const r = sb.bootstrap({ ...withModules(["secret-safety"]), repoOwned });
+    const r = base.bootstrap({ ...withModules(["secret-safety"]), repoOwned });
     assert.equal(r.status, 0, r.output);
-    sb.git("config", "core.hooksPath", ".githooks");
-    sb.commitAll("bootstrap");
+    base.git("config", "core.hooksPath", ".githooks");
+    base.commitAll("bootstrap");
+  });
+
+  after(() => base && fs.rmSync(base.root, { recursive: true, force: true }));
+
+  /** @param {ReturnType<typeof sandbox>} sb @param {string} cmd @param {string[]} args @param {string} [input] */
+  const run = (sb, cmd, args, input) =>
+    runAsync(cmd, args, { cwd: sb.repo, env: { ...sb.env, BUN_INSTALL_CACHE_DIR: cacheDir }, input });
+
+  /** A Tested Environment repository cloned from the installed template, with secret safety armed. */
+  async function armed(/** @type {import("node:test").TestContext} */ t) {
+    const sb = sandbox(t, { install: false });
+    fs.rmSync(sb.repo, { recursive: true, force: true });
+    await cloneRepoWithBun(base.repo, sb.repo, { ...sb.env, BUN_INSTALL_CACHE_DIR: cacheDir });
     return sb;
   }
 
-  test("a staged credential is refused naming the file and what to do instead, and the Proof is recorded", (t) => {
-    const sb = armed(t);
+  test("a staged credential is refused naming the file and what to do instead, and the Proof is recorded", async (t) => {
+    const sb = await armed(t);
     const row = fs.readFileSync(path.join(MODULE, "guide.md"), "utf8").match(/^\| staged-secret \| `([^`]+)` \| .+ \| `([^`]+)` \|$/m);
     const [, file, fix] = /** @type {RegExpMatchArray} */ (row);
     const planted = `https://planted:${randomBytes(12).toString("hex")}@example.com/\n`;
     const proof = { guardrail: "secret-safety", violations: [{ kind: "staged-secret", file, planted, fix }] };
-    const r = run(sb, process.execPath, [path.join(sb.pkg, "scripts", "install.mjs"), "--proof", "-"], JSON.stringify(proof));
+    const r = await run(sb, process.execPath, [path.join(sb.pkg, "scripts", "install.mjs"), "--proof", "-"], JSON.stringify(proof));
     assert.equal(r.status, 0, r.output);
     assert.match(r.output, /Secret safety is proven: the Installer planted 1 violation and git commit refused it\./);
     const output = sb.manifest().proofs["secret-safety"].violations[0].output;
@@ -148,17 +160,17 @@ describe("secret safety with the real tools", { skip: !on && "set METASTACK_TEST
 
     sb.write("notes.txt", "nothing secret here\n");
     sb.git("add", "notes.txt");
-    const c = run(sb, "git", ["commit", "-q", "-m", "clean"]);
+    const c = await run(sb, "git", ["commit", "-q", "-m", "clean"]);
     assert.equal(c.status, 0, c.output);
   });
 
-  test("a credential or a declared secret value only the staged copy holds is refused, and so is one under a path with brackets", (t) => {
-    const sb = armed(t);
+  test("a credential or a declared secret value only the staged copy holds is refused, and so is one under a path with brackets", async (t) => {
+    const sb = await armed(t);
     const credential = () => `https://planted:${randomBytes(12).toString("hex")}@example.com/`;
     sb.write("partial.txt", `url = ${credential()}\n`);
     sb.git("add", "partial.txt");
     sb.write("partial.txt", "url = (moved to the environment)\n");
-    const partial = run(sb, "git", ["commit", "-q", "-m", "partial"]);
+    const partial = await run(sb, "git", ["commit", "-q", "-m", "partial"]);
     assert.notEqual(partial.status, 0, partial.output);
     assert.match(partial.output, /partial\.txt/);
     assert.equal(sb.read("partial.txt").toString(), "url = (moved to the environment)\n", "the working copy is left as it was");
@@ -169,26 +181,26 @@ describe("secret safety with the real tools", { skip: !on && "set METASTACK_TEST
     sb.write("config.txt", `token = ${value}\n`);
     sb.git("add", "config.txt");
     sb.write("config.txt", "token = (read from the environment)\n");
-    const declared = run(sb, "git", ["commit", "-q", "-m", "declared"]);
+    const declared = await run(sb, "git", ["commit", "-q", "-m", "declared"]);
     assert.notEqual(declared.status, 0, declared.output);
     assert.match(declared.output, /config\.txt/);
     sb.git("rm", "-q", "-f", "--cached", "config.txt");
 
     sb.write("app/[id]/page.ts", `export const u = "${credential()}"\n`);
     sb.git("add", "app/[id]/page.ts");
-    const bracket = run(sb, "git", ["commit", "-q", "-m", "bracket"]);
+    const bracket = await run(sb, "git", ["commit", "-q", "-m", "bracket"]);
     assert.notEqual(bracket.status, 0, bracket.output);
     assert.match(bracket.output, /found basic auth credential/);
   });
 
-  test("the workflow guide's way to inspect the environment prints no raw secret value", (t) => {
-    const sb = armed(t);
+  test("the workflow guide's way to inspect the environment prints no raw secret value", async (t) => {
+    const sb = await armed(t);
     const secret = randomBytes(16).toString("hex");
     sb.write(".env.local", `API_TOKEN=${secret}\n`);
     const command = sb.read(WORKFLOW).toString().match(/`(bunx varlock load --agent)`/);
     assert.ok(command, "the guide names the bunx form");
     const [bin, ...args] = command[1].split(" ");
-    const r = run(sb, bin, args);
+    const r = await run(sb, bin, args);
     assert.equal(r.status, 0, r.output);
     assert.match(r.output, /"API_TOKEN"/);
     assert.ok(!r.output.includes(secret), r.output);
