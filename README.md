@@ -1,10 +1,6 @@
 # Metastack
 
-My engineering system for coding agents, packaged so you can install it into a repository and keep it current.
-
-One skill inspects your repository, asks one round of questions, and sets up curated third-party agent skills, a workflow guide that joins them into one flow, and optional guardrails. To keep current, you run it again.
-
-> **Early release.** 0.1.0 is the first release, built against [this spec](https://github.com/NathanAB/metastack/issues/1).
+An opinionated engineering system for coding agents composed of curated skills, tools, and best practices.
 
 ## Install
 
@@ -14,23 +10,21 @@ From the root of your repository, with a clean working tree and Node 22.20 or ne
 npx skills add NathanAB/metastack
 ```
 
-Then ask your agent to bootstrap Metastack.
-
-If you work in several repositories, install it once for your machine with `npx skills add NathanAB/metastack -g`. Asking an agent to bootstrap Metastack in a repository then installs that repository's own copy first, so each repository still records the revision it is on.
+Then invoke the `metastack` skill.
 
 ## Why I built it
 
 For about a year I've been working out the best engineering system I can for coding agents, through a lot of trial and error. I work on several projects at once, and my setup was a mess. I'd improve a hook in one repository and never carry it to the others. Metastack is the one place I improve it now, and each repository picks up the change with an update.
 
-I'm not trying to reinvent the wheel. Most of what Metastack installs was written by other people. I don't claim to know best, but I've hit enough problems to hold an opinion on what a good starting point looks like. If you haven't had the time to work all of this out yourself, you can start from where I've got to.
+I'm not trying to reinvent the wheel. Most of what Metastack installs was written by other people. I don't claim to know best, but I've hit enough problems to hold an opinion on what a good starting point looks like.
 
 ## Who it's for
 
-Engineers who run two or three agents at a time and stay involved in what they build. It is not a software factory. If you want to start hundreds of agents and come back when they're finished, this is the wrong tool.
+Software engineers who run up to a handful of agents at a time and stay involved in what they build. It is not a software factory. If you want to run hundreds of hands-off agents, this is not for you.
 
-A new repository is the best fit. An existing one works when it has little or no agent setup, since bootstrap keeps your instruction files, hook runner and skills. If you've already built an agent setup of your own, skip it.
+A new repository is the best fit. An existing one works when it has little or no agent setup, since bootstrap keeps your instruction files, hook runner and skills. If you've already built a sophisticated agent setup of your own, skip it.
 
-You also have to agree with my approach. Your preferences are interview answers and every guardrail is optional, but the overall flow is mine, and I'll keep changing it as I learn what works.
+You also have to agree with my approach. Your preferences are interview answers and every guardrail is optional, but the overall flow is mine, and I'll keep updating it as I learn what does and doesn't work.
 
 ## What you get
 
