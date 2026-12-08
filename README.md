@@ -14,7 +14,9 @@ From the root of your repository, with a clean working tree and Node 22.20 or ne
 npx skills add NathanAB/metastack
 ```
 
-Then ask your agent to bootstrap Metastack. To update, run `npx skills update metastack` and ask your agent to update Metastack.
+Then ask your agent to bootstrap Metastack.
+
+If you work in several repositories, install it once for your machine with `npx skills add NathanAB/metastack -g`. Asking an agent to bootstrap Metastack in a repository then installs that repository's own copy first, so each repository still records the revision it is on.
 
 ## Why I built it
 
@@ -49,6 +51,14 @@ You also have to agree with my approach. Your preferences are interview answers 
 A worktree module adds one command to create a ready-to-use worktree and one to remove finished ones safely.
 
 ## Updates
+
+From the repository root, with a clean working tree:
+
+```sh
+node .agents/skills/metastack/scripts/update.mjs
+```
+
+It fetches the newest Metastack, applies it and leaves the change for you to review. Add `--commit` to land it as one commit. No agent is needed, so a script or a scheduled job can run it. When something needs a decision, such as a managed file you edited, it stops without committing and says what to settle; asking your agent to update Metastack picks up from there.
 
 An update lands as one commit you can review and revert. It replaces the files Metastack manages and never changes the ones fitted to your repository. If you edited a managed file, it stops and asks which version to keep. Everything lives inside the repository, and Metastack never touches your global agent configuration.
 
