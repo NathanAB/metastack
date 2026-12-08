@@ -40,7 +40,7 @@ class Exit extends Error {
 function unsettled(installer, skills) {
   const needs = [];
   const stopped = installer.split("\n").filter((l) => / no longer blocks /.test(l));
-  if (stopped.length > 0) needs.push(`a Guardrail stopped blocking and is no longer enforced:\n${stopped.map((l) => `    ${l.trim()}`).join("\n")}`);
+  if (stopped.length > 0) needs.push(`a guardrail stopped blocking and is no longer enforced:\n${stopped.map((l) => `    ${l.trim()}`).join("\n")}`);
   if (/^Leftovers of modules turned off/m.test(installer)) needs.push("a module was turned off and left files or lines to clear (listed above)");
   const setup = skills.match(/^Run these setup skills now: (.+)$/m);
   if (setup) needs.push(`setup skills to run: ${setup[1]}`);
@@ -73,12 +73,12 @@ export function update({ repo, folder, commit, env, log, fetch, node }) {
 
     const installer = node(`${folder}/scripts/install.mjs`, []);
     if (installer.output.trim()) log(installer.output.trimEnd());
-    if (installer.status === 3) throw new Exit(3, `an edited Managed File needs a choice, shown above. Nothing is applied or committed; the fetched Metastack is in the working tree.\n${ASK}\nOr settle it yourself: run node ${folder}/scripts/install.mjs with --take <path> or --keep <path> for each file, then node ${folder}/scripts/skills.mjs apply, and commit the result.`);
-    if (installer.status !== 0) throw new Exit(1, `the Installer failed (exit ${installer.status}), shown above. Nothing is committed.`);
+    if (installer.status === 3) throw new Exit(3, `a file Metastack manages was edited and needs a choice, shown above. Nothing is applied or committed; the fetched Metastack is in the working tree.\n${ASK}\nOr settle it yourself: run node ${folder}/scripts/install.mjs with --take <path> or --keep <path> for each file, then node ${folder}/scripts/skills.mjs apply, and commit the result.`);
+    if (installer.status !== 0) throw new Exit(1, `the install script failed (exit ${installer.status}), shown above. Nothing is committed.`);
 
     const skills = node(`${folder}/scripts/skills.mjs`, ["apply"]);
     if (skills.output.trim()) log(skills.output.trimEnd());
-    if (skills.status !== 0) throw new Exit(1, `the skills step failed (exit ${skills.status}), shown above. Nothing is committed; the Installer's changes are in the working tree. The tree was clean before this ran, so to start over, discard the working-tree changes and run this command again once it can reach the network.`);
+    if (skills.status !== 0) throw new Exit(1, `the skills step failed (exit ${skills.status}), shown above. Nothing is committed; the install script's changes are in the working tree. The tree was clean before this ran, so to start over, discard the working-tree changes and run this command again once it can reach the network.`);
 
     const after = revision();
     if (!git("status", "--porcelain", "--untracked-files=all").trim()) {

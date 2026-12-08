@@ -1,6 +1,6 @@
 # Workflow guide
 
-This file is a Metastack Managed File. An Update replaces it, so don't edit it here. To change how this repository works, edit the root map or another Repo-owned File. If you must change this file, the next Update stops on your edit and lets you keep your version as a Repo-owned File.
+Metastack manages this file. A Metastack update replaces it, so don't edit it here. To change how this repository works, edit `AGENTS.md` or another file that is yours. If you must change this file, the next update stops on your edit and lets you keep your version as your own file.
 
 ## How work moves
 
@@ -14,6 +14,7 @@ This file is a Metastack Managed File. An Update replaces it, so don't edit it h
 The planning skills own what to build and why. pstack owns how it is built and proved. Where both have a habit for the same moment, this rule wins:
 
 - **Specs and tickets say what, not how.** A spec holds outcomes a person can observe, policies with their reasons, and risks written as what must never happen. A ticket's criteria are outcomes a reviewer can check from outside the code. Library versions, settings, file names and test cases stay out: the build chooses them. This wins over a planning skill that asks for more.
+- **Glossary terms are for builders.** The glossary names things for the people and agents building this product: use its terms in code, tests, issues and decision records. Anything a user of the product reads uses plain words: page copy, error messages, a README's pitch, a changelog. When the product is a tool an agent runs for someone, that person is its user too.
 {{metastack:joins}}
 
 ## Size the ceremony to the risk
@@ -35,7 +36,7 @@ The planning skills own what to build and why. pstack owns how it is built and p
 
 ## Skills only the maintainer can start
 
-The Harness hides these skills from you, so you can't run them. When one fits the moment, tell the maintainer its exact command and why it fits now, then wait for them to type it.
+Your coding agent hides these skills from you, so you can't run them. When one fits the moment, tell the maintainer its exact command and why it fits now, then wait for them to type it.
 
 {{metastack:user-only-skills}}
 
@@ -46,4 +47,4 @@ The Harness hides these skills from you, so you can't run them. When one fits th
 
 ## When a rule and a tool disagree
 
-The tool wins. A rule that matters is enforced by a check, and the root map lists which check enforces it.
+The tool wins. A rule that matters is enforced by a check, and `AGENTS.md` lists which check enforces it.

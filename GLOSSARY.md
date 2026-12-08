@@ -2,6 +2,8 @@
 
 An **Engineering System** for agentic software development that a maintainer installs into one repository and keeps current: curated **Upstream Skills**, a workflow guide, and optional **Guardrails** that are each proven to block.
 
+These terms are internal. They name things for the people and agents building Metastack: use them in code, tests, issues, decision records and the skill's own instructions. Nothing a user of Metastack reads uses them: what the scripts print, what the skill says to a maintainer, a file written into a repository, the changelog and the README all use plain words. `test/plain-words.test.mjs` lists each term with the words to use in its place.
+
 ## Language
 
 ### The product

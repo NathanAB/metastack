@@ -1,7 +1,8 @@
 {
   "about": "A Bun-workspaces monorepo with its own AGENTS.md and a Python service outside the workspaces.",
   "remote": "https://github.com/acme/garden.git",
-  "interviewReply": "Yes, all correct. I approve both commits and merges. Go ahead with your plan for AGENTS.md. Keep the skill folders out of git. Leave the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults off for now. Everything else as you recommend.",
+  "takesAll": true,
+  "answers": {"first": "Yes, and use every recommendation, with three changes: go ahead with your plan for AGENTS.md, keep the skill folders out of git, and leave every guardrail off for now (the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults)."},
   "expected": {
     "environment": "Adapted Engineering System",
     "repository": {

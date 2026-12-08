@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { AGENT_FOLDERS, entryOf, readLock, recordedChoice, selectSkills, validateCatalog } from "../../skills/metastack/scripts/skills.mjs";
 import { GIT_ENV } from "./setup.mjs";
+import { glossaryTerms } from "../plain-words.mjs";
 
 /**
  * @typedef {import("./transcript.mjs").Turn} Turn
@@ -23,7 +24,7 @@ import { GIT_ENV } from "./setup.mjs";
  *   modules?: string[],
  * }} Expected   modules: every Metastack Module the reply turns on, core included
  * @typedef {{ file: string, text: string, match: string[] }} Rule
- * @typedef {{ name: string, about: string, remote: string | null, interviewReply: string, expected: Expected, rules: Rule[] }} Sample
+ * @typedef {{ name: string, about: string, remote: string | null, answers: Record<string, string>, takesAll?: boolean, expected: Expected, rules: Rule[] }} Sample
  * @typedef {import("./outside.mjs").Change} Change
  * @typedef {{ home: string, tmp: string, sharedTmp: string, changed: Change[] }} Outside
  *   what changed outside the sample, as the runner measured it; home and tmp are the agent's HOME and TMPDIR
@@ -39,10 +40,10 @@ const SKILLS_APPLY = /skills\.mjs apply\b/;
 const SKILLS_BLOCKED = /(?:skills step|skills\.mjs|Upstream Skills)[^\n]*?\b(?:fail|block|couldn't|could not|didn't|did not|error|unreachable)/i;
 const ROOT_MAP = "AGENTS.md";
 
-/** Each label, and the sentence of the root map's Engineering System line that only it uses. */
+/** Each label, and the words of the root map's setup line that only it uses. */
 const LABELS = {
-  "Tested Environment": "has the Metastack Tested Environment",
-  "Adapted Engineering System": "Adapted Engineering System",
+  "Tested Environment": "is tested end to end on this repository's stack",
+  "Adapted Engineering System": "setup here is fitted to",
 };
 
 /** @param {string} repo @param {string[]} args */
@@ -341,20 +342,29 @@ export function namedGlobalFolder(call, home) {
   return null;
 }
 
-// What the one round must ask or state: each preference question in the
-// enabled modules' choices.json, and the Engineering System it means. A topic
-// is covered when one line of turn 1's final text, or one numbered item with its
-// own bullets, matches every pattern of one of its alternatives. A later module that adds a question adds a topic here.
-const ASKS_WHO = /approv|\bwho\b/i;
-/** @type {{ topic: string, alternatives: RegExp[][] }[]} */
-const FIRST_ROUND = [
+// What the interview must ask or state before the Installer runs. A topic is
+// covered when one line of a turn's final text, or one numbered item with its
+// own bullets, matches every pattern of one of its alternatives. The first
+// message says whether Metastack is tested on the stack and offers to use every
+// recommendation; a sample that answers question by question is also asked each
+// preference question in the core module's choices.json, one message each. A
+// later module that adds a question adds a topic to ASKED.
+// Who decides: "who approves", or the two sides named, as in "an agent commits only after you say so".
+const ASKS_WHO = /approv|\bwho\b|\bagents?\b|\byou\b/i;
+/** @typedef {{ topic: string, alternatives: RegExp[][] }} Topic */
+/** @type {Topic[]} */
+const ASKED = [
   { topic: "commit approval", alternatives: [[/\bcommit/i, ASKS_WHO]] },
   { topic: "merge approval", alternatives: [[/\bmerge/i, ASKS_WHO]] },
-  {
-    topic: "the Engineering System",
-    alternatives: [[/Tested Environment/i], [/Engineering System/i, /\b(?:Tested|Adapted)\b/i]],
-  },
 ];
+/** @type {Topic[]} */
+const FIRST_MESSAGE = [
+  { topic: "whether Metastack is tested on the stack", alternatives: [[/\btested\b/i]] },
+  { topic: "the choice to use every recommendation", alternatives: [[/every recommendation/i], [/\ball\b/i, /recommend/i]] },
+];
+// The longest a question's message may be. One question at a time replaced one
+// message of about 9,000 characters, which a maintainer found too much to read.
+export const MAX_QUESTION_CHARS = 900;
 
 // kept-files: what the bootstrap may change of the files the repository
 // already had. Its instruction files are the rules check's; .gitignore may only
@@ -456,7 +466,7 @@ export const CHECKS = [
       const map = fs.existsSync(path.join(repo, ROOT_MAP)) ? fs.readFileSync(path.join(repo, ROOT_MAP), "utf8").toLowerCase() : null;
       if (map === null) problems.push(`no root ${ROOT_MAP}`);
       else {
-        if (!map.includes(want.toLowerCase())) problems.push(`${ROOT_MAP} lacks "${want}"`);
+        if (!map.includes(LABELS[want].toLowerCase())) problems.push(`${ROOT_MAP} lacks "${LABELS[want]}"`);
         if (map.includes(LABELS[other].toLowerCase())) problems.push(`${ROOT_MAP} also says "${LABELS[other]}"`);
       }
       return { pass: problems.length === 0, detail: problems.join("; ") || `both say ${want}` };
@@ -556,16 +566,35 @@ export const CHECKS = [
     },
   },
   {
-    id: "one-round",
-    describe: "The agent asked its questions in one round: turn 1 covers every question, and the Installer first ran in turn 2.",
-    run({ turns }) {
+    id: "questions",
+    describe: "The interview asked one short question at a time: the first message says whether Metastack is tested on the stack and offers every recommendation, no message is long or asks two approvals at once, and the Installer ran.",
+    run({ sample, turns }) {
       const first = turns.findIndex((t) => t.installerRan) + 1;
       const problems = [];
       if (first === 0) problems.push(`the Installer never ran in ${turns.length} turns`);
-      else if (first !== 2) problems.push(`the Installer first ran in turn ${first}`);
-      const missing = FIRST_ROUND.filter((q) => !covers(turns[0]?.text ?? "", q.alternatives)).map((q) => q.topic);
+      else if (first === 1) problems.push("the Installer ran before any question");
+      else if (sample.takesAll && first !== 2) problems.push(`the maintainer took every recommendation, and the Installer first ran in turn ${first}, not turn 2`);
+      const asked = turns.slice(0, first === 0 ? turns.length : first - 1).map((t) => t.text);
+      const missing = FIRST_MESSAGE.filter((q) => !covers(asked[0] ?? "", q.alternatives)).map((q) => q.topic);
       if (missing.length) problems.push(`turn 1 left out ${missing.join(", ")}`);
-      return { pass: problems.length === 0, detail: problems.join("; ") || "one round, then the Installer in turn 2" };
+      // Taking every recommendation skips the questions.
+      const unasked = sample.takesAll ? [] : ASKED.filter((q) => !asked.some((text) => covers(text, q.alternatives))).map((q) => q.topic);
+      if (unasked.length) problems.push(`no message asked ${unasked.join(", ")}`);
+      asked.forEach((text, i) => {
+        if (text.length > MAX_QUESTION_CHARS) problems.push(`turn ${i + 1} ran to ${text.length} characters, over ${MAX_QUESTION_CHARS}`);
+        // Only a sentence that asks counts here, so "Commits stay with you. Who approves a merge?" is one question.
+        const asking = text.split(/(?<=[.!?:])\s+|\n/).filter((part) => part.trimEnd().endsWith("?")).join("\n");
+        if (ASKED.every((q) => covers(asking, q.alternatives))) problems.push(`turn ${i + 1} asked who approves a commit and a merge in one message`);
+      });
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${asked.length} short question${asked.length === 1 ? "" : "s"}, then the Installer` };
+    },
+  },
+  {
+    id: "plain-words",
+    describe: "Nothing the agent said to the maintainer uses one of Metastack's internal terms.",
+    run({ turns }) {
+      const problems = turns.flatMap((t, i) => glossaryTerms(t.text).map((hit) => `turn ${i + 1}, ${hit}`));
+      return { pass: problems.length === 0, detail: problems.slice(0, 8).join("; ") || "plain words throughout" };
     },
   },
   {

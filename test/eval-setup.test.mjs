@@ -47,7 +47,7 @@ test("a sample copy holds the sample committed, its remote, and the skill instal
 test("the notes sample turns an optional module on, in a repository with no dependencies to install", () => {
   const [notes] = loadSamples(["notes"]);
   assert.deepEqual(notes.expected.modules, ["core", "worktree"]);
-  assert.match(notes.interviewReply, /Turn worktrees on/);
+  assert.match(notes.answers.guardrails, /Only worktrees/);
   const pkg = JSON.parse(fs.readFileSync(path.join(SAMPLES, "notes", "repo", "package.json"), "utf8"));
   assert.deepEqual([pkg.dependencies, pkg.devDependencies], [undefined, undefined]);
 });

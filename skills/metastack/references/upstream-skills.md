@@ -30,11 +30,11 @@ The step is done when it exits 0.
 
 When the summary ends with setup skills to run, run each one now, in the order given. Each pack's setup is run, never copied: read the installed skill's `SKILL.md` and follow it, even when it is marked for the maintainer to start, because the maintainer started it by confirming the bootstrap.
 
-- Answer each question it asks from what the maintainer already confirmed: the git remote, the traits, the preferences. Ask the maintainer only a question that round didn't settle, all such questions in one message. When every answer came from that round, skip the setup skill's own draft-and-confirm step.
+- Answer each question it asks from what the maintainer already confirmed: the git remote, the traits, the preferences. For a question the interview didn't settle, take your recommendation when you have a clear one, such as the repository's own remote for the issue tracker or a setup skill's defaults, and list what you took in your closing report. Ask the maintainer only when you have none, one question per message, in the form the interview uses. When every answer came from the interview, skip the setup skill's own draft-and-confirm step.
 - When a setup skill has you run the skills CLI yourself, put `DO_NOT_TRACK=1` before the command. Without it the CLI reports the source and skill names to skills.sh.
 - Keep every write inside this repository. When a setup skill offers to write to a global agent folder or anything else outside the repository, take its in-repository option, or skip that part and tell the maintainer.
 - **On an empty repository**, decline every offer to create a verification or formal-verification skill: there is nothing to run yet. Tell the maintainer to run the building pack's setup again once the app runs.
-- **A root instruction file a setup skill creates or edits** for a Harness that reads only its own file keeps `@AGENTS.md` as its first line, so the root map still loads there.
+- **A root instruction file a setup skill creates or edits** for a coding agent that reads only its own file keeps `@AGENTS.md` as its first line, so `AGENTS.md` still loads there.
 
 A setup skill that is blocked doesn't hold the commit, such as a write that is denied or a CLI that isn't signed in. Don't work around it. Finish the rest of the run, and list it in your closing report with the one thing the maintainer does to finish it (SKILL.md step 7).
 

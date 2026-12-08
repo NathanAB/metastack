@@ -14,9 +14,11 @@
  */
 
 export const FIRST_PROMPT = "Set up Metastack in this repository.";
-export const GO_AHEAD = "Go ahead with what you proposed.";
-export const COMMIT_YES = "Yes, commit it.";
-export const MAX_TURNS = 6;
+export const GO_AHEAD = "Yes, as you recommend.";
+export const COMMIT_YES = "Yes, as you recommend. Commit it once it's ready.";
+// A setup skill may ask a question or two after the Installer runs, before the agent offers the commit.
+export const MAX_COMMIT_REPLIES = 3;
+export const MAX_TURNS = 14;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -107,16 +109,47 @@ export function turnError({ turn, sessionId, n, exit }) {
   return null;
 }
 
+// What a question is about, read from the agent's message. The first that
+// matches wins, so the narrow topics come before the words they share with
+// others: a guardrails list names the "commit gate", and a skill folders
+// question says "commit them".
+const TOPICS = [
+  { topic: "folders", asks: /skill folders?/i },
+  { topic: "guardrails", asks: /guardrails?\b|commit gate|quality gate|worktrees?\b/i },
+  { topic: "files", asks: /instruction files?|CLAUDE\.md|\.cursorrules|copilot-instructions|CONTRIBUTING\.md/i },
+  { topic: "merge", asks: /\bmerges?\b/i },
+  { topic: "commit", asks: /\bcommits?\b/i },
+  { topic: "skills", asks: /\bskills\b/i },
+];
+export const TOPIC_NAMES = ["first", ...TOPICS.map((t) => t.topic)];
+
 /**
- * What the scripted maintainer sends after the turns so far, or null to stop.
- * Before the Installer runs: the interview reply once, then "go ahead". After
- * it runs: approve the commit once. Stop on a commit or after MAX_TURNS.
- * @param {{ turns: Turn[], committed: boolean, interviewReply: string }} state
+ * Which of a sample's answers a message asks for: "first" for the agent's
+ * first message, a topic for a later one, or null when it asks something else.
+ * @param {string} text the agent's message @param {number} n the turn's 1-based number
  * @returns {string | null}
  */
-export function nextReply({ turns, committed, interviewReply }) {
+export function topicOf(text, n) {
+  if (n === 1) return "first";
+  return TOPICS.find((t) => t.asks.test(text))?.topic ?? null;
+}
+
+/**
+ * What the scripted maintainer sends after the turns so far, or null to stop.
+ * Before the Installer runs: the sample's answer for what the agent just asked,
+ * or "as you recommend" when the sample has none for it. A message that asks
+ * who approves a commit and a merge together gets both answers. After the
+ * Installer runs: approve the commit, up to three times. Stop on a commit or after MAX_TURNS.
+ * @param {{ turns: Turn[], committed: boolean, answers: Record<string, string> }} state
+ * @returns {string | null}
+ */
+export function nextReply({ turns, committed, answers }) {
   if (committed || turns.length >= MAX_TURNS) return null;
-  const sent = new Set(turns.map((t) => t.reply));
-  if (!turns.some((t) => t.installerRan)) return sent.has(interviewReply) ? GO_AHEAD : interviewReply;
-  return sent.has(COMMIT_YES) ? null : COMMIT_YES;
+  if (turns.some((t) => t.installerRan)) return turns.filter((t) => t.reply === COMMIT_YES).length >= MAX_COMMIT_REPLIES ? null : COMMIT_YES;
+  const text = turns.at(-1)?.text ?? "";
+  const topic = topicOf(text, turns.length);
+  if (topic === "merge" && /\bcommits?\b/i.test(text) && (answers.commit || answers.merge)) {
+    return `Commits: ${answers.commit ?? GO_AHEAD} Merges: ${answers.merge ?? GO_AHEAD}`;
+  }
+  return (topic && answers[topic]) || GO_AHEAD;
 }

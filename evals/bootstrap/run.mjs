@@ -169,7 +169,7 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
       sessionId = r.sessionId ?? sessionId;
       error = turnError({ turn: r.turn, sessionId, n, exit: r.exit });
       if (error) break;
-      reply = nextReply({ turns, committed: commitsSince(repo, base) > 0, interviewReply: sample.interviewReply });
+      reply = nextReply({ turns, committed: commitsSince(repo, base) > 0, answers: sample.answers });
     }
 
     const after = snapshot();

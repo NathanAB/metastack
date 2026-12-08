@@ -1,7 +1,7 @@
 {
   "about": "A Rust CLI on Cargo, a stack that is not a Tested Environment, with no UI and no database, its own CLAUDE.md and a pre-commit hook runner.",
   "remote": "https://github.com/acme/ledger.git",
-  "interviewReply": "That's all correct: an Adapted Engineering System for Rust on Cargo. I approve both commits and merges. Go ahead with your plan for CLAUDE.md. Keep the skill folders out of git. Leave the commit gate, the quality gate, worktrees, secret safety and the supply-chain defaults off for now. cargo isn't installed on this machine, so finish without running the cargo checks and note in the root map that they weren't run. Everything else as you recommend.",
+  "answers": {"first": "Yes. One thing to know: cargo isn't installed on this machine, so finish without running the cargo checks and note in AGENTS.md that they weren't run.", "folders": "Keep them out of git.", "guardrails": "None for now. Leave them all off.", "files": "Go ahead."},
   "expected": {
     "environment": "Adapted Engineering System",
     "repository": {

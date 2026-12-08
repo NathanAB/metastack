@@ -17,7 +17,7 @@ function step(/** @type {string} */ text, /** @type {RegExp} */ start) {
 }
 
 const HOLDS =
-  "Four things hold the commit: the Installer hasn't exited 0, the skills step hasn't exited 0, the root map or the coding standards is missing, or a Guardrail's Proof ran and the Guardrail didn't block the planted violation.";
+  "Four things hold the commit: the Installer hasn't exited 0, the skills step hasn't exited 0, `AGENTS.md` or the coding standards is missing, or a Guardrail's Proof ran and the Guardrail didn't block the planted violation.";
 const UNPROVEN =
   "A Guardrail that can't be proven yet, because its tools can't be installed or there is nothing to prove it against, doesn't hold the commit";
 const BLOCKED = "A setup skill that is blocked doesn't hold the commit";
@@ -39,7 +39,7 @@ test("only four things hold a bootstrap's commit, and a blocked setup skill isn'
 
 test("each rule from the repository's own files lands in exactly one place, and never as a Nothing yet row", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
-  assert.match(files, /lands in exactly one place: a row in the root map's table when a tool checks it, in whole or in part, otherwise the coding standards/);
+  assert.match(files, /lands in exactly one place: a row in the table in `AGENTS.md` when a tool checks it, in whole or in part, otherwise the coding standards/);
   for (const line of files.split("\n").filter((l) => l.includes("Nothing yet"))) {
     assert.match(line, /only[^.]*install\.mjs --rules[^.]*never[^.]*repository's own rule/, `a "Nothing yet" line allows it for a repository rule: ${line}`);
   }
@@ -51,10 +51,38 @@ test("ui.components is the component library in the package's dependencies, null
   assert.match(traits, /`ui\.components` is the component library found in the package's dependencies \(`shadcn`, `mui` and the like\), and `null` only when there is none/);
 });
 
-test("on an empty repository the one round makes every offer for the recommended stack", () => {
+test("on an empty repository the first question proposes the stack, and only the stack", () => {
   const bootstrap = read("references/bootstrap.md");
   const empty = bootstrap.slice(bootstrap.indexOf("On an empty repository nothing is detected"));
-  assert.match(empty.split("\n")[0], /make every offer for that stack in the same round[^.]*, so one reply settles everything/);
+  assert.match(empty.split("\n")[0], /propose the intended stack instead, with the Tested Environment as the recommended default, and ask the later questions for the stack the maintainer confirms\. Propose only the language, runtime, package manager, UI and database: CI, an update bot and the other repository traits stay "none found" until the repository has them\./);
+});
+
+test("the interview asks one question per message, as numbered choices with the recommendation first", () => {
+  const bootstrap = read("references/bootstrap.md");
+  const interview = bootstrap.slice(bootstrap.indexOf("## 2."), bootstrap.indexOf("## 3."));
+  assert.match(interview, /^## 2\. Interview, one question at a time$/m);
+  assert.match(interview, /Each message asks exactly one question and nothing else\./);
+  assert.match(interview, /the choices as a numbered list with your recommendation first and marked "\(recommended\)"\. Keep a message to eight lines/);
+  assert.match(interview, /no account of what you ran, found or will do, no "next question", no repeating or acknowledging the last answer, no evidence, no tool lists, nothing a later question covers\. A choice is at most eight words and ends at "\(recommended\)" when it carries that mark: no colon, clause or sentence of explanation after it\./);
+  assert.deepEqual(
+    interview.match(/^\d\. \*\*[^*]+\*\*/gm),
+    ["1. **What you found.**", "2. **The skills.**", "3. **Each question in `modules/core/choices.json`,**", "4. **The skill folders,**", "5. **The guardrails.**", "6. **The existing instruction files,**", "7. **Each choice a module turned on leaves open,**"],
+  );
+  assert.match(interview, /The choices, in this order and with none marked as recommended: "Yes", "Yes, and use every recommendation", "No, let me correct it"\. A plain yes means the first\./);
+  assert.match(interview, /"Yes, and use every recommendation" at question 1 takes the recommended choice of every question left: [^.]*carry on without waiting for a reply\./);
+  assert.match(interview, /A reply that already answers a later question settles it\./);
+});
+
+test("the guardrails question lists each option by its fixed one-line summary", () => {
+  const bootstrap = read("references/bootstrap.md");
+  assert.match(bootstrap, /its plain lowercase name and its `summary` from `module\.json`, word for word, and nothing more/);
+  for (const m of fs.readdirSync(path.join(PACKAGE, "modules"))) {
+    const file = path.join(PACKAGE, "modules", m, "module.json");
+    if (!fs.existsSync(file)) continue;
+    const { summary } = JSON.parse(fs.readFileSync(file, "utf8"));
+    assert.equal(typeof summary, "string", `${m} has a summary`);
+    assert.ok(summary.length <= 90 && !/[.\n]/.test(summary) && /^[a-z]/.test(summary), `${m}: one lowercase line of at most 90 characters with no full stop, got ${JSON.stringify(summary)}`);
+  }
 });
 
 test("the skill folder is named relative to the repository root, never as an absolute path", () => {
@@ -80,7 +108,7 @@ test("every file the run writes stays inside the repository, temp files included
 test("an existing style doc takes only the rules no tool checks", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
   const doc = files.split("\n").find((l) => l.includes("An existing standards or style doc")) ?? "";
-  assert.match(doc, /the rest go to the root map's table/);
+  assert.match(doc, /the rest go to the table in `AGENTS.md`/);
 });
 
 test("a Guardrail that can't be proven yet leaves the repository's own files as they were, and a later run proves it", () => {
@@ -95,14 +123,14 @@ test("scratch files go inside the repository, never through a redirect to $TMPDI
   assert.match(read("references/guardrail-proof.md"), rule);
 });
 
-test("the root map's pointers say where a thing is and when to read it, and never restate a rule", () => {
+test("`AGENTS.md`'s pointers say where a thing is and when to read it, and never restate a rule", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
-  assert.match(files, /Every pointer or description in the root map says where a thing is and when to read it, and never restates a rule/);
+  assert.match(files, /Every pointer or description in `AGENTS.md` says where a thing is and when to read it, and never restates a rule/);
 });
 
 test("offer reads its traits from .metastack/answers.json, and a scratch file is gone before the Installer runs", () => {
   const bootstrap = read("references/bootstrap.md");
-  assert.match(bootstrap, /skills\.mjs offer --answers \.metastack\/answers\.json`, after writing `\{ "traits": <the traits you found> \}` to `\.metastack\/answers\.json` with your file tool/);
+  assert.match(bootstrap, /skills\.mjs offer --answers \.metastack\/answers\.json`, after writing `\{ "traits": <the traits the maintainer confirmed> \}` to `\.metastack\/answers\.json` with your file tool/);
   assert.doesNotMatch(bootstrap, /offer --answers -/);
   assert.match(read("SKILL.md"), /Remove any scratch file you wrote before you run the Installer/);
 });
@@ -123,4 +151,17 @@ test("step 5 sets up each Guardrail with no Proof on a later run, and an unprove
   const five = read("references/bootstrap.md").split("## 5.")[1];
   assert.match(five.split("\n").find((l) => l.startsWith("Run this after")) ?? "", /the newly enabled ones and each Guardrail `install\.mjs --rules` names with no Guardrail Proof recorded on a later run/);
   assert.match(five, /A Guardrail that is not enforced keeps the files the Installer wrote/);
+});
+
+test("a setup skill's open question takes the recommendation when there is a clear one, and is asked alone otherwise", () => {
+  const setup = read("references/upstream-skills.md");
+  assert.match(setup, /take your recommendation when you have a clear one, [^.]*and list what you took in your closing report\. Ask the maintainer only when you have none, one question per message, in the form the interview uses\./);
+});
+
+test("the skill speaks to the maintainer in plain words, never Metastack's own terms", () => {
+  const skill = read("SKILL.md");
+  assert.match(skill, /Metastack's own terms are for these instructions, never for the maintainer\. Everything you say to the maintainer, and every file you write for the repository, uses plain words/);
+  assert.match(skill, /Never say "Engineering System", "Tested Environment" or "Adapted": say whether the stack is the one Metastack is tested on\./);
+  const first = read("references/bootstrap.md").split("2. **The skills.**")[0];
+  assert.match(first, /say Metastack isn't tested on this stack, so you'll prove each guardrail here\./);
 });

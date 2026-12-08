@@ -40,13 +40,13 @@
       "needs": [
         "poteto-mode"
       ],
-      "text": "**One pull request format.** poteto mode's playbook for opening a pull request writes every pull request. A Harness's own \"create PR\" step doesn't replace it."
+      "text": "**One pull request format.** poteto mode's playbook for opening a pull request writes every pull request. A coding agent's own \"create PR\" step doesn't replace it."
     },
     {
       "needs": [
         "poteto-mode"
       ],
-      "text": "**Agents the Harness doesn't have.** When a pstack skill names an agent that isn't installed here, such as `poteto-agent` or `comment-sicko`, give the same brief to a general-purpose subagent. The skills CLI installs skills, not agents."
+      "text": "**Agents the coding agent doesn't have.** When a pstack skill names an agent that isn't installed here, such as `poteto-agent` or `comment-sicko`, give the same brief to a general-purpose subagent. The skills CLI installs skills, not agents."
     },
     {
       "needs": [
@@ -74,7 +74,7 @@
         "writing-for-agents",
         "technical-writing"
       ],
-      "text": "**Writing.** A file an agent reads (a skill, the root map, this guide, the coding standards) follows `writing-for-agents`. Docs, pull request descriptions and commit messages for people follow `technical-writing`."
+      "text": "**Writing.** A file an agent reads (a skill, `AGENTS.md`, this guide, the coding standards) follows `writing-for-agents`. Docs, pull request descriptions and commit messages for people follow `technical-writing`."
     },
     {
       "needs": [

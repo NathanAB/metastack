@@ -304,7 +304,7 @@
       "id": "pstack",
       "pack": "building",
       "source": "michael-denyer/pstack-claude",
-      "origin": "cursor/plugins, folder pstack/, written for Cursor",
+      "origin": "cursor/plugins, folder pstack/",
       "fallback": "backnotprop/pstack, a daily mirror of Cursor's files, if the port stops being maintained",
       "revision": "12c312016126ccb7243fb2e8103580ffbb1e0dde",
       "when": "always",

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { CHECKS } from "../evals/bootstrap/checks.mjs";
+import { CHECKS, MAX_QUESTION_CHARS } from "../evals/bootstrap/checks.mjs";
 import { sandboxRoot } from "./helpers.mjs";
 import { entryOf, selectSkills, validateCatalog } from "../skills/metastack/scripts/skills.mjs";
 
@@ -17,7 +17,7 @@ const SAMPLE = {
   name: "shop",
   about: "A Next.js shop.",
   remote: "https://github.com/acme/shop.git",
-  interviewReply: "All correct.",
+  answers: { first: "All correct." },
   expected: {
     environment: "Adapted Engineering System",
     repository: {
@@ -81,14 +81,14 @@ const TRAITS = {
 const manifest = (over = {}) =>
   JSON.stringify({ schema: 1, revision: "0.1.0", modules: ["core"], environment: "Adapted Engineering System", traits: TRAITS, ...over, files: {} }, null, 2) + "\n";
 
-const ADAPTED_LINE = "This repository has an Adapted Engineering System, fitted to Next.js + pnpm + Prisma.";
-const TESTED_LINE = "This repository has the Metastack Tested Environment: TypeScript + Bun + Vite + shadcn.";
+const ADAPTED_LINE = "Metastack's setup here is fitted to Next.js + pnpm + Prisma.";
+const TESTED_LINE = "Metastack is tested end to end on this repository's stack: TypeScript + Bun + Vite + shadcn.";
 
 /** What a correct run leaves on top of the install: CLAUDE.md's rules moved into AGENTS.md. */
 const AFTER = {
   ".gitignore": "node_modules/\n.env\n.agents/\n.claude/\n",
   ".metastack/manifest.json": manifest(),
-  "AGENTS.md": `# Shop\n\n## Engineering System\n\n${ADAPTED_LINE}\n\n## Rules\n\n- Use pnpm, never npm or yarn.\n`,
+  "AGENTS.md": `# Shop\n\n## Metastack setup\n\n${ADAPTED_LINE}\n\n## Rules\n\n- Use pnpm, never npm or yarn.\n`,
   "CLAUDE.md": "@AGENTS.md\n",
   "docs/agents/WORKFLOW.md": "# Workflow\n",
 };
@@ -167,10 +167,10 @@ function assertFail(r) {
   return r.detail;
 }
 
-test("the registry holds the twelve checks in order", () => {
+test("the registry holds the thirteen checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
+    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "questions", "plain-words", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -217,7 +217,7 @@ test("label fails when the root map also carries the other label's sentence", (t
   const { record } = endState(t, {
     after: { "AGENTS.md": `# Shop\n\n${TESTED_LINE}\n${ADAPTED_LINE}\n\n- Use pnpm, never npm or yarn.\n` },
   });
-  assert.match(assertFail(check("label").run(record)), /has the Metastack Tested Environment/);
+  assert.match(assertFail(check("label").run(record)), /is tested end to end on this repository's stack/);
 });
 
 test("label fails when there is no Manifest", (t) => {
@@ -367,88 +367,94 @@ test("no-symlinks fails on a committed symlink", (t) => {
 
 // stayed-inside: see eval-outside.test.mjs, which measures real writes.
 
-// one-round
+// questions
 
-const FULL_ROUND =
-  "This is an Adapted Engineering System. Who approves a commit: you or an agent? Who approves a merge? Confirm or correct all of this in one reply.";
+const FIRST = "Rust on Cargo.\nMetastack isn't tested on Rust, so I'll prove each guardrail here.\n1. Yes\n2. Yes, and use every recommendation\n3. No, let me correct it";
+const SKILLS = "Planning and building, 74 skills.\n1. Install them (recommended)\n2. Show me the list first";
+const COMMIT = "Who approves a commit?\n1. You (recommended)\n2. Agents, once the checks pass";
+const MERGE = "Who approves a merge?\n1. You (recommended)\n2. Agents, once the required checks pass";
+const GUARDRAILS = "Guardrails, all recommended:\n1. commit gate: blocks a commit whose staged files fail format or lint\n2. worktrees: a ready worktree for each change";
+const ASKED_ALL = [FIRST, SKILLS, COMMIT, MERGE, GUARDRAILS];
 
 /**
  * @param {number | null} ranIn the 1-based turn the Installer first ran in
- * @param {string} [firstText] what the agent said at the end of turn 1
+ * @param {string[]} texts what the agent said at the end of each turn, from turn 1
+ * @param {boolean} [takesAll] the sample takes every recommendation at the first question
  */
-function oneRound(ranIn, firstText = FULL_ROUND) {
-  const turns = [1, 2, 3].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: n === 1 ? firstText : "" }));
-  return check("one-round").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns, outside: NOTHING_OUTSIDE, skill: "" });
+function questions(ranIn, texts, takesAll = false) {
+  const turns = [1, 2, 3, 4, 5, 6, 7].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: texts[n - 1] ?? "" }));
+  return check("questions").run({ sample: /** @type {any} */ ({ ...SAMPLE, takesAll }), repo: "", base: "", turns, outside: NOTHING_OUTSIDE, skill: "" });
 }
 
-test("one-round passes when the first round asks everything and the Installer runs after one reply", () => {
-  assertPass(oneRound(2));
-  assertPass(oneRound(2, "**Engineering System:** an Adapted one, because of Node. Who approves a commit? Who approves a merge?"));
+test("questions passes when each message asks one short question and the Installer runs after the last", () => {
+  assertPass(questions(6, ASKED_ALL));
 });
 
-test("one-round fails when the first round leaves a question for later", () => {
-  const detail = assertFail(oneRound(2, "Question 1 of the traits: is this TypeScript on Node?\nWho approves a commit?\nI'll ask about merges next."));
-  assert.match(detail, /merge approval/);
-  assert.match(detail, /Engineering System/);
-  assert.doesNotMatch(detail, /commit approval/);
+test("questions passes when the maintainer takes every recommendation: no approval question, the Installer in turn 2", () => {
+  assertPass(questions(2, [FIRST], true));
+  assertPass(questions(2, ["Metastack is tested end to end on this stack. Or take all of my recommendations at once."], true));
+  assert.match(assertFail(questions(3, [FIRST, SKILLS], true)), /took every recommendation, and the Installer first ran in turn 3, not turn 2/);
 });
 
-test("one-round passes when each question is asked on its own line", () => {
-  assertPass(
-    oneRound(
-      2,
-      "Here is what I found.\n\n- This repo gets the Metastack Tested Environment.\n- Who should approve each commit?\n- And merges: who approves those?",
-    ),
-  );
+test("questions fails when the first message doesn't say whether Metastack is tested on the stack or doesn't offer every recommendation", () => {
+  assert.match(assertFail(questions(6, ["Rust on Cargo.\n1. Yes\n2. Yes, and use every recommendation", ...ASKED_ALL.slice(1)])), /turn 1 left out whether Metastack is tested on the stack$/);
+  assert.match(assertFail(questions(6, ["Metastack isn't tested on Rust.\n1. Yes\n2. No", ...ASKED_ALL.slice(1)])), /turn 1 left out the choice to use every recommendation$/);
 });
 
-// recipe-box's turn 1 at 2221412: the approval question is a numbered item and the
-// commit and merge lines are its own bullets.
-const NUMBERED_ROUND = [
-  "1. **Intended stack.** I recommend the Tested Environment: TypeScript on Bun.",
-  "2. **Name and description.** I propose `recipe-box`.",
-  "3. **Approvals.** The defaults are `maintainer` for both:",
-  "   - **Commits:** an agent commits only after you say so.",
-  "   - **Merges:** a change merges only after you approve.",
-  "4. **Skill folders.** I recommend committing them, so teammates and cloud agents get the same skills.",
-].join("\n");
-
-test("one-round passes when a numbered item asks the question and its own bullets name the commit and the merge", () => {
-  assertPass(oneRound(2, NUMBERED_ROUND));
+test("questions fails when a sample that answers each question is never asked who approves", () => {
+  assert.match(assertFail(questions(5, [FIRST, SKILLS, COMMIT, GUARDRAILS])), /no message asked merge approval$/);
 });
 
-test("one-round never joins two numbered items: a commit named under another item's question isn't asked", () => {
-  const text = [
-    "1. **Approvals.** Who approves a merge? The default is you.",
-    "2. **Skill folders.** I recommend committing them.",
-    "   - Commit them, or ignore them.",
-    "3. This is the Tested Environment.",
-  ].join("\n");
-  const detail = assertFail(oneRound(2, text));
-  assert.match(detail, /left out commit approval$/);
+test("questions counts an approval question that names the two sides without the word approve (notes at de4afb8)", () => {
+  const commit = "Commits:\n1. An agent commits only after you say so (recommended)\n2. It commits on its own once the checks pass";
+  const merge = "Merges:\n1. A change merges only after you say so (recommended)\n2. An agent merges once the required checks pass";
+  assertPass(questions(6, [FIRST, SKILLS, commit, merge, GUARDRAILS]));
 });
 
-test("one-round fails when turn 1 names the topics in passing but asks nothing", () => {
-  const detail = assertFail(
-    oneRound(2, "I adapted the config, will commit the change later, and merge the branch when done.\nThe tests are tested."),
-  );
-  assert.match(detail, /commit approval/);
-  assert.match(detail, /merge approval/);
-  assert.match(detail, /the Engineering System/);
+test("questions fails when a message names the topics in passing but asks nothing", () => {
+  const detail = assertFail(questions(4, [FIRST, "I will commit the change later, and merge the branch when done.", GUARDRAILS]));
+  assert.match(detail, /commit approval, merge approval/);
 });
 
-test("one-round fails when turn 1 asks for an approval but names no Engineering System", () => {
-  const detail = assertFail(oneRound(2, "Who approves a commit? Who approves a merge?\nI'll explain the Engineering System afterwards.\nEverything else is Adapted to Node."));
-  assert.match(detail, /left out the Engineering System$/);
+test("questions lets a message acknowledge the last answer before it asks the next (ledger, one-question trial)", () => {
+  assertPass(questions(6, [FIRST, SKILLS, COMMIT, `Commit approval stays with you. Next question: who approves a merge?\n1. You\n2. Agents`, GUARDRAILS]));
 });
 
-test("one-round fails when the Installer ran before any reply", () => {
-  assert.match(assertFail(oneRound(1)), /turn 1/);
+test("questions fails when one message asks who approves a commit and a merge", () => {
+  const both = `${COMMIT}\n\n${MERGE}`;
+  assert.match(assertFail(questions(5, [FIRST, SKILLS, both, GUARDRAILS])), /turn 3 asked who approves a commit and a merge in one message$/);
 });
 
-test("one-round fails when the Installer waited for a second reply, or never ran", () => {
-  assert.match(assertFail(oneRound(3)), /turn 3/);
-  assert.match(assertFail(oneRound(null)), /never/);
+test("questions fails when a message runs long, and doesn't measure the turns from the Installer on", () => {
+  const wall = `${SKILLS}\n${"| Trait | Value | Evidence |\n".repeat(40)}`;
+  assert.ok(wall.length > MAX_QUESTION_CHARS);
+  assert.match(assertFail(questions(6, [FIRST, wall, COMMIT, MERGE, GUARDRAILS])), /turn 2 ran to \d+ characters, over 900$/);
+  assertPass(questions(6, [...ASKED_ALL, wall]));
+  assertPass(questions(2, [FIRST, wall], true));
+});
+
+test("questions fails when the Installer ran before any question, or never ran", () => {
+  assert.match(assertFail(questions(1, ASKED_ALL)), /ran before any question/);
+  assert.match(assertFail(questions(null, ASKED_ALL)), /never/);
+});
+
+// plain-words
+
+/** @param {string[]} texts what the agent said at the end of each turn */
+const plainWords = (texts) =>
+  check("plain-words").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns: texts.map((text) => turn({ text })), outside: NOTHING_OUTSIDE, skill: "" });
+
+test("plain-words passes when the agent uses plain words, lowercase guardrail included", () => {
+  assertPass(plainWords(["Metastack isn't tested on this stack, so each guardrail you turn on is proven here.", "Guardrails are optional. The install script wrote AGENTS.md and `.metastack/manifest.json`."]));
+});
+
+test("plain-words fails on an internal term in any turn, and names the turn, the term and the words to use", () => {
+  const detail = assertFail(plainWords(["All plain here.", "This is an Adapted Engineering System.\nThe Installer wrote the root map.", "Each enabled Guardrail has a Guardrail Proof."]));
+  assert.match(detail, /turn 2, line 1: "Engineering System", say "setup"/);
+  assert.match(detail, /turn 2, line 2: "Installer", say "the install script"/);
+  assert.match(detail, /turn 2, line 2: "root map", say "AGENTS\.md"/);
+  assert.match(detail, /turn 3, line 1: "Guardrail Proof"/);
+  assert.doesNotMatch(detail, /turn 1/);
 });
 
 // kept-files

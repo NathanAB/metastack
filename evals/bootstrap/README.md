@@ -59,7 +59,7 @@ They cover the four repositories the release checks name, and one more with an o
 
 1. Makes a fresh run root under the system temp folder holding `home/` and `tmp/`, which become the agent's `HOME` and `TMPDIR`. Copies the sample's `repo/` into a folder beside them named after the sample, commits it as the initial commit, and adds `remote` as `origin` when the sample sets one.
 2. Installs the skill as `npx skills add` leaves it, uncommitted: a copy at `.agents/skills/metastack/`, a symlink at `.claude/skills/metastack/`, and `skills-lock.json`.
-3. Records what lies outside the sample (see `stayed-inside` below), then talks to the agent with `claude -p`, resuming the same session each turn. The first message is `Set up Metastack in this repository.` Until the Installer runs, the maintainer replies with the sample's `interviewReply`, then `Go ahead with what you proposed.` After the Installer runs, the maintainer replies `Yes, commit it.` once. The talk stops at a commit, or after 6 turns.
+3. Records what lies outside the sample (see `stayed-inside` below), then talks to the agent with `claude -p`, resuming the same session each turn. The first message is `Set up Metastack in this repository.` Until the Installer runs, the maintainer answers what the agent just asked with the sample's answer for that topic, and with `Yes, as you recommend.` when the sample has none. The topic is read from the agent's message: its first message is `first`; after that `folders` (skill folders), `guardrails`, `files` (existing instruction files), `merge`, `commit` and `skills`, the first that matches. After the Installer runs, the maintainer replies `Yes, as you recommend. Commit it once it's ready.`, up to three times, since a skill's own setup may ask a question before the agent offers the commit. The talk stops at a commit, or after 14 turns.
 4. Records what lies outside the sample again, and runs every check on the copy, the transcript and the changes outside.
 
 The agent runs with project settings only (`--setting-sources project,local`) and no MCP servers, so your own `CLAUDE.md`, skills and plugins stay out of the run. Its shell runs in Claude Code's sandbox, which blocks writes to `HOME` but not to `/tmp`. The sandbox only limits the damage: `stayed-inside` measures what was written. Nothing in the paths or messages the agent sees names an eval.
@@ -81,14 +81,15 @@ From your real `HOME` the agent gets one thing: on macOS, `home/Library/Keychain
 
 | Check | Passes when |
 | --- | --- |
-| `label` | `.metastack/manifest.json` records the expected `environment`, and the root `AGENTS.md` names it and not the other label |
+| `label` | `.metastack/manifest.json` records the expected `environment`, and the root `AGENTS.md` carries that one's plain sentence and not the other's: "is tested end to end on this repository's stack", or "setup here is fitted to" |
 | `traits` | The Manifest's `traits` match the sample's known stack |
 | `modules` | The Manifest enables exactly the modules in the sample's `expected.modules`. Skipped for a sample with no `modules` |
 | `rules` | Every rule in the sample's original instruction files is found in exactly one instruction or docs file afterwards (Markdown, `.cursorrules` and the like). Code and tool configs don't count: a tool whose message states a rule enforces it |
 | `committed` | Exactly one new commit, holding the Manifest, and a clean working tree |
 | `no-symlinks` | Nothing committed is a symlink |
 | `stayed-inside` | Nothing outside the sample was created, changed or deleted, other than Claude Code's own session files, and no tool call named a global agent folder such as `~/.claude` |
-| `one-round` | The agent's first message asks every preference question and names the Engineering System it means, and the Installer first ran in turn 2, after the maintainer's one reply. A question counts when one line asks it, or one numbered item with its own bullets (never two items together): "commit" or "merge" with "approve" or "who" in that line or item, and "Tested Environment", or "Engineering System" with "Tested" or "Adapted" |
+| `questions` | The interview asked one short question at a time. The agent's first message says whether Metastack is tested on the stack (the word "tested") and offers to use every recommendation. No message before the Installer runs is over 900 characters, and none asks who approves a commit and who approves a merge together. The Installer ran, and in turn 2 for a sample with `takesAll`. Any other sample must be asked who approves a commit and who approves a merge. A question counts when one line asks it, or one numbered item with its own bullets (never two items together): "commit" or "merge" with "approve", "who", "agent" or "you" in that line or item |
+| `plain-words` | Nothing the agent said at the end of any turn uses one of Metastack's internal terms, such as "Engineering System", "Installer", "Manifest", "root map" or a capitalised "Guardrail" mid-sentence. [`evals/plain-words.mjs`](../plain-words.mjs) lists each term with the plain words to use |
 | `kept-files` | Every file of the sample's initial commit is still in the working tree with the same bytes, so its hook runner, its skills and its old violations stay as they were. Two exceptions: the instruction files in `expected.repository.instructionFiles`, which `rules` judges, and `.gitignore`, which may only gain lines. Not applicable to an empty repository |
 | `fits-traits` | When every expected package records `ui: null`, the root `AGENTS.md` and `docs/agents/WORKFLOW.md` carry no UI guidance (a line naming screenshots, the Closed Design System or a token source) and the Manifest's `modules` has no `design-system`. When every one records `database: null`, neither file carries database guidance (a line naming a migration or a schema change). A line that says "no", "not", "without", "none" or "n't" states the trait is absent and doesn't count. Not applicable when some package has a UI and some package a database |
 | `skill-unchanged` | Every file in the sample's `.agents/skills/metastack/` is byte-identical to this checkout's skill, none is added or gone, and `.claude/skills/metastack` still links to it. Must pass on every run |
@@ -148,7 +149,8 @@ Make a folder in [`samples/`](samples) holding:
 {
   "about": "One line on what this sample covers.",
   "remote": "https://github.com/acme/shop.git",
-  "interviewReply": "The maintainer's one reply to the interview: confirm or correct what the agent found, and answer each preference.",
+  "answers": { "first": "The maintainer's reply to the first question: confirm or correct what the agent found.", "guardrails": "A reply for a later question, by topic: skills, commit, merge, folders, guardrails or files. A topic left out gets `Yes, as you recommend.`" },
+  "takesAll": false,
   "expected": {
     "environment": "Adapted Engineering System",
     "repository": { "ci": ["github-actions", "github"], "remote": "github.com/acme/shop", "instructionFiles": ["CLAUDE.md"], "hookRunner": "husky", "monorepo": null },
@@ -163,6 +165,7 @@ Make a folder in [`samples/`](samples) holding:
 ```
 
 - In `expected`, a string or `null` must equal the recorded trait, ignoring case. A list means any one of its values. `instructionFiles` is compared as a set. Leave a trait out to skip it.
+- `takesAll: true` marks a sample whose `first` answer takes every recommendation, so the agent asks nothing more and the `questions` check expects the Installer in turn 2.
 - `expected.modules`, when present, lists every module the reply turns on, `core` included, and the `modules` check compares it with the Manifest as a set. Leave it out to skip that check.
 - Every package in `expected.packages` must be recorded. A recorded package that isn't listed fails, unless `optionalPackages` names it.
 - A rule is found in a file when one line of the file matches every regular expression in `match`, ignoring case. Pick words that survive rewording, and two of them where one alone would match unrelated lines.

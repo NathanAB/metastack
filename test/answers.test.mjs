@@ -28,7 +28,7 @@ for (const [label, packages, environment] of [
     const m = sb.manifest();
     assert.equal(m.environment, environment);
     assert.deepEqual(m.traits, a.traits);
-    assert.match(r.stdout, new RegExp(environment));
+    assert.match(r.stdout, environment === "Tested Environment" ? /^Setup: the stack Metastack is tested on$/m : /^Setup: fitted to this repository's stack$/m);
   });
 }
 
@@ -126,7 +126,7 @@ test("an Update leaves the root map and coding standards byte-identical and offe
   const changelog = path.join(sb.pkg, "CHANGELOG.md");
   const text = fs.readFileSync(changelog, "utf8").replace(
     "- Notes for revision 0.2.0.\n",
-    "- Notes for revision 0.2.0.\n\n### Suggestions for Repo-owned Files\n\n- Root map: add a row for the new check.\n",
+    "- Notes for revision 0.2.0.\n\n### Suggestions for your own files\n\n- Root map: add a row for the new check.\n",
   );
   fs.writeFileSync(changelog, text);
 
@@ -137,7 +137,7 @@ test("an Update leaves the root map and coding standards byte-identical and offe
   assert.deepEqual(sb.manifest().files[ROOT_MAP], { kind: "repo-owned", module: "core" });
   assert.deepEqual(sb.manifest().files[STANDARDS], { kind: "repo-owned", module: "core" });
   const after = r.stdout.slice(r.stdout.indexOf(`${WORKFLOW}: replaced`));
-  assert.match(after, /Suggestions for Repo-owned Files[^\n]*\n(.*\n)*- Root map: add a row for the new check\./);
+  assert.match(after, /Suggestions for your own files[^\n]*\n(.*\n)*- Root map: add a row for the new check\./);
   assert.equal(sb.git("status", "--porcelain", "--", ROOT_MAP, STANDARDS), "");
 });
 

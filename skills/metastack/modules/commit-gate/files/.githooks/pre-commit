@@ -1,5 +1,5 @@
 #!/bin/sh
-# This is a Metastack Managed File: an Update replaces it. The checks it runs are Repo-owned.
+# Metastack manages this file: an update replaces it. The checks it runs are yours.
 dir="$(dirname "$0")/pre-commit.d"
 for check in "$dir"/*; do
   [ -e "$check" ] || continue

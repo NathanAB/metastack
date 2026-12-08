@@ -13,7 +13,7 @@ import { RELEASING, skillContent } from "../evals/skill-content.mjs";
 import { CHECKOUT, PACKAGE } from "./helpers.mjs";
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
-const GROUPS = ["### Metastack Managed Files", "### Catalog"];
+const GROUPS = ["### Files Metastack manages", "### Skills"];
 
 /** @param {string} changelog @returns {{ revision: string, text: string }[]} */
 const revisions = (changelog) =>
@@ -120,13 +120,13 @@ test("the skill content hash changes with any file of the skill, but not with it
 test("a newest revision is refused when it isn't a higher version, lacks a group, or a release check didn't run whole", () => {
   const expected = { samples: ["b", "a"], updateChecks: ["x", "y"], minimum: 80, content: "0123456789ab" };
   const body = (/** @type {string} */ v, /** @type {string} */ extra = "") =>
-    `# c\n\n## ${v}\n\n### Metastack Managed Files\n\n- A.\n\n### Catalog\n\n- B.\n\n` +
+    `# c\n\n## ${v}\n\n### Files Metastack manages\n\n- A.\n\n### Skills\n\n- B.\n\n` +
     `- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b; skill content 0123456789ab.\n` +
     `- Update check: from abc1234 (0.1.0) to this revision, every check passed; checks: x, y; skill content 0123456789ab.\n${extra}`;
   assert.deepEqual(releaseProblems(`${body("0.2.0")}\n## 0.1.0\n`, expected), []);
   assert.match(releaseProblems(`${body("0.1.0")}\n## 0.1.0\n`, expected).join(), /isn't above 0\.1\.0/);
   assert.match(releaseProblems(`${body("next")}`, expected).join(), /isn't a version/);
-  assert.match(releaseProblems(body("0.2.0").replace("### Catalog", "### Skills"), expected).join(), /no "### Catalog" group/);
+  assert.match(releaseProblems(body("0.2.0").replace("### Skills", "### Catalog"), expected).join(), /no "### Skills" group/);
   assert.match(releaseProblems(body("0.2.0").replace("samples: a, b;", "samples: a;"), expected).join(), /not every sample/);
   assert.match(releaseProblems(body("0.2.0").replace(/^- Bootstrap evals.*\n/m, ""), expected).join(), /no Bootstrap evals line/);
   assert.match(releaseProblems(body("0.2.0").replace("checks: x, y;", "checks: x;"), expected).join(), /run it again/);
@@ -142,7 +142,7 @@ test("a newest revision is refused when it isn't a higher version, lacks a group
   assert.match(releaseProblems(body("0.2.0"), { ...expected, content: "ba9876543210" }).join("\n"), /Bootstrap evals line ran on skill content 0123456789ab, not this revision's ba9876543210[^\n]*\n.*Update check line ran on skill content 0123456789ab/);
   assert.match(releaseProblems(bootstrap("- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 2 runs, 1 per sample, on sonnet; samples: a, b."), expected).join(), /isn't the passing line/, "a line with no skill content is refused");
   assert.deepEqual(releaseProblems(body("0.2.0").replace(/^- (Update check|Bootstrap evals).*\n/gm, ""), expected, { lines: false }), []);
-  assert.match(releaseProblems(body("0.2.0").replace("### Catalog", "### Skills"), expected, { lines: false }).join(), /no "### Catalog" group/);
+  assert.match(releaseProblems(body("0.2.0").replace("### Skills", "### Catalog"), expected, { lines: false }).join(), /no "### Skills" group/);
 });
 
 /**

@@ -1,6 +1,7 @@
 {
   "name": "Supply-chain defaults",
   "question": "Turn on supply-chain defaults? The package manager refuses any release published in the last 3 days and runs no dependency's install script you haven't approved, dependency update pull requests wait 7 days after a release, and every CI action is pinned to a full commit.",
+  "summary": "new package releases wait 3 days, install scripts need approval, CI actions are pinned",
   "default": "on",
   "requires": [
     "installCommand"
