@@ -80,8 +80,8 @@ const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path
 const fingerprint = (bytes) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
 
 /** @param {string[]} args @param {string} cwd @param {string} [input] */
-function git(args, cwd, input) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", input });
+function git(args, cwd, input, env = process.env) {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", input, env });
   if (r.error) throw new Exit(1, `could not run git: ${r.error.message}`);
   return r;
 }
@@ -1003,9 +1003,9 @@ function stashList(/** @type {string} */ repo) {
  * there before and holds the planted file (another worktree may stash meanwhile), and it is dropped only when
  * it holds nothing else: a hook such as lint-staged --hide-unstaged also sets the maintainer's uncommitted
  * work aside there, and then the entry is that work's only copy, so it is kept and the maintainer is told.
- * @param {string} repo @param {Planting} planting @param {(args: string[]) => void} step
+ * @param {string} repo @param {Planting} planting @param {(args: string[]) => void} step @param {(why: string) => Exit} later
  */
-function dropOwnStashes(repo, planting, step) {
+function dropOwnStashes(repo, planting, step, later) {
   const before = new Set(planting.stash);
   const ok = (/** @type {string[]} */ args) => git(args, repo).status === 0;
   const others = [".", `:(exclude,literal)${planting.file}`];
@@ -1019,18 +1019,22 @@ function dropOwnStashes(repo, planting, step) {
     if (!onlyPlant(id)) {
       console.error(
         `metastack: stash entry ${id} holds uncommitted work that a hook of the stopped Guardrail Proof set aside, so Metastack kept it. ` +
-          `Get the work back with git stash apply ${id}, delete ${planting.file} (the planted file, which it holds too), then drop the entry once you have checked the work.`,
+          `Get the work back: git stash apply ${id}, then git rm -q -f -- ${planting.file} (the planted file, which the entry holds too). Drop the entry once you have checked the work.`,
       );
       continue;
     }
     // git drops by position, and positions shift when another worktree stashes, even between a check and the
-    // drop. So each drop is checked against the id git reports, and an entry that wasn't ours goes back.
+    // drop. So each drop says which entry went (in the C locale, whose wording is fixed), or failing that the
+    // ids before and after show it, and an entry that wasn't ours goes back.
     for (let tries = 0; tries < 3; tries++) {
-      const at = stashList(repo).indexOf(id);
+      const was = stashList(repo);
+      const at = was.indexOf(id);
       if (at < 0) break;
-      const r = git(["stash", "drop", `stash@{${at}}`], repo);
-      const dropped = r.stdout.match(/\(([0-9a-f]{40,64})\)/)?.[1];
-      if (r.status !== 0 || !dropped) throw new Exit(1, `git stash drop stash@{${at}} failed: ${(r.stderr || r.stdout).trim()}`);
+      const r = git(["stash", "drop", `stash@{${at}}`], repo, undefined, { ...process.env, LC_ALL: "C" });
+      if (r.status !== 0) throw later(`git stash drop stash@{${at}} failed: ${(r.stderr || r.stdout).trim()}`);
+      const left = new Set(stashList(repo));
+      const dropped = r.stdout.match(/^Dropped \S+ \(([0-9a-f]{40,64})\)$/m)?.[1] ?? was.find((x) => !left.has(x));
+      if (!dropped) throw later(`git stash drop stash@{${at}} didn't say which entry it dropped, and ${id} is ${left.has(id) ? "still there" : "gone"}. Check git stash list.`);
       if (dropped === id) break;
       step(["stash", "store", "-q", "-m", git(["log", "-1", "--format=%s", dropped], repo).stdout.trim(), dropped]);
       console.error(`metastack: another worktree stashed while the Proof cleaned up, so its entry ${dropped} was dropped by position and stored again; it is now stash@{0}.`);
@@ -1077,7 +1081,7 @@ function undoPlant(repo, planting, marker, indexWasClean = false) {
   }
   if (!indexWasClean) step(["rm", "-q", "--cached", "--ignore-unmatch", "--", planting.file]);
   else step(planting.head ? ["reset", "-q", planting.head] : ["read-tree", "--empty"]);
-  if (planting.stash) dropOwnStashes(repo, planting, step);
+  if (planting.stash) dropOwnStashes(repo, planting, step, later);
   fs.rmSync(path.join(repo, planting.file), { force: true });
   // An install Proof's folder also holds the copied settings, the install and its caches.
   if (planting.tree) fs.rmSync(path.join(repo, planting.tree), { recursive: true, force: true });

@@ -642,10 +642,21 @@ test("a stopped Proof keeps a hook's backup stash that holds the maintainer's un
   assert.equal(list.length, 2, r.output);
   assert.match(list[0], /lint-staged automatic backup/);
   const id = list[0].split(" ")[0];
-  assert.match(r.stderr, new RegExp(`${id}[^\n]*holds uncommitted work[^\n]*git stash apply ${id}`));
-  sb.git("stash", "apply", "-q", id);
+  // The steps the message gives, run as the maintainer would.
+  const steps = r.stderr.match(new RegExp(`${id}[^\n]*holds uncommitted work[^\n]*?: (git stash apply ${id}), then (git rm -q -f -- src/planted-format\\.ts)`));
+  assert.ok(steps, r.stderr);
+  for (const cmd of steps.slice(1)) execFileSync("sh", ["-c", cmd], { cwd: sb.repo, env: sb.env });
   assert.equal(fs.readFileSync(path.join(sb.repo, "README.md"), "utf8"), "an edit the maintainer is midway through\n");
   assert.equal(fs.readFileSync(path.join(sb.repo, "notes.md"), "utf8"), "untracked notes\n");
+  assert.doesNotMatch(sb.git("status", "--porcelain", "--untracked-files=all"), /planted/);
+});
+
+test("Ctrl-C during a Proof leaves the stash list as it was when git speaks another language", (t) => {
+  const sb = stashedRepo(t, backupThenSignal("INT"));
+  const before = withStash(sb);
+  const r = run(sb, ["--proof", "-"], JSON.stringify(commitProof()), { LANG: "zh_CN.UTF-8", LC_ALL: "zh_CN.UTF-8" });
+  assert.equal(r.status, 130, r.output);
+  assert.deepEqual(withStash(sb), before);
 });
 
 test("the stash cleanup drops the Proof's own entry by its id, even when another worktree stashes meanwhile", (t) => {
