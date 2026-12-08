@@ -292,6 +292,8 @@ test("--full lists every chosen skill and every excluded one, each with its reas
 /** @param {Record<string, string>} pins name -> source#commit */
 const lockOf = (pins) =>
   Object.fromEntries(Object.entries(pins).map(([n, p]) => [n, { source: p.split("#")[0], ref: p.split("#")[1], commit: p.split("#")[1] }]));
+/** The Manifest's record for skills Metastack installed at these pins. @param {Record<string, string>} pins name -> source#commit */
+const recordOf = (pins) => Object.fromEntries(Object.entries(pins).map(([n, p]) => [n, { source: p.split("#")[0], commit: p.split("#")[1] }]));
 
 test("a first apply installs each group at its pin, lists the setup skills and marks the selection", () => {
   const c = validateCatalog(catalog());
@@ -329,8 +331,8 @@ test("a skill the maintainer installed is kept, never taken over or marked", () 
 });
 
 test("a marked skill at its pin is unchanged; one at an older commit moves; setup runs only when new", () => {
-  const lock = lockOf({ grilling: `MattPocock/skills#${A}`, "setup-pstack": `michael-denyer/pstack-claude#${C}`, tdd: `michael-denyer/pstack-claude#${C}` });
-  const p = plan({ catalog: validateCatalog(catalog()), marked: ["grilling", "setup-pstack", "tdd"], lock, selection: null, folders: "ignored" });
+  const pins = { grilling: `MattPocock/skills#${A}`, "setup-pstack": `michael-denyer/pstack-claude#${C}`, tdd: `michael-denyer/pstack-claude#${C}` };
+  const p = plan({ catalog: validateCatalog(catalog()), marked: ["grilling", "setup-pstack", "tdd"], lock: lockOf(pins), selection: null, folders: "ignored", sources: recordOf(pins) });
   assert.deepEqual(p.steps.map((s) => [s.name, s.action]), [["grilling", "unchanged"], ["setup-pstack", "move"], ["tdd", "move"]]);
   assert.deepEqual(p.commands, [addCmd(`michael-denyer/pstack-claude#${B}`, ["setup-pstack", "tdd"])]);
   assert.deepEqual(p.setup, []);
@@ -339,8 +341,8 @@ test("a marked skill at its pin is unchanged; one at an older commit moves; setu
 });
 
 test("an Update removes what the Catalog dropped and unmarks what the maintainer removed by hand", () => {
-  const lock = lockOf({ grilling: `mattpocock/skills#${A}`, retired: `mattpocock/skills#${A}` });
-  const p = plan({ catalog: validateCatalog(catalog()), marked: ["gone", "grilling", "retired", "triage"], lock, selection: null, folders: "ignored" });
+  const pins = { grilling: `mattpocock/skills#${A}`, retired: `mattpocock/skills#${A}` };
+  const p = plan({ catalog: validateCatalog(catalog()), marked: ["gone", "grilling", "retired", "triage"], lock: lockOf(pins), selection: null, folders: "ignored", sources: recordOf(pins) });
   assert.deepEqual(p.steps.map((s) => [s.name, s.action]), [["grilling", "unchanged"], ["triage", "unmark"], ["gone", "unmark"], ["retired", "remove"]]);
   assert.deepEqual(p.commands, [removeCmd("retired")]);
   assert.deepEqual(p.marks, ["grilling"]);
@@ -1035,18 +1037,70 @@ test("the Manifest records the source and commit Metastack installed each skill 
   });
 });
 
-test("an Update from a Manifest with no source record moves and removes as before, then records the sources", (t) => {
-  const { sb } = withTdd(t);
+/** Drop the Manifest's source record, as a Manifest written before it has none. */
+function legacy(/** @type {any} */ sb) {
   const m = sb.manifest();
   delete m.skills.sources;
   sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
-  const next = moved();
-  next.sources = next.sources.filter((e) => e.id !== "pstack");
+}
+
+test("with no source record, a skill locked at its Catalog source and pin is Metastack's: an Update keeps it, leaves alone one the Catalog no longer chooses, and writes the record", (t) => {
+  const { sb } = withTdd(t);
+  legacy(sb);
+  const next = catalog();
+  next.sources[0].skills = next.sources[0].skills.filter((s) => s.name !== "triage");
+  next.sources[0].excluded.push(left("triage", "replaced upstream"));
   const { run, calls } = fakeCli(sb.repo);
   apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
-  assert.deepEqual(calls.map((c) => c.args.slice(2)), [removeCmd("tdd"), addCmd(`mattpocock/skills#${F}`, ["setup-matt", "grilling", "triage"], true)]);
-  assert.deepEqual(Object.keys(sb.manifest().skills.sources), ["grilling", "setup-matt", "triage"]);
+  assert.deepEqual(calls.map((c) => c.args.slice(2)), [], "triage left the Catalog's choices, so with no record it isn't known to be Metastack's");
+  assert.deepEqual(sb.manifest().skills.installed, ["grilling", "setup-matt", "tdd"]);
+  assert.deepEqual(Object.keys(sb.manifest().skills.sources), ["grilling", "setup-matt", "tdd"]);
 });
+
+/** Each way a maintainer's own skill can sit where Metastack installed one, then an Update with no source record. */
+const REPLACED = {
+  "tdd re-added from a fork, then the Catalog drops pstack": {
+    readd: (/** @type {any} */ sb) => fakeCli(sb.repo).run("npx", ["-y", "skills@1.10.1", ...addCmd(`someone/fork#${C}`, ["tdd"], true)], { cwd: sb.repo }),
+    next: () => ({ ...catalog(), sources: catalog().sources.filter((e) => e.id !== "pstack") }),
+    name: "tdd",
+  },
+  "tdd re-added from mattpocock/skills, then the Catalog drops tdd": {
+    readd: readdTdd,
+    next: () => {
+      const c = catalog();
+      c.sources[1].skills = c.sources[1].skills.filter((s) => s.name !== "tdd");
+      return c;
+    },
+    name: "tdd",
+  },
+  "tdd re-added from mattpocock/skills, then the Catalog drops pstack": {
+    readd: readdTdd,
+    next: () => ({ ...catalog(), sources: catalog().sources.filter((e) => e.id !== "pstack") }),
+    name: "tdd",
+  },
+  "grilling re-added from its own source at another commit with the maintainer's content": {
+    readd: (/** @type {any} */ sb) => fakeCli(sb.repo, { content: { grilling: HAND } }).run("npx", ["-y", "skills@1.10.1", ...addCmd(`mattpocock/skills#${C}`, ["grilling"], true)], { cwd: sb.repo }),
+    next: catalog,
+    name: "grilling",
+  },
+};
+
+for (const [what, { readd, next, name }] of Object.entries(REPLACED)) {
+  test(`with no source record, an Update leaves the maintainer's skill alone: ${what}`, (t) => {
+    const { sb } = withTdd(t);
+    readd(sb);
+    legacy(sb);
+    const before = skillTree(sb.repo);
+    const { run, calls } = fakeCli(sb.repo);
+    const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next(), answers: null, run });
+    assert.ok(calls.every((c) => !c.args.includes(name)), JSON.stringify(calls.map((c) => c.args.slice(2))));
+    const after = skillTree(sb.repo);
+    for (const rel of Object.keys(before).filter((r) => r.includes(`/${name}/`))) assert.equal(after[rel], before[rel], `${rel} changed`);
+    assert.deepEqual(JSON.parse(after["skills-lock.json"]).skills[name], JSON.parse(before["skills-lock.json"]).skills[name]);
+    assert.ok(!sb.manifest().skills.installed.includes(name));
+    assert.match(lines.join("\n"), new RegExp(`${name}: left alone`));
+  });
+}
 
 test("in ignored mode, a skill folder Metastack gives up loses its .gitignore lines, and the others keep theirs", (t) => {
   const { sb, keep } = withTdd(t, "ignored");

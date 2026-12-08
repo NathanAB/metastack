@@ -351,8 +351,10 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
 /**
  * The marked skills that are still Metastack's: each one's lock entry is the
  * source and commit the Manifest records Metastack installed it from. A Manifest
- * written before that record falls back to the lock entry's source matching the
- * Catalog entry that chooses the skill, or any lock entry when no entry chooses it.
+ * written before that record has only one safe answer: the lock entry is exactly
+ * the source and pin of the Catalog entry that chooses the skill now. Anything
+ * else may be the maintainer's, so it is left alone: leaving one of Metastack's
+ * own skills behind once is better than deleting a person's skill.
  * @param {Catalog} c @param {string[]} marked @param {Record<string, LockEntry>} lock @param {Record<string, Installed> | undefined} sources
  * @returns {Set<string>}
  */
@@ -366,7 +368,7 @@ export function ours(c, marked, lock, sources) {
         return rec !== undefined && lower(rec.source) === lower(have.source ?? "") && rec.commit === (have.commit ?? have.ref);
       }
       const chose = c.sources.find((e) => e.skills.some((s) => s.name === name));
-      return !chose || lower(chose.source) === lower(have.source ?? "");
+      return chose !== undefined && lower(chose.source) === lower(have.source ?? "") && chose.revision === (have.commit ?? have.ref);
     }),
   );
 }
