@@ -4,7 +4,7 @@ The maintainer can decline any **Guardrail**. Defaults follow the repository's t
 
 On a repository with existing violations, a **Guardrail** can start from a recorded baseline: what is already there passes, and anything new is blocked.
 
-The promise Metastack makes is therefore: each **Guardrail** is optional, and one you turn on is proven to block. That holds on any stack.
+The promise Metastack makes is therefore: each **Guardrail** is optional, and one you turn on is proven to block, or reported as not enforced. A **Guardrail** that can't be proven yet, such as one whose tool isn't installed, doesn't stop the bootstrap: the closing report names it and what the maintainer does to finish it, and the root map leaves it out until a later run proves it. That holds on any stack.
 
 ## Considered Options
 

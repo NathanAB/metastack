@@ -27,7 +27,7 @@ A release is a version in `skills/metastack/CHANGELOG.md`, a `v<version>` tag on
 
 	`npm test` fails while the new section lacks a group or a passing line, or while a risk below has no check. CI runs the same suite on every pull request.
 4. Read `README.md` and check that it still matches what ships: the modules, the skill packs, the tested stack, the supported systems, and the install and update commands. The maintainer writes the page and reviews it by hand; no test reads it.
-5. Merge the pull request into `main` once CI passes.
+5. Merge the pull request into `main` with a merge commit once CI passes, so the tag in step 6 points at a commit that holds the reviewed history.
 6. Tag the merge commit and publish the release:
 
 	```sh
@@ -42,7 +42,7 @@ Each risk the spec names is written as what must never happen. `test/fixtures/sp
 
 | Risk | Checked by |
 | --- | --- |
-| A file outside the target repository is read from a global agent folder, or written anywhere. | `test/install.test.mjs: nothing is written outside the repository`, `test/install.test.mjs: a package outside the repository is refused`, `eval bootstrap: stayed-inside` |
+| A file outside the target repository is read from a global agent folder, or written anywhere but a package manager's own cache. | `test/install.test.mjs: nothing is written outside the repository`, `test/install.test.mjs: a package outside the repository is refused`, `eval bootstrap: stayed-inside` |
 | An Update changes a Repo-owned File, overwrites an edited Metastack Managed File, or removes a skill the maintainer added. | `test/answers.test.mjs: an Update leaves the root map and coding standards byte-identical and offers their notes as suggestions`, `test/install.test.mjs: an Update stops on an edited Managed File and shows the difference`, `test/skills.test.mjs: an Update without answers moves pins, removes dropped skills and leaves the maintainer's alone`, `eval update: repo-owned-unchanged`, `eval update: edited-managed-kept`, `eval update: maintainer-skill-survives`, `eval update: only-metastack-paths` |
 | A bootstrap or Update mixes its changes with uncommitted work, or stops halfway leaving the repository in a state that isn't one revertible change. | `test/answers-file.test.mjs: with other uncommitted work, the stop names that work and not the answers file, which is gone`, `test/skills.test.mjs: apply stops at the first failing command and leaves the Manifest unchanged`, `eval bootstrap: committed`, `eval update: one-change` |
 | The same Manifest and revision produce different Metastack Managed Files on two runs. | `test/install.test.mjs: the same inputs give the same bytes, and a rerun changes nothing`, `test/guide.test.mjs: two repositories with the same Manifest choices get byte-identical guides that state the recorded preferences` |
