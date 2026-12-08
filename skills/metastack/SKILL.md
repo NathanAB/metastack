@@ -19,7 +19,15 @@ Rules for the whole run:
 
 Every file the run writes stays inside the repository, temp files included. Edit a file with your file tool, never a shell redirect or a copy through a temp file. Never write to `$TMPDIR`, `/tmp` or any other folder outside the repository, not even through a shell redirect. A scratch file, such as one to try a tool, goes inside the repository and is removed before you show the diff. Remove any scratch file you wrote before you run the Installer, which stops on a file git doesn't track.
 
-1. Check that this skill's folder is inside the repository, at `.agents/skills/metastack/` or `.claude/skills/metastack/`. If it isn't, stop and tell the maintainer to install Metastack into this repository from its root with `npx skills add NathanAB/metastack` (without `-g`), then run this skill again.
+1. Check that this skill's folder is inside the repository, at `.agents/skills/metastack/` or `.claude/skills/metastack/`. If it is, go to step 2.
+
+   If it isn't, you are reading a copy installed for the whole machine. That copy only starts the run: every script and reference comes from the repository's own copy, which is the one the repository records and Updates. Tell the maintainer you are installing Metastack into this repository, then run the command below from the repository root, exactly as written, as the whole of one shell call:
+
+   ```sh
+   DO_NOT_TRACK=1 npx -y skills add NathanAB/metastack -y --copy
+   ```
+
+   It writes the skill's folder into the repository and records it in `skills-lock.json`. If it fails, relay its output and stop. Otherwise read `.agents/skills/metastack/SKILL.md`, or `.claude/skills/metastack/SKILL.md` when only that one exists, and follow that file from step 2 with its folder as `<skill folder>`. From here on, never run a script or read a reference from the copy outside the repository.
 2. **Bootstrap only** (no `.metastack/manifest.json` yet), or when the maintainer asks to change their preferences or turn a Metastack Module on: follow [references/bootstrap.md](references/bootstrap.md) steps 1 to 3. They end with the interview's answers as one JSON object.
 3. From the repository root, run the Installer with this skill's folder in place of `<skill folder>`. `<skill folder>` is this skill's folder relative to the repository root, such as `.agents/skills/metastack`, never an absolute path. On a bootstrap, or with changed preferences, first write the answers JSON to `.metastack/answers.json` with your file-writing tool, not a shell heredoc or redirect, and never to a file outside the repository. Then pass that path:
 

@@ -63,6 +63,16 @@ test("the skill folder is named relative to the repository root, never as an abs
   }
 });
 
+test("from a copy outside the repository, step 1 installs the repository's own copy and hands over to it", () => {
+  const first = step(read("SKILL.md"), /\n1\. Check that this skill's folder/);
+  assert.match(first, /If it is, go to step 2\./);
+  assert.match(first, /```sh\n\s*DO_NOT_TRACK=1 npx -y skills add NathanAB\/metastack -y --copy\n/, "the install is one exact command, without -g");
+  assert.match(first, /If it fails, relay its output and stop\./);
+  assert.match(first, /follow that file from step 2 with its folder as `<skill folder>`/);
+  assert.match(first, /never run a script or read a reference from the copy outside the repository/);
+  assert.doesNotMatch(first, /stop and tell the maintainer to install/);
+});
+
 test("every file the run writes stays inside the repository, temp files included, and edits use the file tool", () => {
   assert.match(read("SKILL.md"), /Every file the run writes stays inside the repository, temp files included\. Edit a file with your file tool, never a shell redirect/);
 });
