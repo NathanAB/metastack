@@ -2,9 +2,9 @@
 
 Price helpers for the shop's checkout, in plain Node with no dependencies.
 
-## Engineering System
+## Metastack setup
 
-This repository has an Adapted Engineering System, fitted to plain Node with `node --test`. Metastack has not run this stack end to end, so each enabled Guardrail is proven in this repository instead.
+Metastack's setup here is fitted to plain Node with `node --test`. Metastack has not run this stack end to end, so each guardrail turned on is proven in this repository instead.
 
 ## Where things are
 

@@ -17,7 +17,7 @@ function step(/** @type {string} */ text, /** @type {RegExp} */ start) {
 }
 
 const HOLDS =
-  "Four things hold the commit: the Installer hasn't exited 0, the skills step hasn't exited 0, the root map or the coding standards is missing, or a Guardrail's Proof ran and the Guardrail didn't block the planted violation.";
+  "Four things hold the commit: the Installer hasn't exited 0, the skills step hasn't exited 0, `AGENTS.md` or the coding standards is missing, or a Guardrail's Proof ran and the Guardrail didn't block the planted violation.";
 const UNPROVEN =
   "A Guardrail that can't be proven yet, because its tools can't be installed or there is nothing to prove it against, doesn't hold the commit";
 const BLOCKED = "A setup skill that is blocked doesn't hold the commit";
@@ -39,7 +39,7 @@ test("only four things hold a bootstrap's commit, and a blocked setup skill isn'
 
 test("each rule from the repository's own files lands in exactly one place, and never as a Nothing yet row", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
-  assert.match(files, /lands in exactly one place: a row in the root map's table when a tool checks it, in whole or in part, otherwise the coding standards/);
+  assert.match(files, /lands in exactly one place: a row in the table in `AGENTS.md` when a tool checks it, in whole or in part, otherwise the coding standards/);
   for (const line of files.split("\n").filter((l) => l.includes("Nothing yet"))) {
     assert.match(line, /only[^.]*install\.mjs --rules[^.]*never[^.]*repository's own rule/, `a "Nothing yet" line allows it for a repository rule: ${line}`);
   }
@@ -61,8 +61,8 @@ test("the interview is three short rounds, and `all` takes every recommendation 
   const bootstrap = read("references/bootstrap.md");
   const interview = bootstrap.slice(bootstrap.indexOf("## 2."), bootstrap.indexOf("## 3."));
   assert.deepEqual(interview.match(/^\*\*Round \d: [^*]+\*\*$/gm), ["**Round 1: what you found.**", "**Round 2: skills and approvals.**", "**Round 3: the opt-in modules.**"]);
-  assert.match(interview, /Keep a round to about fifteen lines of plain text: no table, no evidence, no tool lists/);
-  assert.match(interview, /Ask whether that is right: `y`, or what to change\. Say that replying `all` confirms it and takes every recommendation, with no further rounds\./);
+  assert.match(interview, /Start it with the round itself: no account of what you ran or will run\. Keep a round to about fifteen lines of plain text, in the plain words SKILL\.md asks for: no table, no evidence, no tool lists/);
+  assert.match(interview, /Leave the existing instruction files to round 3\. Ask whether that is right: `y`, or what to change\. Say that replying `all` confirms it and takes every recommendation, with no further rounds\./);
   assert.match(interview, /Any plain yes confirms a round: `y`, `yes`, `ok`\. `all`, in any round, takes every recommendation still unasked, the open choices included: [^.]*carry on without waiting for a reply\./);
   assert.match(interview, /A reply that already answers a later round's question settles it/);
 });
@@ -90,7 +90,7 @@ test("every file the run writes stays inside the repository, temp files included
 test("an existing style doc takes only the rules no tool checks", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
   const doc = files.split("\n").find((l) => l.includes("An existing standards or style doc")) ?? "";
-  assert.match(doc, /the rest go to the root map's table/);
+  assert.match(doc, /the rest go to the table in `AGENTS.md`/);
 });
 
 test("a Guardrail that can't be proven yet leaves the repository's own files as they were, and a later run proves it", () => {
@@ -105,9 +105,9 @@ test("scratch files go inside the repository, never through a redirect to $TMPDI
   assert.match(read("references/guardrail-proof.md"), rule);
 });
 
-test("the root map's pointers say where a thing is and when to read it, and never restate a rule", () => {
+test("`AGENTS.md`'s pointers say where a thing is and when to read it, and never restate a rule", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
-  assert.match(files, /Every pointer or description in the root map says where a thing is and when to read it, and never restates a rule/);
+  assert.match(files, /Every pointer or description in `AGENTS.md` says where a thing is and when to read it, and never restates a rule/);
 });
 
 test("offer reads its traits from .metastack/answers.json, and a scratch file is gone before the Installer runs", () => {
@@ -138,4 +138,12 @@ test("step 5 sets up each Guardrail with no Proof on a later run, and an unprove
 test("after `all`, a setup skill's open questions take the recommendation and aren't asked", () => {
   const setup = read("references/upstream-skills.md");
   assert.match(setup, /When the maintainer replied `all` in the interview, don't ask: take your recommendation for each such question, and list what you took in your closing report\./);
+});
+
+test("the skill speaks to the maintainer in plain words, never Metastack's own terms", () => {
+  const skill = read("SKILL.md");
+  assert.match(skill, /Metastack's own terms are for these instructions, never for the maintainer\. Everything you say to the maintainer, and every file you write for the repository, uses plain words/);
+  assert.match(skill, /Never say "Engineering System", "Tested Environment" or "Adapted": say whether the stack is the one Metastack is tested on\./);
+  const round1 = read("references/bootstrap.md").split("**Round 2:")[0];
+  assert.match(round1, /say Metastack isn't tested on this stack, so the setup is fitted to it and each guardrail turned on is proven here\./);
 });

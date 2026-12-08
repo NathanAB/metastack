@@ -76,7 +76,7 @@ test("a later run with answers turns the module on, says so, and --rules gains i
   for (const row of ROWS) assert.ok(!sb.install(["--rules"]).stdout.includes(row));
   const r = sb.bootstrap(withWorktree());
   assert.equal(r.status, 0, r.output);
-  assert.match(r.stdout, /^Modules turned on: worktree\. Set each one up with its guide\.md, then rebuild the root map's table from --rules\.$/m);
+  assert.match(r.stdout, /^Modules turned on: worktree\. Set each one up with its guide\.md, then rebuild the table in AGENTS\.md from --rules\.$/m);
   const rules = sb.install(["--rules"]);
   assert.equal(rules.status, 0, rules.output);
   for (const row of ROWS) assert.ok(rules.stdout.includes(row), row);

@@ -1,10 +1,10 @@
 # Guardrail Proof
 
-Every enabled Guardrail is proven before bootstrap finishes. You choose what to plant. The Installer plants it, runs the Guardrail, checks that it refused with output naming the planted file and the fix, removes the plant, and records the result in the Manifest. Only a proven Guardrail goes in the root map's table.
+Every enabled Guardrail is proven before bootstrap finishes. You choose what to plant. The Installer plants it, runs the Guardrail, checks that it refused with output naming the planted file and the fix, removes the plant, and records the result in the Manifest. Only a proven Guardrail goes in the table in `AGENTS.md`.
 
 Trying a Guardrail's tools before the Proof: Never write to `$TMPDIR`, `/tmp` or any other folder outside the repository, not even through a shell redirect. A scratch file, such as one to try a tool, goes inside the repository and is removed before you show the diff.
 
-The `guardrail` key of `modules/<m>/module.json` lists the `kinds` a Proof must cover, the `optionalKinds` it may cover, the `settings` (protections a tool's setting gives, which can't be planted but can be listed as unavailable; one with `evidence` gets its root map row only while one of the named files holds the named text), and the `trigger` the Installer runs:
+The `guardrail` key of `modules/<m>/module.json` lists the `kinds` a Proof must cover, the `optionalKinds` it may cover, the `settings` (protections a tool's setting gives, which can't be planted but can be listed as unavailable; one with `evidence` gets its row in `AGENTS.md` only while one of the named files holds the named text), and the `trigger` the Installer runs:
 
 - `commit` is a real `git commit` with only the planted file staged.
 - `command` is the command the Manifest records for that Guardrail, from the answers' `commands`.
@@ -46,7 +46,7 @@ The Installer removes each planted file, unstages it and undoes any commit it ma
 
 ## 3. Report it
 
-After every Guardrail is proven, run `node <skill folder>/scripts/install.mjs --rules`. It prints the root map's table rows for the proven Guardrails and names every Guardrail that is not enforced. Tell the maintainer, in the bootstrap summary:
+After every Guardrail is proven, run `node <skill folder>/scripts/install.mjs --rules`. It prints the rows of the table in `AGENTS.md` for the proven Guardrails and names every Guardrail that is not enforced. Tell the maintainer, in the bootstrap summary:
 
 - for each proven Guardrail: what was planted and the output it produced, from the Manifest's `proofs`;
 - for each Guardrail that is not enforced: that it is not enforced, and why;

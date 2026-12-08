@@ -13,7 +13,7 @@ const CONCURRENCY = Math.max(2, Math.min(4, os.availableParallelism()));
 
 const HOOK = ".githooks/pre-commit";
 const CHECK = ".githooks/pre-commit.d/commit-gate";
-const NOT_ENFORCED = (/** @type {string} */ name) => `${name} is not enforced. Leave its row out of the root map and tell the maintainer.`;
+const NOT_ENFORCED = (/** @type {string} */ name) => `${name} is not enforced. Leave its row out of the table in AGENTS.md and tell the maintainer.`;
 const rows = (/** @type {string} */ module) =>
   fs.readFileSync(path.join(PACKAGE, "modules", module, "rules.md"), "utf8").split("\n").filter((l) => l.trim());
 const CORE_ROWS = rows("core");
@@ -251,7 +251,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.equal(await stagedMode(sb, "docs/agents/WORKFLOW.md"), "100644");
     assert.equal("proofs" in m, false);
     assert.match(r.stdout, /\.githooks\/pre-commit: written/);
-    assert.match(r.stdout, /Guardrails with no Guardrail Proof yet: Commit gate\n/);
+    assert.match(r.stdout, /Guardrails with no proof yet: Commit gate\n/);
   });
 
   test("the module list is core first, then the named modules deduped and sorted", async (t) => {
@@ -259,7 +259,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     const r = await bootstrapAsync(sb, withModules(["quality-gate", "commit-gate", "commit-gate", "core"]));
     assert.equal(r.status, 0, r.output);
     assert.deepEqual(sb.manifest().modules, ["core", "commit-gate", "quality-gate"]);
-    assert.match(r.stdout, /Guardrails with no Guardrail Proof yet: Commit gate, Quality gate\n/);
+    assert.match(r.stdout, /Guardrails with no proof yet: Commit gate, Quality gate\n/);
   });
 
   test("a hook that lost its executable bit gets it back on a run that changes nothing else", async (t) => {
@@ -498,7 +498,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.equal(listed.status, 0, listed.output);
     for (const row of [...COMMIT_ROWS, ...QUALITY_ROWS]) assert.ok(!listed.stdout.includes(row), `an unproven Guardrail's row is printed: ${row}`);
     for (const row of CORE_ROWS) assert.ok(listed.stdout.includes(row), row);
-    assert.match(listed.stdout, /Not enforced, no Guardrail Proof recorded: Commit gate, Quality gate\./);
+    assert.match(listed.stdout, /Not enforced, no proof recorded: Commit gate, Quality gate\./);
   });
 
   test("a check deleted after proving: --rules stops listing the gate, and replaying drops its Proof", async (t) => {
@@ -648,7 +648,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
 
     const r = await replay(sb);
     assert.equal(r.status, 0, r.output);
-    assert.match(r.output, /interrupted Guardrail Proof[^\n]*src\/planted-types\.ts/);
+    assert.match(r.output, /interrupted proof[^\n]*src\/planted-types\.ts/);
     assert.deepEqual(await state(sb), before);
     assert.equal(fs.existsSync(markerOf(sb)), false);
   });
@@ -670,11 +670,11 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
 
     fs.writeFileSync(release, "");
     await runEnded(sb);
-    assert.equal(await gitAsync(sb, "log", "-1", "--format=%s"), "Metastack Guardrail Proof: planted format\n");
+    assert.equal(await gitAsync(sb, "log", "-1", "--format=%s"), "Metastack proof: planted format\n");
 
     const late = await replay(sb);
     assert.equal(late.status, 0, late.output);
-    assert.match(late.stderr, /interrupted Guardrail Proof[^\n]*src\/planted-format\.ts/);
+    assert.match(late.stderr, /interrupted proof[^\n]*src\/planted-format\.ts/);
     assert.deepEqual(await state(sb), before);
   });
 
@@ -694,7 +694,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     await runEnded(sb);
     assert.match(await gitAsync(sb, "stash", "list"), /lint-staged automatic backup/);
     const r = await replay(sb);
-    assert.match(r.stderr, /interrupted Guardrail Proof/, r.output);
+    assert.match(r.stderr, /interrupted proof/, r.output);
     assert.deepEqual(await withStash(sb), before);
   });
 
@@ -857,7 +857,7 @@ exec "${git}" "$@"
     const before = await state(sb);
     const r = await rules(sb);
     assert.equal(r.status, 0, r.output);
-    assert.match(r.stdout, /A Guardrail Proof was interrupted/);
+    assert.match(r.stdout, /A proof was interrupted/);
     assert.deepEqual(await state(sb), before);
     assert.equal(fs.existsSync(markerOf(sb)), true);
   });
@@ -876,7 +876,7 @@ exec "${git}" "$@"
 
     const r = await replay(sb);
     assert.equal(r.status, 1, r.output);
-    assert.match(r.stdout, /Quality gate: the Guardrail Proof[^\n]*refused, so it wasn't replayed[^\n]*one line/);
+    assert.match(r.stdout, /Quality gate: the proof[^\n]*refused, so it wasn't replayed[^\n]*one line/);
     assert.equal(sb.exists("RAN"), false);
     assert.equal("quality-gate" in (sb.manifest().proofs ?? {}), false);
 
@@ -898,7 +898,7 @@ exec "${git}" "$@"
     assert.match((await rules(sb)).stdout, /Not enforced: Commit gate, because its record[^\n]*\.\.\/ESCAPED\.ts/);
     const r = await replay(sb);
     assert.equal(r.status, 1, r.output);
-    assert.match(r.stdout, /Commit gate: the Guardrail Proof[^\n]*\.\.\/ESCAPED\.ts must be relative/);
+    assert.match(r.stdout, /Commit gate: the proof[^\n]*\.\.\/ESCAPED\.ts must be relative/);
     assert.equal(fs.existsSync(path.join(sb.root, "ESCAPED.ts")), false);
     assert.equal("commit-gate" in (sb.manifest().proofs ?? {}), false);
   });

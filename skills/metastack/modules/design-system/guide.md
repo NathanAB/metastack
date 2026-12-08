@@ -6,7 +6,7 @@
 
 **What it is made of.**
 
-- The token source and the component folder the repository already has. Name both in the root map.
+- The token source and the component folder the repository already has. Name both in `AGENTS.md`.
 - The fitted check: lint rules the quality gate's linter runs. A Repo-owned File; the starter is `modules/design-system/repo-owned/eslint.design-system.js`, and the `package.json` lines are in `modules/design-system/package-fragment.json`.
 - A section of the workflow guide (`workflow.md`), a Metastack Managed File the Installer writes. It says the Closed Design System wins over any design skill's own taste, and names the UI skills from the Catalog, which the offer installs alongside it whenever a package has a UI.
 - The optional visual-restraint rules (each fact shown once, no decorative chrome), added to that section only when the maintainer turns on the `visual-restraint` choice. They are judgment calls, so no check enforces them; offer them in the interview with the choice's default, off.
@@ -29,7 +29,7 @@ The starter reads `src/components/ui/` when ESLint loads, so a component added w
 
 ### What it does not catch
 
-The rules match the shapes agents usually write, not every way to reach past the system. These get through on the Tested Environment, so the root map's row claims only what is refused, and review catches the rest:
+The rules match the shapes agents usually write, not every way to reach past the system. These get through on the Tested Environment, so the row in `AGENTS.md` claims only what is refused, and review catches the rest:
 
 - a color in a string with anything around it (`"#FF0000 "`, `"1px solid #000"`), a named CSS color (`"red"`), or a color reaching a prop through a variable (`<rect fill={c}>`);
 - a styled element given a control's role (`<div role="button">`), and a copy of a shared component under a new name;

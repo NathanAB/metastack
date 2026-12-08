@@ -5,9 +5,9 @@ A release is a version in `skills/metastack/CHANGELOG.md`, a `v<version>` tag on
 ## Release a version
 
 1. On the branch that becomes the release, add a `## <version>` section at the top of `skills/metastack/CHANGELOG.md`. The version must be above the last one. Group its entries under these headings:
-	- `### Metastack Managed Files` for what changed in the files the Installer writes.
-	- `### Catalog` for skills added, dropped or moved to a new pin.
-	- `### Suggestions for Repo-owned Files` for notes about files the repository owns. An Update prints these as suggestions and never applies them.
+	- `### Files Metastack manages` for what changed in the files the Installer writes.
+	- `### Skills` for skills added, dropped or moved to a new pin.
+	- `### Suggestions for your own files` for notes about files the repository owns. An Update prints these as suggestions and never applies them.
 2. Run the three release checks. Each prints one line when it passes. Paste each line into the new section.
 
 	```sh

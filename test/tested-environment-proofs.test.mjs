@@ -48,7 +48,7 @@ describe("Tested Environment: Guardrail Proofs and replay", { skip: !on && "set 
     assert.equal(rules.status, 0, rules.output);
     assert.match(rules.output, /The commit gate/);
     assert.match(rules.output, /The quality gate, `bun run check`/);
-    assert.match(rules.output, /The Closed Design System's check, `bun run check`/);
+    assert.match(rules.output, /The closed design system's check, `bun run check`/);
     assert.doesNotMatch(rules.output, /Not enforced/);
   });
 
@@ -61,7 +61,7 @@ describe("Tested Environment: Guardrail Proofs and replay", { skip: !on && "set 
     assert.equal(res.status, 1, res.output);
     assert.match(res.output, /Commit gate no longer blocks format/);
     assert.match(res.output, /Quality gate still blocks every planted violation/);
-    assert.match(res.output, /Closed Design System still blocks every planted violation/);
+    assert.match(res.output, /Closed design system still blocks every planted violation/);
     const proofs = JSON.parse(r.read(".metastack/manifest.json")).proofs;
     assert.deepEqual(Object.keys(proofs).sort(), ["design-system", "quality-gate"]);
   });

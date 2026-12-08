@@ -433,7 +433,7 @@ const withSkills = (/** @type {object} */ skills, folders = "committed") => ({ .
 test("apply refuses a repository the Installer hasn't bootstrapped", (t) => {
   const sb = sandbox(t);
   const { run, calls } = fakeCli(sb.repo);
-  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills({}), run }), (/** @type {any} */ e) => e.code === 1 && /Installer/.test(e.message));
+  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills({}), run }), (/** @type {any} */ e) => e.code === 1 && /install script/.test(e.message));
   assert.equal(calls.length, 0);
 });
 
@@ -537,8 +537,8 @@ test("an Update forgets a recorded choice that names a skill the Catalog no long
   const lines = apply({ repo: sb.repo, pkg: PACKAGE, catalog: next, answers: null, run });
   assert.deepEqual(sb.manifest().skills.choice, { packs: [], add: [], drop: [] });
   assert.ok(!("loop-me" in sb.manifest().skills.installed));
-  assert.match(lines.join("\n"), /loop-me.*no longer in the Catalog/);
-  assert.match(lines.join("\n"), /bro.*no longer in the Catalog/);
+  assert.match(lines.join("\n"), /loop-me.*no longer in Metastack's skill list/);
+  assert.match(lines.join("\n"), /bro.*no longer in Metastack's skill list/);
 });
 
 test("apply stops at the first failing command and leaves the Manifest unchanged", (t) => {
@@ -662,7 +662,7 @@ test("a skill installed with other content than the Catalog's computedHash is un
   const { run } = fakeCli(sb.repo, { content: { grilling: "---\nname: grilling\n---\nsomething else\n" } });
   assert.throws(
     () => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: withSkills(PLAIN_SKILLS), run }),
-    (/** @type {any} */ e) => e.code === 1 && /grilling: its content at a{7} isn't what the Catalog reviewed/.test(e.message) && /back as they were/.test(e.message),
+    (/** @type {any} */ e) => e.code === 1 && /grilling: its content at a{7} isn't what Metastack's skill list reviewed/.test(e.message) && /back as they were/.test(e.message),
   );
   assert.deepEqual(skillTree(sb.repo), before.tree);
   assert.deepEqual(sb.read(MANIFEST), before.manifest);
@@ -779,7 +779,7 @@ test("the script's apply exits 1 with a message before the Installer has run", (
     cwd: sb.repo, env: sb.env, encoding: "utf8", input: JSON.stringify(withSkills({})),
   });
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stderr, /^metastack: .*Installer/);
+  assert.match(r.stderr, /^metastack: .*install script/);
 });
 
 test("the script's apply reads answers from a file in the repository and deletes it, so a sandboxed agent needs no heredoc", (t) => {
@@ -788,7 +788,7 @@ test("the script's apply reads answers from a file in the repository and deletes
   sb.write(".metastack/answers.json", JSON.stringify(withSkills({})));
   const r = spawnSync(process.execPath, [SCRIPT, "apply", "--catalog", "catalog.json", "--answers", ".metastack/answers.json"], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
   assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stderr, /^metastack: .*Installer/, "it read the answers and reached apply");
+  assert.match(r.stderr, /^metastack: .*install script/, "it read the answers and reached apply");
   assert.equal(sb.exists(".metastack/answers.json"), false, "the answers file is gone");
 
   const outside = path.join(path.dirname(sb.repo), "answers.json");

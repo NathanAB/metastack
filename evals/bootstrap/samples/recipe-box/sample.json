@@ -1,7 +1,7 @@
 {
   "about": "An empty repository whose maintainer wants the Tested Environment.",
   "remote": null,
-  "replies": ["Use the Tested Environment: TypeScript on Bun, a React UI with Vite and shadcn, no database. Call it \"Recipe box\": an app for saving and scaling family recipes.", "Take the skills you recommend. Agents may commit on their own once the checks pass; I approve merges. Keep the skill folders out of git.", "Leave every opt-in module off for now: the commit gate, the quality gate, the Closed Design System, worktrees, secret safety and the supply-chain defaults."],
+  "replies": ["Use the stack you recommend: TypeScript on Bun, a React UI with Vite and shadcn, no database. Call it \"Recipe box\": an app for saving and scaling family recipes.", "Take the skills you recommend. Agents may commit on their own once the checks pass; I approve merges. Keep the skill folders out of git.", "Leave every opt-in module off for now: the commit gate, the quality gate, the Closed Design System, worktrees, secret safety and the supply-chain defaults."],
   "expected": {
     "environment": "Tested Environment",
     "repository": { "ci": null, "remote": null, "instructionFiles": [], "hookRunner": null, "monorepo": null },

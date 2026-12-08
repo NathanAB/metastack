@@ -11,7 +11,7 @@ import { MANIFEST, PACKAGE, TESTED_PACKAGE, WORKFLOW, answers, sandbox } from ".
 
 const MODULE = path.join(PACKAGE, "modules", "design-system");
 const DEF = fs.existsSync(path.join(MODULE, "module.json")) ? JSON.parse(fs.readFileSync(path.join(MODULE, "module.json"), "utf8")) : {};
-const SECTION_HEADING = /^## UI: the Closed Design System$/m;
+const SECTION_HEADING = /^## UI: the closed design system$/m;
 const RESTRAINT = /^\*\*Visual restraint\.\*\*/m;
 const NO_UI = { ...TESTED_PACKAGE, ui: null };
 const NEXT_UI = { language: "typescript", runtime: "node", packageManager: "pnpm", ui: { framework: "react", bundler: "next", components: null }, database: null };
@@ -57,7 +57,7 @@ test("turned on, the workflow guide says the Closed Design System wins over desi
   assert.equal(r.status, 0, r.output);
   const text = guide(sb);
   assert.match(text, SECTION_HEADING);
-  assert.match(text, /The Closed Design System wins over any design skill's own taste/);
+  assert.match(text, /The closed design system wins over any design skill's own taste/);
   const catalog = JSON.parse(fs.readFileSync(path.join(PACKAGE, "catalog.json"), "utf8"));
   for (const entry of catalog.sources.filter((/** @type {any} */ e) => e.pack === "ui")) {
     for (const skill of entry.skills) assert.match(text, new RegExp(`\`${skill.name}\``), skill.name);
@@ -82,7 +82,7 @@ test("declined, or turned off later, the module leaves nothing behind", (t) => {
   const declined = sandbox(t);
   assert.equal(declined.bootstrap(withModules([])).status, 0);
   assert.doesNotMatch(guide(declined), SECTION_HEADING);
-  assert.doesNotMatch(guide(declined), /Closed Design System/);
+  assert.doesNotMatch(guide(declined), /closed design system/i);
   assert.equal("design-system" in (declined.manifest().commands ?? {}), false);
 
   const sb = sandbox(t);
@@ -91,7 +91,7 @@ test("declined, or turned off later, the module leaves nothing behind", (t) => {
   const off = sb.bootstrap(withModules([]));
   assert.equal(off.status, 0, off.output);
   assert.doesNotMatch(guide(sb), SECTION_HEADING);
-  assert.doesNotMatch(guide(sb), /Closed Design System/);
+  assert.doesNotMatch(guide(sb), /closed design system/i);
   assert.doesNotMatch(guide(sb), RESTRAINT);
   const m = sb.manifest();
   assert.deepEqual(m.modules, ["core"]);
@@ -151,5 +151,5 @@ test("on another UI stack, the fitted check is Repo-owned, the setup is Adapted,
 
   const rows = run(sb, ["--rules"]);
   assert.equal(rows.status, 0, rows.output);
-  assert.match(rows.output, /The Closed Design System's check, `node scripts\/design-check\.mjs`/);
+  assert.match(rows.output, /The closed design system's check, `node scripts\/design-check\.mjs`/);
 });

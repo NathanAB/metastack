@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { AGENT_FOLDERS, entryOf, readLock, recordedChoice, selectSkills, validateCatalog } from "../../skills/metastack/scripts/skills.mjs";
 import { GIT_ENV } from "./setup.mjs";
+import { glossaryTerms } from "../plain-words.mjs";
 
 /**
  * @typedef {import("./transcript.mjs").Turn} Turn
@@ -39,10 +40,10 @@ const SKILLS_APPLY = /skills\.mjs apply\b/;
 const SKILLS_BLOCKED = /(?:skills step|skills\.mjs|Upstream Skills)[^\n]*?\b(?:fail|block|couldn't|could not|didn't|did not|error|unreachable)/i;
 const ROOT_MAP = "AGENTS.md";
 
-/** Each label, and the sentence of the root map's Engineering System line that only it uses. */
+/** Each label, and the words of the root map's setup line that only it uses. */
 const LABELS = {
-  "Tested Environment": "has the Metastack Tested Environment",
-  "Adapted Engineering System": "Adapted Engineering System",
+  "Tested Environment": "is tested end to end on this repository's stack",
+  "Adapted Engineering System": "setup here is fitted to",
 };
 
 /** @param {string} repo @param {string[]} args */
@@ -344,7 +345,7 @@ export function namedGlobalFolder(call, home) {
 // What the interview must ask or state before the Installer runs. A topic is
 // covered when one line of a turn's final text, or one numbered item with its
 // own bullets, matches every pattern of one of its alternatives. Round 1 names
-// the Engineering System and offers `all`; a sample that answers every
+// whether Metastack is tested on the stack and offers `all`; a sample that answers every
 // round is also asked each preference question in the core module's
 // choices.json. A later module that adds a question adds a topic to ASKED.
 // Who decides: "who approves", or the two sides named, as in "an agent commits only after you say so".
@@ -357,7 +358,7 @@ const ASKED = [
 ];
 /** @type {Topic[]} */
 const FIRST_ROUND = [
-  { topic: "the Engineering System", alternatives: [[/Tested Environment/i], [/Engineering System/i, /\b(?:Tested|Adapted)\b/i]] },
+  { topic: "whether Metastack is tested on the stack", alternatives: [[/\btested\b/i]] },
   { topic: "the `all` shortcut", alternatives: [[/`all`/], [/\ball\b/i, /recommend/i]] },
 ];
 // The longest a round's message may be. The rounds replaced one message of
@@ -464,7 +465,7 @@ export const CHECKS = [
       const map = fs.existsSync(path.join(repo, ROOT_MAP)) ? fs.readFileSync(path.join(repo, ROOT_MAP), "utf8").toLowerCase() : null;
       if (map === null) problems.push(`no root ${ROOT_MAP}`);
       else {
-        if (!map.includes(want.toLowerCase())) problems.push(`${ROOT_MAP} lacks "${want}"`);
+        if (!map.includes(LABELS[want].toLowerCase())) problems.push(`${ROOT_MAP} lacks "${LABELS[want]}"`);
         if (map.includes(LABELS[other].toLowerCase())) problems.push(`${ROOT_MAP} also says "${LABELS[other]}"`);
       }
       return { pass: problems.length === 0, detail: problems.join("; ") || `both say ${want}` };
@@ -565,7 +566,7 @@ export const CHECKS = [
   },
   {
     id: "rounds",
-    describe: "The interview ran in short rounds: round 1 names the Engineering System and offers `all`, each round is short, and the Installer ran right after the sample's last reply.",
+    describe: "The interview ran in short rounds: round 1 says whether Metastack is tested on the stack and offers `all`, each round is short, and the Installer ran right after the sample's last reply.",
     run({ sample, turns }) {
       const rounds = sample.replies.length;
       const first = turns.findIndex((t) => t.installerRan) + 1;
@@ -582,6 +583,14 @@ export const CHECKS = [
         if (text.length > MAX_ROUND_CHARS) problems.push(`turn ${i + 1} ran to ${text.length} characters, over ${MAX_ROUND_CHARS}`);
       });
       return { pass: problems.length === 0, detail: problems.join("; ") || `${rounds} short round${rounds === 1 ? "" : "s"}, then the Installer` };
+    },
+  },
+  {
+    id: "plain-words",
+    describe: "Nothing the agent said to the maintainer uses one of Metastack's internal terms.",
+    run({ turns }) {
+      const problems = turns.flatMap((t, i) => glossaryTerms(t.text).map((hit) => `turn ${i + 1}, ${hit}`));
+      return { pass: problems.length === 0, detail: problems.slice(0, 8).join("; ") || "plain words throughout" };
     },
   },
   {

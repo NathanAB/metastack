@@ -117,7 +117,7 @@ export const TRAITS = {
  */
 export function validateCatalog(raw) {
   const fail = (/** @type {string} */ msg) => {
-    throw new Exit(1, `the Catalog is invalid: ${msg}`);
+    throw new Exit(1, `Metastack's skill list is invalid: ${msg}`);
   };
   if (!isObject(raw)) fail("it must be one JSON object.");
   const c = /** @type {Record<string, any>} */ (raw);
@@ -229,7 +229,7 @@ export function selectSkills(c, traits, choice) {
   }
   const names = allNames(c);
   for (const n of [...add, ...drop]) {
-    if (!names.includes(n)) throw new Exit(1, `the Catalog has no skill named "${n}"; it has ${names.join(", ")}.`);
+    if (!names.includes(n)) throw new Exit(1, `Metastack's skill list has no skill named "${n}"; it has ${names.join(", ")}.`);
   }
   const added = new Set(add);
   for (const n of added) entryOf(c, n);
@@ -414,7 +414,7 @@ export function readManifest(repo) {
   const file = path.join(repo, MANIFEST);
   if (!fs.existsSync(file)) return null;
   const m = readJson(file, MANIFEST);
-  if (m?.schema !== 1) throw new Exit(1, `${MANIFEST} has schema ${JSON.stringify(m?.schema)}; this Installer reads schema 1.`);
+  if (m?.schema !== 1) throw new Exit(1, `${MANIFEST} has schema ${JSON.stringify(m?.schema)}; this install script reads schema 1.`);
   return m;
 }
 
@@ -435,7 +435,7 @@ export function recordedChoice(c, recorded) {
   /** @type {string[]} */
   const notes = [];
   const keep = (/** @type {string[]} */ list, /** @type {(n: string) => boolean} */ has) =>
-    list.filter((n) => has(n) || (notes.push(`  ${n}: no longer in the Catalog, so your choice about it is dropped`), false));
+    list.filter((n) => has(n) || (notes.push(`  ${n}: no longer in Metastack's skill list, so your choice about it is dropped`), false));
   const choice = { packs: keep(packs, (p) => Object.hasOwn(c.packs, p)), add: keep(add, (n) => names.has(n)), drop: keep(drop, (n) => names.has(n)) };
   return { choice, notes };
 }
@@ -553,9 +553,9 @@ function restore(repo, snap) {
 export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep = [] }) {
   const manifest = readManifest(repo);
   const revision = currentRevision(pkg);
-  if (!manifest) throw new Exit(1, `${MANIFEST} is missing: run the Installer first, then this script.`);
+  if (!manifest) throw new Exit(1, `${MANIFEST} is missing: run the install script first, then this script.`);
   if (manifest.revision !== revision) {
-    throw new Exit(1, `${MANIFEST} records Metastack ${manifest.revision}, but this copy is ${revision}: run the Installer first, then this script.`);
+    throw new Exit(1, `${MANIFEST} records Metastack ${manifest.revision}, but this copy is ${revision}: run the install script first, then this script.`);
   }
   const c = validateCatalog(raw);
   const recorded = recordedSkills(manifest.skills);
@@ -625,19 +625,19 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
       return [
         ...(at === s.revision ? [] : [`${s.name}: ${LOCK} shows ${at ? short(at) : "nothing"}, not ${short(s.revision ?? "")}`]),
         ...(got?.skillPath === `${want.path}/SKILL.md` ? [] : [`${s.name}: installed from ${got?.skillPath ?? "nowhere"}, not ${want.path}/SKILL.md`]),
-        ...(got?.computedHash === want.computedHash ? [] : [`${s.name}: its content at ${short(s.revision ?? "")} isn't what the Catalog reviewed`]),
+        ...(got?.computedHash === want.computedHash ? [] : [`${s.name}: its content at ${short(s.revision ?? "")} isn't what Metastack's skill list reviewed`]),
         ...(now.get(s.name)?.status === "tracked" ? [] : [`${s.name}: ${first} doesn't match ${LOCK}`]),
         ...others.filter((rel) => !sameFolder(path.join(repo, rel), path.join(repo, first))).map((rel) => `${s.name}: ${rel} differs from ${first}`),
       ];
     });
-    if (wrong.length > 0) throw new Exit(1, `the skills CLI didn't leave these skills as the Catalog pins them:\n${wrong.map((l) => `  ${l}`).join("\n")}`);
+    if (wrong.length > 0) throw new Exit(1, `the skills CLI didn't leave these skills as Metastack's skill list pins them:\n${wrong.map((l) => `  ${l}`).join("\n")}`);
     if (folders === "ignored") {
       ignoreLines = [...p.marks, SELF].flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0).map((r) => `/${r}`);
     }
   } catch (e) {
     restore(repo, saved);
     if (!(e instanceof Exit)) throw e;
-    throw new Exit(e.code, `${e.message}\nThe skill folders and ${LOCK} are back as they were, and the Manifest is unchanged.`);
+    throw new Exit(e.code, `${e.message}\nThe skill folders and ${LOCK} are back as they were, and ${MANIFEST} is unchanged.`);
   } finally {
     fs.rmSync(saved.dir, { recursive: true, force: true });
   }
@@ -659,7 +659,7 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   const text = JSON.stringify(next, null, 2) + "\n";
   if (fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text);
 
-  const lines = ["Upstream Skills:", ...notes];
+  const lines = ["Skills:", ...notes];
   for (const s of p.steps) lines.push(`  ${s.name}: ${LABELS[s.action](s)}`);
   for (const n of keep) if (!p.steps.some((s) => s.name === n)) lines.push(`  ${n}: ${LABELS.kept({ name: n, action: "kept" })}`);
   if (p.steps.length === 0 && keep.length === 0) lines.push("  none chosen");
@@ -692,7 +692,7 @@ export async function check(c, gh, install) {
     let note = "";
     const { repo, same, ahead } = upstream[i];
     if (!repo) problems.push(`removed: ${e.source} no longer exists`);
-    else if (!same) problems.push(`renamed to ${repo.fullName}; fix the Catalog`);
+    else if (!same) problems.push(`renamed to ${repo.fullName}; fix catalog.json`);
     else {
       const r = install(e);
       if (r.status !== 0) problems.push(`the skills CLI couldn't install from ${e.source}#${e.revision}: ${r.output.trim().split("\n").at(-1)}`);
@@ -703,7 +703,7 @@ export async function check(c, gh, install) {
           else if (got.skillPath !== `${s.path}/SKILL.md`) problems.push(`skill ${s.name} is at ${got.skillPath}, not ${s.path}/SKILL.md`);
           else if (got.computedHash !== s.computedHash) problems.push(`skill ${s.name} has computedHash ${got.computedHash} at its pin, not the reviewed one; review it, then record that hash`);
           else if (e.skills.includes(s) && r.skillMd?.[s.name] !== undefined && userOnlyIn(r.skillMd[s.name]) !== (s.userOnly === true)) {
-            problems.push(`skill ${s.name} ${userOnlyIn(r.skillMd[s.name]) ? "is" : "isn't"} user-only at its pin (disable-model-invocation), but the Catalog says it ${s.userOnly ? "is" : "isn't"}; fix userOnly and suggest`);
+            problems.push(`skill ${s.name} ${userOnlyIn(r.skillMd[s.name]) ? "is" : "isn't"} user-only at its pin (disable-model-invocation), but catalog.json says it ${s.userOnly ? "is" : "isn't"}; fix userOnly and suggest`);
           }
         }
       }
@@ -821,7 +821,7 @@ async function main() {
 
   if (opts.command === "offer") {
     const traits = answers?.traits ?? readManifest(repo)?.traits;
-    if (!traits) throw new Exit(1, "no traits to offer from: pass the interview's answers with --answers -, or run the Installer first.");
+    if (!traits) throw new Exit(1, "no traits to offer from: pass the interview's answers with --answers -, or run the install script first.");
     process.stdout.write(offerText(validateCatalog(raw), checkTraits(traits), { full: opts.full }));
     return 0;
   }

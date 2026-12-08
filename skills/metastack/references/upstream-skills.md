@@ -34,7 +34,7 @@ When the summary ends with setup skills to run, run each one now, in the order g
 - When a setup skill has you run the skills CLI yourself, put `DO_NOT_TRACK=1` before the command. Without it the CLI reports the source and skill names to skills.sh.
 - Keep every write inside this repository. When a setup skill offers to write to a global agent folder or anything else outside the repository, take its in-repository option, or skip that part and tell the maintainer.
 - **On an empty repository**, decline every offer to create a verification or formal-verification skill: there is nothing to run yet. Tell the maintainer to run the building pack's setup again once the app runs.
-- **A root instruction file a setup skill creates or edits** for a Harness that reads only its own file keeps `@AGENTS.md` as its first line, so the root map still loads there.
+- **A root instruction file a setup skill creates or edits** for a Harness that reads only its own file keeps `@AGENTS.md` as its first line, so `AGENTS.md` still loads there.
 
 A setup skill that is blocked doesn't hold the commit, such as a write that is denied or a CLI that isn't signed in. Don't work around it. Finish the rest of the run, and list it in your closing report with the one thing the maintainer does to finish it (SKILL.md step 7).
 

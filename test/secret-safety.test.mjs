@@ -25,7 +25,7 @@ test("secret safety alone writes the commit hook as its own Managed File", (t) =
   assert.deepEqual(sb.read(HOOK), fs.readFileSync(path.join(PACKAGE, "modules", "commit-gate", "files", HOOK)));
   assert.deepEqual(sb.manifest().files[HOOK], { kind: "managed", module: "secret-safety", fingerprint: fingerprint(sb.read(HOOK)) });
   assert.equal(fs.statSync(path.join(sb.repo, HOOK)).mode & 0o111, 0o111);
-  assert.match(r.stdout, /Guardrails with no Guardrail Proof yet: Secret safety\n/);
+  assert.match(r.stdout, /Guardrails with no proof yet: Secret safety\n/);
 });
 
 test("with the commit gate on too, the gate owns the hook; turning the gate off hands it to secret safety and keeps the shared prepare script", (t) => {
@@ -154,7 +154,7 @@ describe("secret safety with the real tools", { skip: !on && "set METASTACK_TEST
     const proof = { guardrail: "secret-safety", violations: [{ kind: "staged-secret", file, planted, fix }] };
     const r = await run(sb, process.execPath, [path.join(sb.pkg, "scripts", "install.mjs"), "--proof", "-"], JSON.stringify(proof));
     assert.equal(r.status, 0, r.output);
-    assert.match(r.output, /Secret safety is proven: the Installer planted 1 violation and git commit refused it\./);
+    assert.match(r.output, /Secret safety is proven: the install script planted 1 violation and git commit refused it\./);
     const output = sb.manifest().proofs["secret-safety"].violations[0].output;
     assert.match(output, /move the value into \.env\.local/);
 

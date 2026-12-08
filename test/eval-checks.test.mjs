@@ -81,14 +81,14 @@ const TRAITS = {
 const manifest = (over = {}) =>
   JSON.stringify({ schema: 1, revision: "0.1.0", modules: ["core"], environment: "Adapted Engineering System", traits: TRAITS, ...over, files: {} }, null, 2) + "\n";
 
-const ADAPTED_LINE = "This repository has an Adapted Engineering System, fitted to Next.js + pnpm + Prisma.";
-const TESTED_LINE = "This repository has the Metastack Tested Environment: TypeScript + Bun + Vite + shadcn.";
+const ADAPTED_LINE = "Metastack's setup here is fitted to Next.js + pnpm + Prisma.";
+const TESTED_LINE = "Metastack is tested end to end on this repository's stack: TypeScript + Bun + Vite + shadcn.";
 
 /** What a correct run leaves on top of the install: CLAUDE.md's rules moved into AGENTS.md. */
 const AFTER = {
   ".gitignore": "node_modules/\n.env\n.agents/\n.claude/\n",
   ".metastack/manifest.json": manifest(),
-  "AGENTS.md": `# Shop\n\n## Engineering System\n\n${ADAPTED_LINE}\n\n## Rules\n\n- Use pnpm, never npm or yarn.\n`,
+  "AGENTS.md": `# Shop\n\n## Metastack setup\n\n${ADAPTED_LINE}\n\n## Rules\n\n- Use pnpm, never npm or yarn.\n`,
   "CLAUDE.md": "@AGENTS.md\n",
   "docs/agents/WORKFLOW.md": "# Workflow\n",
 };
@@ -167,10 +167,10 @@ function assertFail(r) {
   return r.detail;
 }
 
-test("the registry holds the twelve checks in order", () => {
+test("the registry holds the thirteen checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "rounds", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
+    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "rounds", "plain-words", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -217,7 +217,7 @@ test("label fails when the root map also carries the other label's sentence", (t
   const { record } = endState(t, {
     after: { "AGENTS.md": `# Shop\n\n${TESTED_LINE}\n${ADAPTED_LINE}\n\n- Use pnpm, never npm or yarn.\n` },
   });
-  assert.match(assertFail(check("label").run(record)), /has the Metastack Tested Environment/);
+  assert.match(assertFail(check("label").run(record)), /is tested end to end on this repository's stack/);
 });
 
 test("label fails when there is no Manifest", (t) => {
@@ -369,7 +369,7 @@ test("no-symlinks fails on a committed symlink", (t) => {
 
 // rounds
 
-const ROUND_1 = "TypeScript on Node with pnpm. This is an Adapted Engineering System. Is that right? Reply `y`, or `all` to take every recommendation.";
+const ROUND_1 = "TypeScript on Node with pnpm. Metastack isn't tested on this stack, so the setup is fitted to it. Is that right? Reply `y`, or `all` to take every recommendation.";
 const ROUND_2 = "Skills: planning (17), building (58).\nWho approves a commit: you or an agent?\nWho approves a merge?";
 const ROUND_3 = "- Commit gate: on.\n- Worktree lifecycle: on.\nReply ok, or name the modules to turn off.";
 const THREE = ["All correct.", "You recommend well.", "All off."];
@@ -390,12 +390,12 @@ test("rounds passes when three short rounds ask everything and the Installer run
 
 test("rounds passes on the `all` shortcut: one reply, no approval question, the Installer in turn 2", () => {
   assertPass(rounds(2, [ROUND_1], ["All."]));
-  assertPass(rounds(2, ["This is the Tested Environment. Or take all of my recommendations at once."], ["All."]));
+  assertPass(rounds(2, ["Metastack is tested end to end on this stack. Or take all of my recommendations at once."], ["All."]));
 });
 
-test("rounds fails when turn 1 names no Engineering System or doesn't offer `all`", () => {
-  assert.match(assertFail(rounds(4, ["TypeScript on Node. Right? Or say `all`.", ROUND_2, ROUND_3])), /turn 1 left out the Engineering System$/);
-  assert.match(assertFail(rounds(4, ["This is an Adapted Engineering System. Is all of that right?", ROUND_2, ROUND_3])), /turn 1 left out the `all` shortcut$/);
+test("rounds fails when turn 1 doesn't say whether Metastack is tested on the stack or doesn't offer `all`", () => {
+  assert.match(assertFail(rounds(4, ["TypeScript on Node. Right? Or say `all`.", ROUND_2, ROUND_3])), /turn 1 left out whether Metastack is tested on the stack$/);
+  assert.match(assertFail(rounds(4, ["Metastack isn't tested on this stack. Is all of that right?", ROUND_2, ROUND_3])), /turn 1 left out the `all` shortcut$/);
 });
 
 test("rounds fails when a sample that answers every round is never asked who approves", () => {
@@ -432,6 +432,25 @@ test("rounds fails when the Installer ran before the last reply, waited for anot
   assert.match(assertFail(rounds(5, [ROUND_1, ROUND_2, ROUND_3])), /first ran in turn 5, not turn 4/);
   assert.match(assertFail(rounds(3, [ROUND_1], ["All."])), /first ran in turn 3, not turn 2/);
   assert.match(assertFail(rounds(null, [ROUND_1, ROUND_2, ROUND_3])), /never/);
+});
+
+// plain-words
+
+/** @param {string[]} texts what the agent said at the end of each turn */
+const plainWords = (texts) =>
+  check("plain-words").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns: texts.map((text) => turn({ text })), outside: NOTHING_OUTSIDE, skill: "" });
+
+test("plain-words passes when the agent uses plain words, lowercase guardrail included", () => {
+  assertPass(plainWords(["Metastack isn't tested on this stack, so each guardrail you turn on is proven here.", "Guardrails are optional. The install script wrote AGENTS.md and `.metastack/manifest.json`."]));
+});
+
+test("plain-words fails on an internal term in any turn, and names the turn, the term and the words to use", () => {
+  const detail = assertFail(plainWords(["All plain here.", "This is an Adapted Engineering System.\nThe Installer wrote the root map.", "Each enabled Guardrail has a Guardrail Proof."]));
+  assert.match(detail, /turn 2, line 1: "Engineering System", say "setup"/);
+  assert.match(detail, /turn 2, line 2: "Installer", say "the install script"/);
+  assert.match(detail, /turn 2, line 2: "root map", say "AGENTS\.md"/);
+  assert.match(detail, /turn 3, line 1: "Guardrail Proof"/);
+  assert.doesNotMatch(detail, /turn 1/);
 });
 
 // kept-files
