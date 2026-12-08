@@ -369,7 +369,7 @@ test("no-symlinks fails on a committed symlink", (t) => {
 
 // questions
 
-const FIRST = "Rust on Cargo.\nMetastack isn't tested on Rust, so I'll prove each guardrail here.\n1. Yes\n2. Yes, and use every recommendation\n3. No, let me correct it";
+const FIRST = "Rust on Cargo. Is that right?\n1. Yes\n2. Yes, and use every recommendation\n3. No, let me correct it";
 const SKILLS = "Planning and building, 74 skills.\n1. Install them (recommended)\n2. Show me the list first";
 const COMMIT = "Who approves a commit?\n1. Agents, once the checks pass (recommended)\n2. You";
 const MERGE = "Who approves a merge?\n1. You (recommended)\n2. Agents, once the required checks pass";
@@ -392,13 +392,16 @@ test("questions passes when each message asks one short question and the Install
 
 test("questions passes when the maintainer takes every recommendation: no approval question, the Installer in turn 2", () => {
   assertPass(questions(2, [FIRST], true));
-  assertPass(questions(2, ["Metastack is tested end to end on this stack. Or take all of my recommendations at once."], true));
+  assertPass(questions(2, ["TypeScript on Bun with Vite and shadcn. Or take all of my recommendations at once."], true));
   assert.match(assertFail(questions(3, [FIRST, SKILLS], true)), /took every recommendation, and the Installer first ran in turn 3, not turn 2/);
 });
 
-test("questions fails when the first message doesn't say whether Metastack is tested on the stack or doesn't offer every recommendation", () => {
-  assert.match(assertFail(questions(6, ["Rust on Cargo.\n1. Yes\n2. Yes, and use every recommendation", ...ASKED_ALL.slice(1)])), /turn 1 left out whether Metastack is tested on the stack$/);
-  assert.match(assertFail(questions(6, ["Metastack isn't tested on Rust.\n1. Yes\n2. No", ...ASKED_ALL.slice(1)])), /turn 1 left out the choice to use every recommendation$/);
+test("questions fails when the first message brings up whether Metastack is tested on the stack or doesn't offer every recommendation", () => {
+  assert.match(
+    assertFail(questions(6, ["Rust on Cargo. Metastack isn't tested on this stack yet.\n1. Yes\n2. Yes, and use every recommendation", ...ASKED_ALL.slice(1)])),
+    /turn 1 brought up whether Metastack is tested on the stack$/,
+  );
+  assert.match(assertFail(questions(6, ["Rust on Cargo.\n1. Yes\n2. No", ...ASKED_ALL.slice(1)])), /turn 1 left out the choice to use every recommendation$/);
 });
 
 test("questions fails when a sample that answers each question is never asked who approves", () => {

@@ -4,7 +4,7 @@ Price helpers for the shop's checkout, in plain Node with no dependencies.
 
 ## Metastack setup
 
-Metastack's setup here is fitted to plain Node with `node --test`. Metastack has not run this stack end to end, so each guardrail turned on is proven in this repository instead.
+Metastack's setup here is fitted to plain Node with `node --test`. Each guardrail turned on was proven in this repository.
 
 ## Where things are
 

@@ -44,10 +44,10 @@ Leave `core.hooksPath` and the runner's own install step as they are, and add no
 
 Fit the check to the repository's own tools:
 
-- **Type check:** the same rule as on the Tested Environment, with the stack's own type checker: on when the whole project checks in under 5 seconds.
-- **Format and lint:** the formatter and linter the repository already uses. A formatter you add is fitted to the code first: the quality gate guide's "Fit the formatter to the code that is there" says how, and holds with or without the quality gate. When ESLint can't start on the repository's TypeScript version, follow the quality gate guide's "When ESLint can't run here". With none, the stack's standard pair, such as `ruff format --check` and `ruff check` for Python, `gofmt -l` and `go vet` for Go, `cargo fmt --check` and `cargo clippy -- -D warnings` for Rust. Ask the maintainer before adding a tool.
+- **Type check:** the same rule as on the Tested Environment, with the stack's own type checker: on when the whole project checks in under 5 seconds. Start it for every kind of file the type checker reads, not only `.ts` and `.tsx`: add `astro`, `vue` or `svelte` to the pattern when the project has such files, or a type error staged in one of them gets past the commit.
+- **Format and lint:** the formatter and linter the repository already uses. A formatter you add is fitted to the code first: the quality gate guide's "Fit the formatter to the code that is there" says how, and holds with or without the quality gate. When ESLint can't start on the repository's TypeScript version, follow the quality gate guide's "When ESLint can't run here". With none, the stack's standard pair, such as `ruff format --check` and `ruff check` for Python, `gofmt -l` and `go vet` for Go, `cargo fmt --check` and `cargo clippy -- -D warnings` for Rust. Ask the maintainer before adding a tool, in the one question that covers every tool to add (bootstrap.md step 2, question 6).
 - **Staged files only, staged content:** use a staged-file runner when the stack has one (lint-staged for JavaScript, the `pre-commit` framework for Python). Otherwise list the files with `git diff --cached --name-only --diff-filter=ACMR` and check their staged content (`git show :<path>`), not the working tree.
-- **The message names the fix:** end the check with a line that says which command fixes formatting and where to look for the rest, as the starter does. The starter is written for Bun: use the repository's own package manager in its commands.
+- **The message names the fix:** end the check with a line that says which command fixes formatting and where to look for the rest, as the starter does. The starter is written for Bun. On npm, pnpm or yarn, `node <skill folder>/scripts/fit.mjs hook commit-gate` writes it in that package manager's commands, executable; add the type errors to its closing line when the type check is on.
 - **Every clone gets the hook:** with no hook runner, set `core.hooksPath` to `.githooks` from the step every developer already runs after cloning: a package manager's `prepare` script, a `make setup` or `just setup` target, or the README's setup steps. Run it once now as well.
 
 ## Proof
@@ -58,6 +58,6 @@ Follow [references/guardrail-proof.md](../../references/guardrail-proof.md). The
 | --- | --- | --- | --- |
 | format | `src/planted-format.ts` | `export const planted   =  1;` | `Run Prettier with --write to fix` |
 | lint | `src/planted-lint.ts` | `debugger` inside an exported function | `Unexpected 'debugger' statement` |
-| types (when on) | `src/planted-types.ts` | `export const plantedType: number = "not a number"` | `Type 'string' is not assignable to type 'number'` |
+| types (when on) | `src/planted-types.ts` | `export const plantedType: number = "not a number"` | `is not assignable to type` |
 
-Then show the other half of the promise: commit a change to a file the gate passes, report how long the commit took, and undo it with `git reset --soft HEAD~1`, so the bootstrap stays one commit.
+The Proof also commits a harmless file the gate must let through, undoes that commit, and prints how long it took: report that time, with no commit of your own.

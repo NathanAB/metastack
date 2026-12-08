@@ -6,7 +6,7 @@
 
 <One of these two lines: the first when `.metastack/manifest.json` says Metastack is tested on this stack, the second otherwise.>
 Metastack is tested end to end on this repository's stack: TypeScript + Bun + Vite + shadcn.
-Metastack's setup here is fitted to <stack>. Metastack has not run this stack end to end, so each guardrail turned on is proven in this repository instead.
+Metastack's setup here is fitted to <stack>. Each guardrail turned on was proven in this repository.
 
 ## Where things are
 

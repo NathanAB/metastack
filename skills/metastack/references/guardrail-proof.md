@@ -1,6 +1,6 @@
 # Guardrail Proof
 
-Every enabled Guardrail is proven before bootstrap finishes. You choose what to plant. The Installer plants it, runs the Guardrail, checks that it refused with output naming the planted file and the fix, removes the plant, and records the result in the Manifest. Only a proven Guardrail goes in the table in `AGENTS.md`.
+Every enabled Guardrail is proven before bootstrap finishes. You choose what to plant. The Installer plants it, runs the Guardrail, checks that it refused with output naming the planted file (its path, or its file name when the check prints paths from a subfolder) and the fix, removes the plant, and records the result in the Manifest. Only a proven Guardrail goes in the table in `AGENTS.md`.
 
 Trying a Guardrail's tools before the Proof: Never write to `$TMPDIR`, `/tmp` or any other folder outside the repository, not even through a shell redirect. A scratch file, such as one to try a tool, goes inside the repository and is removed before you show the diff.
 
@@ -22,14 +22,14 @@ The Installer can't tell which of a Guardrail's steps refused a plant. It checks
 
 ## 2. Hand it to the Installer
 
-Commit or unstage any staged changes first. Then, from the repository root, pass the plan on stdin:
+Commit or unstage any staged changes first. Then, from the repository root, pass the plan on stdin. When your shell refuses a heredoc or a redirect, write the plan, or the list of plans, to `.metastack/proofs.json` with your file tool and run `node <skill folder>/scripts/install.mjs --proof .metastack/proofs.json`: the script reads that file and deletes it.
 
 ```sh
 node <skill folder>/scripts/install.mjs --proof - <<'EOF'
 {
   "guardrail": "quality-gate",
   "violations": [
-    { "kind": "types", "file": "src/planted-types.ts", "planted": "export const plantedType: number = \"not a number\"", "fix": "Type 'string' is not assignable to type 'number'" }
+    { "kind": "types", "file": "src/planted-types.ts", "planted": "export const plantedType: number = \"not a number\"", "fix": "is not assignable to type" }
   ],
   "unavailable": [ { "kind": "dead-code", "reason": "no dead-code tool exists for this stack" } ],
   "baselines": [ { "file": "eslint-suppressions.json", "count": 12, "note": "existing lint violations recorded" } ]
@@ -42,6 +42,21 @@ EOF
 - `unavailable` is for a kind or setting the repository's stack has no tool for, a kind left out of the gate with the maintainer's agreement (a type checker with no baseline on a repository that has type errors), and an optional kind the maintainer turned off. Give the reason in words the maintainer will recognise, on one line with no `|`.
 - `baselines` is only for a Guardrail started from a baseline: one entry for each file that holds one, with `count`, the number of existing violations it holds. A reviewer compares a later count against this one, since rerunning the baseline's command can grow it.
 
+**Every Guardrail in one call.** Set up every Guardrail first, then pass a JSON list of their plans, one entry per Guardrail, each the object above:
+
+```sh
+node <skill folder>/scripts/install.mjs --proof - <<'EOF'
+[
+  { "guardrail": "commit-gate", "violations": [ ... ] },
+  { "guardrail": "quality-gate", "violations": [ ... ] }
+]
+EOF
+```
+
+The Installer proves them in order and records each one as it lands. A refused entry doesn't stop the rest. It prints each Guardrail's result and the seconds it took, and exits 0 only when every one was proven; otherwise 1, with each refusal's reason. A list naming a Guardrail twice is refused before anything is planted. Prove again only the refused ones, as a list or one object.
+
+**The harmless commit.** For a `commit` Guardrail, once every plant was refused, the Installer stages `planted-pass.txt` at the repository root, holding one plain line, and makes a real commit the hook must let through. It undoes that commit like a plant's, records how long it took in the Proof's `pass`, and prints it in the success line: report that time. A hook that refuses it is refused as broken rather than strict, with the last lines it printed: a step that fails on every commit, such as a scanner that crashes after an earlier one refused the plant. Fix the hook, not the plan. Keep `planted-pass.txt` free for it.
+
 The Installer removes each planted file, unstages it and undoes any commit it made. Ctrl-C or a `kill` stops the Guardrail run too, cleans up, and exits non-zero with nothing recorded. Each run gets 600 seconds; for a slower Guardrail, set `METASTACK_PROOF_TIMEOUT` to more seconds. A run killed outright is finished by the next Installer run other than `--rules`, once the Guardrail run it started has ended.
 
 ## 3. Report it
@@ -51,4 +66,4 @@ After every Guardrail is proven, run `node <skill folder>/scripts/install.mjs --
 - a Guardrail that is not enforced: why, and the one thing the maintainer does to finish it;
 - a kind a Guardrail does not check here: which, and why.
 
-A Proof goes stale when its Guardrail changes. `install.mjs --proof` with nothing on stdin replays every recorded Proof and drops each one that no longer blocks, and every Update does the same at its end. `--rules` runs no Guardrail. It leaves out a Guardrail when a Managed File it relies on is gone or no longer what Metastack wrote, and a commit Guardrail when the pre-commit hook git runs isn't `.githooks/pre-commit`, doesn't name it, and isn't a hook runner's whose config names it (`core.hooksPath` unset or pointed elsewhere, say). Any other break, such as a check that no longer refuses, shows only when the Proof is replayed. Both check the Manifest's recorded command and Proofs as a fresh one is checked, and treat a record that fails as no Proof.
+A Proof goes stale when its Guardrail changes. `install.mjs --proof` with nothing on stdin replays every recorded Proof and drops each one that no longer blocks, or whose hook refuses the harmless commit, and every Update does the same at its end. A Proof recorded before the harmless commit existed replays and gains its `pass`. `--rules` runs no Guardrail. It leaves out a Guardrail when a Managed File it relies on is gone or no longer what Metastack wrote, and a commit Guardrail when the pre-commit hook git runs isn't `.githooks/pre-commit`, doesn't name it, and isn't a hook runner's whose config names it (`core.hooksPath` unset or pointed elsewhere, say). Any other break, such as a check that no longer refuses, shows only when the Proof is replayed. Both check the Manifest's recorded command and Proofs as a fresh one is checked, and treat a record that fails as no Proof.

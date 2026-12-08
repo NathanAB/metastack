@@ -464,6 +464,112 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     );
   });
 
+  test("a list proves two guardrails in one call, recording each and printing each one's time", async (t) => {
+    const sb = await armed(t);
+    const r = await run(sb, ["--proof", "-"], JSON.stringify([commitProof(), qualityProof()]));
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.stdout, /^Commit gate is proven: [^\n]*\nCommit gate: \d+\.\d seconds\.\nQuality gate is proven: /m);
+    assert.match(r.stdout, /^Quality gate: \d+\.\d seconds\.$/m);
+    assert.deepEqual(Object.keys(sb.manifest().proofs), ["commit-gate", "quality-gate"]);
+  });
+
+  test("a refused entry in a list doesn't stop the next, and the call exits 1 naming it", async (t) => {
+    const sb = await armed(t);
+    const before = await state(sb);
+    const refused = commitProof();
+    refused.violations[1].fix = "run prettier";
+    const r = await run(sb, ["--proof", "-"], JSON.stringify([refused, qualityProof()]));
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.stderr, /the proof for Commit gate was refused:[^]*run prettier/);
+    assert.match(r.stderr, /1 of 2 guardrails was not proven: Commit gate\./);
+    assert.match(r.stdout, /Quality gate is proven/);
+    assert.deepEqual(Object.keys(sb.manifest().proofs), ["quality-gate"]);
+    assert.deepEqual({ ...(await state(sb)), status: "" }, { ...before, status: "" });
+  });
+
+  test("a list naming one guardrail twice is refused before anything is planted", async (t) => {
+    const sb = await armed(t);
+    const before = await state(sb);
+    const r = await run(sb, ["--proof", "-"], JSON.stringify([commitProof(), qualityProof(), commitProof()]));
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.stderr, /names commit-gate more than once/);
+    assert.doesNotMatch(r.stdout, /is proven/);
+    assert.deepEqual(await state(sb), before);
+    assert.equal("proofs" in sb.manifest(), false);
+  });
+
+  test("a commit hook that fails every commit after printing the refusal is refused: the harmless commit shows it broken", async (t) => {
+    const sb = await armed(t);
+    // As a secret-safety hook whose first scanner refuses the plant and whose second crashes on every commit.
+    sb.write(CHECK, `#!/bin/sh\nsh scripts/check.sh $(git diff --cached --name-only --diff-filter=ACM)\necho "second scanner crashed: cannot read config" >&2\nexit 2\n`);
+    await gitAsync(sb, "add", "-A");
+    await gitAsync(sb, "commit", "-q", "--no-verify", "-m", "a check that fails every commit");
+    const before = await state(sb);
+    const r = await prove(sb, commitProof());
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.stderr, /git commit refused a harmless file, planted-pass\.txt, [^\n]*broken rather than strict/);
+    assert.match(r.stderr, /second scanner crashed: cannot read config/);
+    assert.ok(r.stderr.trimEnd().endsWith(NOT_ENFORCED("Commit gate")), r.stderr);
+    assert.deepEqual(await state(sb), before);
+    assert.equal("proofs" in sb.manifest(), false);
+  });
+
+  test("the harmless commit runs the hook, leaves HEAD, index and tree as they were, and its time is recorded and printed", async (t) => {
+    const sb = await armed(t);
+    const seen = path.join(sb.repo, ".git", "seen-staged");
+    sb.write(CHECK, `#!/bin/sh\ngit diff --cached --name-only >> "${seen}"\nexec sh scripts/check.sh $(git diff --cached --name-only --diff-filter=ACM)\n`);
+    await gitAsync(sb, "add", "-A");
+    await gitAsync(sb, "commit", "-q", "--no-verify", "-m", "a check that notes what it saw");
+    sb.write("README.md", "# test repo\n\nan unstaged change\n");
+    const before = await state(sb);
+    const r = await prove(sb, commitProof());
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.stdout, /refused each one\. A harmless commit went through in \d+\.\d seconds\./);
+    assert.deepEqual(fs.readFileSync(seen, "utf8").split("\n").filter(Boolean), ["src/planted-format.ts", "src/planted-lint.ts", "planted-pass.txt"]);
+    assert.equal(await gitAsync(sb, "rev-parse", "HEAD"), before.head);
+    assert.equal(await gitAsync(sb, "ls-files", "-s"), before.index);
+    assert.equal(await gitAsync(sb, "status", "--porcelain", "--untracked-files=all"), " M .metastack/manifest.json\n M README.md\n");
+    const { pass } = sb.manifest().proofs["commit-gate"];
+    assert.equal(pass.file, "planted-pass.txt");
+    assert.equal(typeof pass.seconds, "number");
+  });
+
+  test("a Proof killed during the harmless commit is cleaned up by the next run, the commit that landed undone", async (t) => {
+    const sb = await armed(t);
+    const release = path.join(sb.root, "release");
+    const kill = killInstaller(release).replace("#!/bin/sh\n", "");
+    sb.write(CHECK, `#!/bin/sh\nif git diff --cached --name-only | grep -qx planted-pass.txt; then\n${kill}fi\nexec sh scripts/check.sh $(git diff --cached --name-only --diff-filter=ACM)\n`);
+    await gitAsync(sb, "add", "-A");
+    await gitAsync(sb, "commit", "-q", "--no-verify", "-m", "a check that kills the Installer at the harmless commit");
+    const before = await state(sb);
+
+    const killed = await prove(sb, commitProof());
+    assert.equal(killed.status, null, killed.output);
+    fs.writeFileSync(release, "");
+    await runEnded(sb);
+    assert.equal(await gitAsync(sb, "log", "-1", "--format=%s"), "Metastack proof: planted pass\n");
+
+    const r = await replay(sb);
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.stderr, /interrupted proof[^\n]*planted-pass\.txt/);
+    assert.deepEqual(await state(sb), before);
+  });
+
+  test("a Proof recorded before the harmless commit existed still replays, and gains its record", async (t) => {
+    const sb = await armed(t);
+    assert.equal((await prove(sb, commitProof())).status, 0);
+    const m = sb.manifest();
+    delete m.proofs["commit-gate"].pass;
+    sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+    await commitAllAsync(sb, "an older proof");
+    assert.match((await rules(sb)).stdout, /The commit gate/);
+
+    const r = await replay(sb);
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.stdout, /Commit gate still blocks every planted violation, and a harmless commit went through in \d+\.\d seconds\./);
+    assert.equal(sb.manifest().proofs["commit-gate"].pass.file, "planted-pass.txt");
+  });
+
   test("a made-up Proof is refused: with no hook the planted commit goes through, and the Installer undoes it", async (t) => {
     const sb = await armed(t, { hooks: false });
     const before = await state(sb);
@@ -504,6 +610,27 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     const r = await prove(sb, qualityProof());
     assert.equal(r.status, 1, r.output);
     assert.match(r.stderr, /doesn't name src\/planted-types\.ts/);
+  });
+
+  test("a check run from a subfolder, which prints the planted file's path from there, still proves", async (t) => {
+    const sb = await armed(t, { quality: "cd src && sh ../scripts/check.sh $(git ls-files -co --exclude-standard)" });
+    const r = await prove(sb, qualityProof());
+    assert.equal(r.status, 0, r.output);
+    assert.doesNotMatch(JSON.stringify(sb.manifest().proofs["quality-gate"].violations[0].output), /src\/planted/, "the check named the file without its folder");
+  });
+
+  test("--proof <file> reads the plans from .metastack/proofs.json and deletes it, and takes no other file", async (t) => {
+    const sb = await armed(t);
+    sb.write(".metastack/proofs.json", JSON.stringify([qualityProof()]));
+    const r = await run(sb, ["--proof", ".metastack/proofs.json"]);
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.stdout, /Quality gate is proven/);
+    assert.equal(fs.existsSync(path.join(sb.repo, ".metastack/proofs.json")), false, "the plans file is gone");
+    sb.write("plans.json", JSON.stringify([qualityProof()]));
+    const other = await run(sb, ["--proof", "plans.json"]);
+    assert.equal(other.status, 1, other.output);
+    assert.match(other.stderr, /the proof file must be \.metastack\/proofs\.json/);
+    assert.ok(fs.existsSync(path.join(sb.repo, "plans.json")), "a file it won't take is left alone");
   });
 
   test("a Guardrail never proven gets no row from --rules, which names it as not enforced", async (t) => {

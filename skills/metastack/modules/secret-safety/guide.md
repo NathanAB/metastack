@@ -17,7 +17,7 @@ Starters are in `modules/secret-safety/repo-owned/`; the `package.json` lines ar
 
 1. **Schema.** Run `bunx varlock init`. It turns `.env.example`, or the env files it finds, into `.env.schema` ([varlock: getting started](https://varlock.dev/getting-started/installation/)). Check each item: mark every secret `@sensitive` (the schema's `@defaultSensitive=true` does this for all but those marked `@sensitive=false`), and keep only placeholders and public defaults as values. Delete `.env.example` once its items are in the schema, with the maintainer's agreement.
 2. **Ignore the values.** `.gitignore` holds `.env`, `.env.local` and `.env.*.local`. When an env file holding real values is already tracked, stop and tell the maintainer: it must leave the index (`git rm --cached`), and every value in it must be rotated, since git history keeps it.
-3. Merge `package-fragment.json` into `package.json`. With the commit gate on, or a hook runner already present, leave out `prepare`.
+3. Merge `package-fragment.json` into `package.json`. secretlint 14 has its recommended rules built in: the rule id in `.secretlintrc.json` works with no package of that name, so install none. With the commit gate on, or a hook runner already present, leave out `prepare`.
 4. Copy `repo-owned/.secretlintrc.json`, `repo-owned/.secretlintignore`, `repo-owned/lint-staged.secret-safety.config.mjs` and `repo-owned/.githooks/pre-commit.d/secret-safety` (executable). `.secretlintignore` leaves out `.metastack/manifest.json`, whose recorded Proof holds the made-up credential the Proof planted. Add any test fixture that holds a fake key on purpose, one path per line.
 5. Wire `.githooks/pre-commit` into every clone the way the commit gate's guide says, under "On the Tested Environment" steps 5 and 6 or "With a hook runner already". Skip this when the commit gate already did it.
 6. **With the quality gate on,** merge `knip-fragment.json` into `knip.json`, adding each list's entries to the same key. The hook runs `lint-staged.secret-safety.config.mjs`, secretlint and varlock by name, which knip can't see, so without these entries the quality gate fails straight after setup. With the commit gate off, add `lint-staged` to `ignoreDependencies` too.
@@ -27,7 +27,7 @@ Starters are in `modules/secret-safety/repo-owned/`; the `package.json` lines ar
 
 - **Schema:** varlock works with any language that reads environment variables, run through `npx` or a standalone binary ([varlock installation](https://varlock.dev/getting-started/installation/)). Use it the same way.
 - **Credential scan:** [gitleaks](https://github.com/gitleaks/gitleaks) is the stack-neutral choice: `gitleaks git --staged --redact --verbose` scans the staged changes, names each file and exits non-zero. Without `--verbose` it doesn't name the file, so the Proof can't pass. With the Python `pre-commit` framework already in place, add gitleaks's own hook there instead. Put `.metastack/manifest.json` in `.gitleaksignore` or its `[allowlist]`.
-- The check ends with the starter's closing line, so the refusal says what to do instead, in the repository's own commands.
+- The check ends with the starter's closing line, so the refusal says what to do instead, in the repository's own commands. On npm, pnpm or yarn with secretlint and varlock, `node <skill folder>/scripts/fit.mjs hook secret-safety` writes the starter's check in that package manager's commands, executable.
 
 ## Proof
 
@@ -38,6 +38,8 @@ Follow [references/guardrail-proof.md](../../references/guardrail-proof.md). The
 | staged-secret | `planted-secret.txt` | a URL with a password, `https://planted:<24 random hex characters>@example.com/`, built at run time | `found basic auth credential` |
 
 On another stack, take the fix words from the scanner's own message for the planted line (gitleaks prints the `RuleID`, such as `generic-api-key`).
+
+The hook runs more than one scanner, and the first can refuse the plant with the right words while a later one crashes on every commit. The planted secret can't tell those apart; the harmless commit the Proof makes after it can, and a hook that refuses it is refused as broken.
 
 The Proof plants a credential secretlint recognises. It can't plant the value of one of the repository's own secrets, since that would put a real value in a file, so `varlock scan` is checked by its own tests, not by the Proof; say so in the bootstrap summary.
 
