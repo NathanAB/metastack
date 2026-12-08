@@ -46,10 +46,9 @@ The Installer removes each planted file, unstages it and undoes any commit it ma
 
 ## 3. Report it
 
-After every Guardrail is proven, run `node <skill folder>/scripts/install.mjs --rules`. It prints the rows of the table in `AGENTS.md` for the proven Guardrails and names every Guardrail that is not enforced. Tell the maintainer, in the bootstrap summary:
+After every Guardrail is proven, run `node <skill folder>/scripts/install.mjs --rules`. It prints the rows of the table in `AGENTS.md` for the proven Guardrails and names every Guardrail that is not enforced. Your closing report (SKILL.md step 7) gives the proven guardrails one line between them, by name. What was planted and what each tool printed stays in the Manifest's `proofs`: give it only when the maintainer asks. It gives one line to each of these:
 
-- for each proven Guardrail: what was planted and the output it produced, from the Manifest's `proofs`;
-- for each Guardrail that is not enforced: that it is not enforced, and why;
-- each kind a Guardrail does not check, and why.
+- a Guardrail that is not enforced: why, and the one thing the maintainer does to finish it;
+- a kind a Guardrail does not check here: which, and why.
 
 A Proof goes stale when its Guardrail changes. `install.mjs --proof` with nothing on stdin replays every recorded Proof and drops each one that no longer blocks, and every Update does the same at its end. `--rules` runs no Guardrail. It leaves out a Guardrail when a Managed File it relies on is gone or no longer what Metastack wrote, and a commit Guardrail when the pre-commit hook git runs isn't `.githooks/pre-commit`, doesn't name it, and isn't a hook runner's whose config names it (`core.hooksPath` unset or pointed elsewhere, say). Any other break, such as a check that no longer refuses, shows only when the Proof is replayed. Both check the Manifest's recorded command and Proofs as a fresh one is checked, and treat a record that fails as no Proof.

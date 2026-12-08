@@ -1,1 +1,2 @@
-| A commit's staged files pass format and lint, and the type check when it is on | The commit gate: once a clone's dependencies are installed, the pre-commit hook runs `.githooks/pre-commit`, which refuses the commit; the quality gate in CI catches what a clone without them lets through |
+| A commit's staged files pass format and lint | The commit gate: once a clone's dependencies are installed, the pre-commit hook runs `.githooks/pre-commit`, which refuses the commit; the quality gate in CI catches what a clone without them lets through |
+{{kind:types}} | A commit passes the project's type check | The commit gate: the same pre-commit hook runs the type check over the whole project |

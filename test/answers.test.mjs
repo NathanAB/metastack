@@ -57,12 +57,12 @@ test("the workflow guide states who approves commits and merges, as recorded", (
   assert.deepEqual(sameChoicesOtherRepo.read(WORKFLOW), agentCommits.read(WORKFLOW));
 });
 
-test("a choice left out is recorded at its default: the maintainer approves", (t) => {
+test("a choice left out is recorded at its default: agents commit, the maintainer approves a merge", (t) => {
   const sb = sandbox(t);
   const a = answers();
   delete (/** @type {any} */ (a).choices);
   assert.equal(sb.bootstrap(a).status, 0);
-  assert.deepEqual(sb.manifest().choices, { "commit-approval": "maintainer", "merge-approval": "maintainer" });
+  assert.deepEqual(sb.manifest().choices, { "commit-approval": "agent", "merge-approval": "maintainer" });
 });
 
 test("new answers on a later run re-render the guide; a run without answers keeps them", (t) => {

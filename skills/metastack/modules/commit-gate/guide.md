@@ -17,7 +17,7 @@ The known-good setup builds on the tools shadcn's Vite template already ships: P
 1. Copy `repo-owned/.githooks/pre-commit.d/commit-gate` and `repo-owned/lint-staged.config.mjs` into the repository as they are.
 2. Merge `package-fragment.json` into `package.json`: add each script and dev dependency it lists. With a hook runner already present, leave out `prepare`.
 3. Add `.metastack/`, `skills-lock.json`, `eslint-suppressions.json` and each skill folder the skills CLI wrote (`.agents/` and any other) to `.prettierignore`, so Prettier skips files Metastack and its tools write.
-4. **Type check, when the maintainer turned it on:** add this line to `lint-staged.config.mjs`. `tsc -b` checks the whole project, so it runs once per commit, not per file:
+4. **Type check, when it is quick here.** Time the project's type check once (`time bunx tsc -b`, after one run to warm it). Under 5 seconds, turn it on, with no question for the maintainer: add this line to `lint-staged.config.mjs`. Slower than that, leave it off, since it would slow every commit and the quality gate checks types anyway. Say which you did, and the time, in one line of your closing report. `tsc -b` checks the whole project, so it runs once per commit, not per file:
 
    ```js
    "*.{ts,tsx}": () => "tsc -b",
@@ -44,7 +44,8 @@ Leave `core.hooksPath` and the runner's own install step as they are, and add no
 
 Fit the check to the repository's own tools:
 
-- **Format and lint:** the formatter and linter the repository already uses. With none, the stack's standard pair, such as `ruff format --check` and `ruff check` for Python, `gofmt -l` and `go vet` for Go, `cargo fmt --check` and `cargo clippy -- -D warnings` for Rust. Ask the maintainer before adding a tool.
+- **Type check:** the same rule as on the Tested Environment, with the stack's own type checker: on when the whole project checks in under 5 seconds.
+- **Format and lint:** the formatter and linter the repository already uses. A formatter you add is fitted to the code first: the quality gate guide's "Fit the formatter to the code that is there" says how, and holds with or without the quality gate. When ESLint can't start on the repository's TypeScript version, follow the quality gate guide's "When ESLint can't run here". With none, the stack's standard pair, such as `ruff format --check` and `ruff check` for Python, `gofmt -l` and `go vet` for Go, `cargo fmt --check` and `cargo clippy -- -D warnings` for Rust. Ask the maintainer before adding a tool.
 - **Staged files only, staged content:** use a staged-file runner when the stack has one (lint-staged for JavaScript, the `pre-commit` framework for Python). Otherwise list the files with `git diff --cached --name-only --diff-filter=ACMR` and check their staged content (`git show :<path>`), not the working tree.
 - **The message names the fix:** end the check with a line that says which command fixes formatting and where to look for the rest, as the starter does. The starter is written for Bun: use the repository's own package manager in its commands.
 - **Every clone gets the hook:** with no hook runner, set `core.hooksPath` to `.githooks` from the step every developer already runs after cloning: a package manager's `prepare` script, a `make setup` or `just setup` target, or the README's setup steps. Run it once now as well.

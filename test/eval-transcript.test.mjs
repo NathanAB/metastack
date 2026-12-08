@@ -113,7 +113,7 @@ const turn = (installerRan, reply, text = "") => ({ reply, toolCalls: [], text, 
 const Q = {
   first: "Rust on Cargo. Metastack isn't tested on Rust.\n1. Yes\n2. Yes, and use every recommendation\n3. No, let me correct it",
   skills: "Planning and building, 74 skills.\n1. Install them (recommended)\n2. Show me the list first",
-  commit: "Who approves a commit?\n1. You (recommended)\n2. Agents, once the checks pass",
+  commit: "Who approves a commit?\n1. Agents, once the checks pass (recommended)\n2. You",
   merge: "Who approves a merge?\n1. You (recommended)\n2. Agents, once the required checks pass",
   folders: "Skill folders:\n1. Commit them (recommended)\n2. Keep them out of git",
   guardrails: "Guardrails, all recommended:\n1. commit gate: blocks a commit whose staged files fail format or lint\n2. worktrees: a ready worktree for each change",

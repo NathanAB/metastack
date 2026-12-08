@@ -17,7 +17,8 @@ const NOT_ENFORCED = (/** @type {string} */ name) => `${name} is not enforced. L
 const rows = (/** @type {string} */ module) =>
   fs.readFileSync(path.join(PACKAGE, "modules", module, "rules.md"), "utf8").split("\n").filter((l) => l.trim());
 const CORE_ROWS = rows("core");
-const COMMIT_ROWS = rows("commit-gate");
+// The type check's row is tagged {{kind:types}}: --rules prints it only when the Proof planted a type error.
+const COMMIT_ROWS = rows("commit-gate").filter((row) => !row.startsWith("{{kind:types}} "));
 const QUALITY_ROWS = rows("quality-gate");
 
 /** @param {string[]} modules @param {object} [over] */
@@ -407,6 +408,18 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     }
   });
 
+  test("--rules prints the commit gate's type check row only when the Proof planted a type error at commit", async (t) => {
+    const sb = await armed(t);
+    const p = commitProof();
+    p.violations.push({ kind: "types", file: "src/planted-types.ts", planted: `export const plantedType: number = "x" // ${BAD}`, fix: FIX });
+    const r = await prove(sb, p);
+    assert.equal(r.status, 0, r.output);
+    const listed = await rules(sb);
+    assert.equal(listed.status, 0, listed.output);
+    assert.match(listed.stdout, /^\| A commit passes the project's type check \| /m);
+    assert.ok(!listed.stdout.includes("{{kind:"), listed.stdout);
+  });
+
   test("--proof plants each violation, runs the gate, records what it printed, and leaves HEAD, index and tree as they were", async (t) => {
     const sb = await armed(t);
     sb.write("README.md", "# test repo\n\nan unstaged change\n");
@@ -444,6 +457,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
 
     const listed = await rules(sb);
     assert.equal(listed.status, 0, listed.output);
+    assert.ok(!listed.stdout.includes("A commit passes the project's type check"), "no type error was planted at commit, so no row claims it");
     assert.equal(
       listed.stdout,
       [...CORE_ROWS, ...COMMIT_ROWS, ...QUALITY_ROWS.map((row) => row.replace("{{command}}", QUALITY)), "", "Quality gate does not check dead-code: no dead-code tool for this stack."].join("\n") + "\n",
