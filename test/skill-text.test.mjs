@@ -51,10 +51,20 @@ test("ui.components is the component library in the package's dependencies, null
   assert.match(traits, /`ui\.components` is the component library found in the package's dependencies \(`shadcn`, `mui` and the like\), and `null` only when there is none/);
 });
 
-test("on an empty repository the one round makes every offer for the recommended stack", () => {
+test("on an empty repository round 1 proposes the stack, and the later rounds offer for the stack confirmed", () => {
   const bootstrap = read("references/bootstrap.md");
   const empty = bootstrap.slice(bootstrap.indexOf("On an empty repository nothing is detected"));
-  assert.match(empty.split("\n")[0], /make every offer for that stack in the same round[^.]*, so one reply settles everything/);
+  assert.match(empty.split("\n")[0], /propose the intended stack instead, with the Tested Environment as the recommended default, and make rounds 2 and 3 for the stack the maintainer confirms\. Propose only the language, runtime, package manager, UI and database: CI, an update bot and the other repository traits stay "none found" until the repository has them\./);
+});
+
+test("the interview is three short rounds, and `all` takes every recommendation left", () => {
+  const bootstrap = read("references/bootstrap.md");
+  const interview = bootstrap.slice(bootstrap.indexOf("## 2."), bootstrap.indexOf("## 3."));
+  assert.deepEqual(interview.match(/^\*\*Round \d: [^*]+\*\*$/gm), ["**Round 1: what you found.**", "**Round 2: skills and approvals.**", "**Round 3: the opt-in modules.**"]);
+  assert.match(interview, /Keep a round to about fifteen lines of plain text: no table, no evidence, no tool lists/);
+  assert.match(interview, /Ask whether that is right: `y`, or what to change\. Say that replying `all` confirms it and takes every recommendation, with no further rounds\./);
+  assert.match(interview, /Any plain yes confirms a round: `y`, `yes`, `ok`\. `all`, in any round, takes every recommendation still unasked, the open choices included: [^.]*carry on without waiting for a reply\./);
+  assert.match(interview, /A reply that already answers a later round's question settles it/);
 });
 
 test("the skill folder is named relative to the repository root, never as an absolute path", () => {
@@ -102,7 +112,7 @@ test("the root map's pointers say where a thing is and when to read it, and neve
 
 test("offer reads its traits from .metastack/answers.json, and a scratch file is gone before the Installer runs", () => {
   const bootstrap = read("references/bootstrap.md");
-  assert.match(bootstrap, /skills\.mjs offer --answers \.metastack\/answers\.json`, after writing `\{ "traits": <the traits you found> \}` to `\.metastack\/answers\.json` with your file tool/);
+  assert.match(bootstrap, /skills\.mjs offer --answers \.metastack\/answers\.json`, after writing `\{ "traits": <the traits the maintainer confirmed> \}` to `\.metastack\/answers\.json` with your file tool/);
   assert.doesNotMatch(bootstrap, /offer --answers -/);
   assert.match(read("SKILL.md"), /Remove any scratch file you wrote before you run the Installer/);
 });
@@ -123,4 +133,9 @@ test("step 5 sets up each Guardrail with no Proof on a later run, and an unprove
   const five = read("references/bootstrap.md").split("## 5.")[1];
   assert.match(five.split("\n").find((l) => l.startsWith("Run this after")) ?? "", /the newly enabled ones and each Guardrail `install\.mjs --rules` names with no Guardrail Proof recorded on a later run/);
   assert.match(five, /A Guardrail that is not enforced keeps the files the Installer wrote/);
+});
+
+test("after `all`, a setup skill's open questions take the recommendation and aren't asked", () => {
+  const setup = read("references/upstream-skills.md");
+  assert.match(setup, /When the maintainer replied `all` in the interview, don't ask: take your recommendation for each such question, and list what you took in your closing report\./);
 });

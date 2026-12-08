@@ -75,7 +75,7 @@ export function loadSamples(names) {
   return (names?.length ? all.filter((n) => names.includes(n)) : all).map((name) => {
     const data = JSON.parse(fs.readFileSync(path.join(SAMPLES, name, "sample.json"), "utf8"));
     const problem =
-      typeof data.interviewReply !== "string" ? "interviewReply must be a string"
+      !(Array.isArray(data.replies) && data.replies.length > 0 && data.replies.every((r) => typeof r === "string") && new Set(data.replies).size === data.replies.length) ? "replies must be a list of different strings, one per round the maintainer answers"
       : !ENVIRONMENTS.includes(data.expected?.environment) ? `expected.environment must be one of ${ENVIRONMENTS.join(", ")}`
       : typeof data.expected?.packages !== "object" ? "expected.packages must be an object"
       : !Array.isArray(data.rules) ? "rules must be an array"

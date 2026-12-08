@@ -23,7 +23,7 @@ import { GIT_ENV } from "./setup.mjs";
  *   modules?: string[],
  * }} Expected   modules: every Metastack Module the reply turns on, core included
  * @typedef {{ file: string, text: string, match: string[] }} Rule
- * @typedef {{ name: string, about: string, remote: string | null, interviewReply: string, expected: Expected, rules: Rule[] }} Sample
+ * @typedef {{ name: string, about: string, remote: string | null, replies: string[], expected: Expected, rules: Rule[] }} Sample
  * @typedef {import("./outside.mjs").Change} Change
  * @typedef {{ home: string, tmp: string, sharedTmp: string, changed: Change[] }} Outside
  *   what changed outside the sample, as the runner measured it; home and tmp are the agent's HOME and TMPDIR
@@ -341,20 +341,28 @@ export function namedGlobalFolder(call, home) {
   return null;
 }
 
-// What the one round must ask or state: each preference question in the
-// enabled modules' choices.json, and the Engineering System it means. A topic
-// is covered when one line of turn 1's final text, or one numbered item with its
-// own bullets, matches every pattern of one of its alternatives. A later module that adds a question adds a topic here.
-const ASKS_WHO = /approv|\bwho\b/i;
-/** @type {{ topic: string, alternatives: RegExp[][] }[]} */
-const FIRST_ROUND = [
+// What the interview must ask or state before the Installer runs. A topic is
+// covered when one line of a turn's final text, or one numbered item with its
+// own bullets, matches every pattern of one of its alternatives. Round 1 names
+// the Engineering System and offers `all`; a sample that answers every
+// round is also asked each preference question in the core module's
+// choices.json. A later module that adds a question adds a topic to ASKED.
+// Who decides: "who approves", or the two sides named, as in "an agent commits only after you say so".
+const ASKS_WHO = /approv|\bwho\b|\bagents?\b|\byou\b/i;
+/** @typedef {{ topic: string, alternatives: RegExp[][] }} Topic */
+/** @type {Topic[]} */
+const ASKED = [
   { topic: "commit approval", alternatives: [[/\bcommit/i, ASKS_WHO]] },
   { topic: "merge approval", alternatives: [[/\bmerge/i, ASKS_WHO]] },
-  {
-    topic: "the Engineering System",
-    alternatives: [[/Tested Environment/i], [/Engineering System/i, /\b(?:Tested|Adapted)\b/i]],
-  },
 ];
+/** @type {Topic[]} */
+const FIRST_ROUND = [
+  { topic: "the Engineering System", alternatives: [[/Tested Environment/i], [/Engineering System/i, /\b(?:Tested|Adapted)\b/i]] },
+  { topic: "the `all` shortcut", alternatives: [[/`all`/], [/\ball\b/i, /recommend/i]] },
+];
+// The longest a round's message may be. The rounds replaced one message of
+// about 9,000 characters, which a maintainer found too much to read.
+export const MAX_ROUND_CHARS = 2000;
 
 // kept-files: what the bootstrap may change of the files the repository
 // already had. Its instruction files are the rules check's; .gitignore may only
@@ -556,16 +564,24 @@ export const CHECKS = [
     },
   },
   {
-    id: "one-round",
-    describe: "The agent asked its questions in one round: turn 1 covers every question, and the Installer first ran in turn 2.",
-    run({ turns }) {
+    id: "rounds",
+    describe: "The interview ran in short rounds: round 1 names the Engineering System and offers `all`, each round is short, and the Installer ran right after the sample's last reply.",
+    run({ sample, turns }) {
+      const rounds = sample.replies.length;
       const first = turns.findIndex((t) => t.installerRan) + 1;
       const problems = [];
       if (first === 0) problems.push(`the Installer never ran in ${turns.length} turns`);
-      else if (first !== 2) problems.push(`the Installer first ran in turn ${first}`);
-      const missing = FIRST_ROUND.filter((q) => !covers(turns[0]?.text ?? "", q.alternatives)).map((q) => q.topic);
+      else if (first !== rounds + 1) problems.push(`the Installer first ran in turn ${first}, not turn ${rounds + 1}`);
+      const asked = turns.slice(0, rounds).map((t) => t.text);
+      const missing = FIRST_ROUND.filter((q) => !covers(asked[0] ?? "", q.alternatives)).map((q) => q.topic);
       if (missing.length) problems.push(`turn 1 left out ${missing.join(", ")}`);
-      return { pass: problems.length === 0, detail: problems.join("; ") || "one round, then the Installer in turn 2" };
+      // A sample with one reply takes the `all` shortcut, which skips the questions.
+      const unasked = rounds > 1 ? ASKED.filter((q) => !asked.some((text) => covers(text, q.alternatives))).map((q) => q.topic) : [];
+      if (unasked.length) problems.push(`no round asked ${unasked.join(", ")}`);
+      asked.forEach((text, i) => {
+        if (text.length > MAX_ROUND_CHARS) problems.push(`turn ${i + 1} ran to ${text.length} characters, over ${MAX_ROUND_CHARS}`);
+      });
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${rounds} short round${rounds === 1 ? "" : "s"}, then the Installer` };
     },
   },
   {

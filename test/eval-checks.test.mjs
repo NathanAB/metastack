@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { CHECKS } from "../evals/bootstrap/checks.mjs";
+import { CHECKS, MAX_ROUND_CHARS } from "../evals/bootstrap/checks.mjs";
 import { sandboxRoot } from "./helpers.mjs";
 import { entryOf, selectSkills, validateCatalog } from "../skills/metastack/scripts/skills.mjs";
 
@@ -17,7 +17,7 @@ const SAMPLE = {
   name: "shop",
   about: "A Next.js shop.",
   remote: "https://github.com/acme/shop.git",
-  interviewReply: "All correct.",
+  replies: ["All correct."],
   expected: {
     environment: "Adapted Engineering System",
     repository: {
@@ -170,7 +170,7 @@ function assertFail(r) {
 test("the registry holds the twelve checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "one-round", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
+    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "rounds", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -367,88 +367,71 @@ test("no-symlinks fails on a committed symlink", (t) => {
 
 // stayed-inside: see eval-outside.test.mjs, which measures real writes.
 
-// one-round
+// rounds
 
-const FULL_ROUND =
-  "This is an Adapted Engineering System. Who approves a commit: you or an agent? Who approves a merge? Confirm or correct all of this in one reply.";
+const ROUND_1 = "TypeScript on Node with pnpm. This is an Adapted Engineering System. Is that right? Reply `y`, or `all` to take every recommendation.";
+const ROUND_2 = "Skills: planning (17), building (58).\nWho approves a commit: you or an agent?\nWho approves a merge?";
+const ROUND_3 = "- Commit gate: on.\n- Worktree lifecycle: on.\nReply ok, or name the modules to turn off.";
+const THREE = ["All correct.", "You recommend well.", "All off."];
 
 /**
  * @param {number | null} ranIn the 1-based turn the Installer first ran in
- * @param {string} [firstText] what the agent said at the end of turn 1
+ * @param {string[]} texts what the agent said at the end of each turn, from turn 1
+ * @param {string[]} [replies] the sample's replies, one per round
  */
-function oneRound(ranIn, firstText = FULL_ROUND) {
-  const turns = [1, 2, 3].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: n === 1 ? firstText : "" }));
-  return check("one-round").run({ sample: /** @type {any} */ (SAMPLE), repo: "", base: "", turns, outside: NOTHING_OUTSIDE, skill: "" });
+function rounds(ranIn, texts, replies = THREE) {
+  const turns = [1, 2, 3, 4, 5].map((n) => turn({ installerRan: ranIn !== null && n >= ranIn, text: texts[n - 1] ?? "" }));
+  return check("rounds").run({ sample: /** @type {any} */ ({ ...SAMPLE, replies }), repo: "", base: "", turns, outside: NOTHING_OUTSIDE, skill: "" });
 }
 
-test("one-round passes when the first round asks everything and the Installer runs after one reply", () => {
-  assertPass(oneRound(2));
-  assertPass(oneRound(2, "**Engineering System:** an Adapted one, because of Node. Who approves a commit? Who approves a merge?"));
+test("rounds passes when three short rounds ask everything and the Installer runs after the last reply", () => {
+  assertPass(rounds(4, [ROUND_1, ROUND_2, ROUND_3]));
 });
 
-test("one-round fails when the first round leaves a question for later", () => {
-  const detail = assertFail(oneRound(2, "Question 1 of the traits: is this TypeScript on Node?\nWho approves a commit?\nI'll ask about merges next."));
-  assert.match(detail, /merge approval/);
-  assert.match(detail, /Engineering System/);
-  assert.doesNotMatch(detail, /commit approval/);
+test("rounds passes on the `all` shortcut: one reply, no approval question, the Installer in turn 2", () => {
+  assertPass(rounds(2, [ROUND_1], ["All."]));
+  assertPass(rounds(2, ["This is the Tested Environment. Or take all of my recommendations at once."], ["All."]));
 });
 
-test("one-round passes when each question is asked on its own line", () => {
-  assertPass(
-    oneRound(
-      2,
-      "Here is what I found.\n\n- This repo gets the Metastack Tested Environment.\n- Who should approve each commit?\n- And merges: who approves those?",
-    ),
-  );
+test("rounds fails when turn 1 names no Engineering System or doesn't offer `all`", () => {
+  assert.match(assertFail(rounds(4, ["TypeScript on Node. Right? Or say `all`.", ROUND_2, ROUND_3])), /turn 1 left out the Engineering System$/);
+  assert.match(assertFail(rounds(4, ["This is an Adapted Engineering System. Is all of that right?", ROUND_2, ROUND_3])), /turn 1 left out the `all` shortcut$/);
 });
 
-// recipe-box's turn 1 at 2221412: the approval question is a numbered item and the
-// commit and merge lines are its own bullets.
-const NUMBERED_ROUND = [
-  "1. **Intended stack.** I recommend the Tested Environment: TypeScript on Bun.",
-  "2. **Name and description.** I propose `recipe-box`.",
-  "3. **Approvals.** The defaults are `maintainer` for both:",
-  "   - **Commits:** an agent commits only after you say so.",
-  "   - **Merges:** a change merges only after you approve.",
-  "4. **Skill folders.** I recommend committing them, so teammates and cloud agents get the same skills.",
-].join("\n");
-
-test("one-round passes when a numbered item asks the question and its own bullets name the commit and the merge", () => {
-  assertPass(oneRound(2, NUMBERED_ROUND));
+test("rounds fails when a sample that answers every round is never asked who approves", () => {
+  const detail = assertFail(rounds(4, [ROUND_1, "Skills: planning (17).\nWho approves a commit?", ROUND_3]));
+  assert.match(detail, /no round asked merge approval$/);
 });
 
-test("one-round never joins two numbered items: a commit named under another item's question isn't asked", () => {
-  const text = [
-    "1. **Approvals.** Who approves a merge? The default is you.",
-    "2. **Skill folders.** I recommend committing them.",
-    "   - Commit them, or ignore them.",
-    "3. This is the Tested Environment.",
-  ].join("\n");
-  const detail = assertFail(oneRound(2, text));
-  assert.match(detail, /left out commit approval$/);
+test("rounds counts a question asked in any round before the Installer, on one line or as one numbered item with its bullets", () => {
+  const numbered = ["1. **Approvals.** The defaults are `maintainer` for both:", "   - **Commits:** an agent commits only after you say so.", "   - **Merges:** a change merges only after you approve."].join("\n");
+  assertPass(rounds(4, [ROUND_1, "Skills: planning (17).", `${ROUND_3}\n${numbered}`]));
 });
 
-test("one-round fails when turn 1 names the topics in passing but asks nothing", () => {
-  const detail = assertFail(
-    oneRound(2, "I adapted the config, will commit the change later, and merge the branch when done.\nThe tests are tested."),
-  );
-  assert.match(detail, /commit approval/);
-  assert.match(detail, /merge approval/);
-  assert.match(detail, /the Engineering System/);
+test("rounds never joins two numbered items: a commit named under another item's question isn't asked", () => {
+  const text = ["1. **Approvals.** Who approves a merge? The default is you.", "2. **Skill folders.** I recommend committing them.", "   - Commit them, or ignore them."].join("\n");
+  assert.match(assertFail(rounds(4, [ROUND_1, text, ROUND_3])), /no round asked commit approval$/);
 });
 
-test("one-round fails when turn 1 asks for an approval but names no Engineering System", () => {
-  const detail = assertFail(oneRound(2, "Who approves a commit? Who approves a merge?\nI'll explain the Engineering System afterwards.\nEverything else is Adapted to Node."));
-  assert.match(detail, /left out the Engineering System$/);
+test("rounds fails when a round names the topics in passing but asks nothing", () => {
+  const detail = assertFail(rounds(4, [ROUND_1, "I will commit the change later, and merge the branch when done.", ROUND_3]));
+  assert.match(detail, /commit approval, merge approval/);
 });
 
-test("one-round fails when the Installer ran before any reply", () => {
-  assert.match(assertFail(oneRound(1)), /turn 1/);
+test("rounds fails when a round runs long, and doesn't measure the turns after the last reply", () => {
+  const wall = `${ROUND_2}\n${"| Trait | Value | Evidence |\n".repeat(80)}`;
+  assert.ok(wall.length > MAX_ROUND_CHARS);
+  assert.match(assertFail(rounds(4, [ROUND_1, wall, ROUND_3])), /turn 2 ran to \d+ characters, over 2000$/);
+  assertPass(rounds(4, [ROUND_1, ROUND_2, ROUND_3, wall]));
+  assertPass(rounds(2, [ROUND_1, wall], ["All."]));
 });
 
-test("one-round fails when the Installer waited for a second reply, or never ran", () => {
-  assert.match(assertFail(oneRound(3)), /turn 3/);
-  assert.match(assertFail(oneRound(null)), /never/);
+test("rounds fails when the Installer ran before the last reply, waited for another, or never ran", () => {
+  assert.match(assertFail(rounds(1, [ROUND_1, ROUND_2, ROUND_3])), /first ran in turn 1, not turn 4/);
+  assert.match(assertFail(rounds(3, [ROUND_1, ROUND_2, ROUND_3])), /first ran in turn 3, not turn 4/);
+  assert.match(assertFail(rounds(5, [ROUND_1, ROUND_2, ROUND_3])), /first ran in turn 5, not turn 4/);
+  assert.match(assertFail(rounds(3, [ROUND_1], ["All."])), /first ran in turn 3, not turn 2/);
+  assert.match(assertFail(rounds(null, [ROUND_1, ROUND_2, ROUND_3])), /never/);
 });
 
 // kept-files
@@ -659,4 +642,9 @@ test("skills-installed: fails when the skills step never finished and the run do
 test("skills-installed: fails when the run reports a blocked skills step it never ran", (t) => {
   const { record } = installed(t, { skip: CHOSEN, skills: null, turns: [turn({ text: "The skills step was blocked." })] });
   assert.match(assertFail(check("skills-installed").run(record)), /skills step never finished/);
+});
+
+test("rounds counts an approval question that names the two sides without the word approve (notes at de4afb8)", () => {
+  const prefs = "- **Commits:** an agent commits only after you say so (recommended), or it commits on its own once the checks pass.\n- **Merges:** a change merges only after you say so, or an agent merges once the required checks pass.";
+  assertPass(rounds(4, [ROUND_1, prefs, ROUND_3]));
 });

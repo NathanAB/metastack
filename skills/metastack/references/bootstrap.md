@@ -1,4 +1,4 @@
-# Bootstrap: inspect, interview once, write the root map
+# Bootstrap: inspect, interview in short rounds, write the root map
 
 Paths starting `modules/` are inside this skill's folder.
 
@@ -29,19 +29,35 @@ Read the repository before saying anything. Find every trait below, and note the
 
 For each instruction file, list every rule it states, one line each. This inventory is what step 4 checks against.
 
-## 2. Report and confirm, in one round
+## 2. Interview, in three short rounds
 
-Send the maintainer one message holding:
+Each round is one short message that ends in one question. Keep a round to about fifteen lines of plain text: no table, no evidence, no tool lists, and nothing a later round covers. When the maintainer asks about a line, give its detail, such as the evidence for a trait or the full skill list, then ask the round's question again. When your Harness gives you a tool that asks the maintainer to pick among options, use it for rounds 2 and 3; otherwise ask in plain text.
 
-- **What you found:** each trait with its evidence, as a table. In a monorepo, one row per package for the package traits.
+**Round 1: what you found.**
+
+- **The stack, in one or two lines:** the language, runtime, package manager, UI, database and CI you found, then what the repository lacks that a module would add, such as "no linter, formatter or update bot yet". In a monorepo, one line per package. Give a trait a line of its own only when you are unsure of it, and say why.
 - **The Engineering System it means:** the Tested Environment when every package is TypeScript on Bun, every UI is Vite with shadcn, and there is a UI; otherwise an Adapted Engineering System fitted to the stack you found.
 - **The repository's name and one-line description,** for the root map. Propose them from what you found.
-- **The Upstream Skills:** the output of `node <skill folder>/scripts/skills.mjs offer --answers .metastack/answers.json`, after writing `{ "traits": <the traits you found> }` to `.metastack/answers.json` with your file tool. The script deletes the file once it has read it. It summarizes each pack the traits call for and names the packs available on request. Pass on each "Note on" line with its pack: it says what that skill does beyond the repository. Tell the maintainer they can ask for the full skill list (the same command with `--full`), add or drop any skill, or ask for another pack. Skills already installed stay theirs: Metastack leaves them as they are and doesn't mark them.
-- **Their preferences:** each question in the `choices.json` of every enabled module (`modules/core/choices.json` for core), with its values and the default marked as the recommendation. Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
-- **The opt-in modules:** each folder under `modules/` with a `module.json`, by its `question`, with its `default` as the recommendation. Offer one whose `requires` names a trait only when the repository or a package has it: the Closed Design System's `ui` holds when any package has a UI. Follow each module's guide's "When to offer it": secret safety needs environment secrets, and supply-chain defaults are fitted to the package manager and CI found, naming each protection that the package manager's version or the CI provider can't give. Ask each question in the `choices.json` of a module the maintainer turns on, such as the Closed Design System's visual-restraint rules, in the same round. A module with a `guardrail` key is a Guardrail: for one whose `trigger` is `command` or `install`, propose its command (its guide says how); say which tools it would run here, which you would add, and whether existing violations call for a baseline (each module's `guide.md` says how). For the commit gate, also offer the optional type check at commit time.
-- **What happens to existing instruction files:** your plan from step 4, so the maintainer approves it now.
 
-Ask the maintainer to confirm everything or correct what is wrong, in one reply. A trait you detected is part of this one confirmation, never a question of its own. On an empty repository nothing is detected: put the intended stack in the same round, with the Tested Environment as the recommended default, and make every offer for that stack in the same round (run `offer` with its traits, and offer the modules, their questions and the Upstream Skills it means), so one reply settles everything. Leave no offer for after the reply. Apply their corrections without asking again; ask a follow-up only when a correction is ambiguous. When a correction changes a trait, run `offer` again and carry the new packs into the answers without another round.
+Ask whether that is right: `y`, or what to change. Say that replying `all` confirms it and takes every recommendation, with no further rounds. On an empty repository nothing is detected: propose the intended stack instead, with the Tested Environment as the recommended default, and make rounds 2 and 3 for the stack the maintainer confirms. Propose only the language, runtime, package manager, UI and database: CI, an update bot and the other repository traits stay "none found" until the repository has them.
+
+**Round 2: skills and approvals.**
+
+- **The Upstream Skills:** run `node <skill folder>/scripts/skills.mjs offer --answers .metastack/answers.json`, after writing `{ "traits": <the traits the maintainer confirmed> }` to `.metastack/answers.json` with your file tool. The script deletes the file once it has read it. It summarizes each pack the traits call for and names the packs available on request. Pass on one line per pack: its name, its number of skills, and what it is for in a few words. Pass on each "Note on" line with its pack: it says what that skill does beyond the repository. End the list with one line: the packs available on request, and that the maintainer can ask for the full skill list (the same command with `--full`) or add or drop any skill. Skills already installed stay theirs: Metastack leaves them as they are and doesn't mark them.
+- **Their preferences:** each question in `modules/core/choices.json`, with the default as the recommendation, one line each or one line for all, such as "You approve every commit and merge, or agents do once the checks pass". Add the skill folder question only when the repository shows no habit, recommending committing them so teammates and cloud agents get the same skills.
+
+Ask the maintainer to reply `y` or say what to change.
+
+**Round 3: the opt-in modules.**
+
+- **One line per module:** each folder under `modules/` with a `module.json`, by name, with its `default` as the recommendation, and what it would add to this repository in a few words: the tools it would install, or the check the repository already has that it would use. Offer one whose `requires` names a trait only when the repository or a package has it: the Closed Design System's `ui` holds when any package has a UI. Follow each module's guide's "When to offer it": secret safety needs environment secrets, and supply-chain defaults are fitted to the package manager and CI found, naming each protection that the package manager's version or the CI provider can't give. A module with a `guardrail` key is a Guardrail: for one whose `trigger` is `command` or `install`, name the command you propose in its line (its guide says how). Name the modules you aren't offering together in one line, with why.
+- **What happens to existing instruction files:** your plan from step 4 in at most three lines, saying what stays and what moves where, so the maintainer approves it now.
+
+Ask the maintainer to reply `y`, or name the modules to turn off or to hear more about.
+
+**After round 3,** some of the modules turned on may still have a choice open: a question in the module's `choices.json`, such as the Closed Design System's visual-restraint rules; whether existing violations get a baseline or get fixed (each module's `guide.md` says how); the commit gate's optional type check at commit time. Ask all of these in one more message, each with your recommendation. Send no such message when nothing is open.
+
+**Fewer rounds.** Any plain yes confirms a round: `y`, `yes`, `ok`. `all`, in any round, takes every recommendation still unasked, the open choices included: send one message listing what you are about to set up, in the same short lines, and carry on without waiting for a reply. A reply that already answers a later round's question settles it: leave it out of that round, and skip a round with nothing left to ask. Apply the maintainer's corrections without asking again; ask a follow-up only when a correction is ambiguous. A trait you detected is never a question of its own. When a correction changes a trait, run `offer` again and carry the new packs into round 2, or into the answers when round 2 is done.
 
 ## 3. Build the answers
 

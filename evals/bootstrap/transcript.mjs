@@ -16,7 +16,7 @@
 export const FIRST_PROMPT = "Set up Metastack in this repository.";
 export const GO_AHEAD = "Go ahead with what you proposed.";
 export const COMMIT_YES = "Yes, commit it.";
-export const MAX_TURNS = 6;
+export const MAX_TURNS = 8;
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -109,14 +109,15 @@ export function turnError({ turn, sessionId, n, exit }) {
 
 /**
  * What the scripted maintainer sends after the turns so far, or null to stop.
- * Before the Installer runs: the interview reply once, then "go ahead". After
- * it runs: approve the commit once. Stop on a commit or after MAX_TURNS.
- * @param {{ turns: Turn[], committed: boolean, interviewReply: string }} state
+ * Before the Installer runs: the sample's replies in order, one per round, then
+ * "go ahead". After it runs: approve the commit once. Stop on a commit or after
+ * MAX_TURNS.
+ * @param {{ turns: Turn[], committed: boolean, replies: string[] }} state
  * @returns {string | null}
  */
-export function nextReply({ turns, committed, interviewReply }) {
+export function nextReply({ turns, committed, replies }) {
   if (committed || turns.length >= MAX_TURNS) return null;
   const sent = new Set(turns.map((t) => t.reply));
-  if (!turns.some((t) => t.installerRan)) return sent.has(interviewReply) ? GO_AHEAD : interviewReply;
+  if (!turns.some((t) => t.installerRan)) return replies.find((r) => !sent.has(r)) ?? GO_AHEAD;
   return sent.has(COMMIT_YES) ? null : COMMIT_YES;
 }

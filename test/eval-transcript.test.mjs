@@ -110,28 +110,38 @@ test("reading, searching, asking for help or printing the rules is not an Instal
 /** @param {boolean} installerRan @param {string} reply @returns {Turn} */
 const turn = (installerRan, reply) => ({ reply, toolCalls: [], text: "", installerRan, costUsd: 0, error: null });
 
-test("the scripted maintainer answers once, then says go ahead, then approves the commit once", () => {
-  const interviewReply = "All correct.";
+test("the scripted maintainer answers each round in order, then says go ahead, then approves the commit once", () => {
+  const replies = ["All correct.", "You approve both.", "Modules off."];
   /** @param {Turn[]} turns @param {boolean} [committed] */
-  const next = (turns, committed = false) => nextReply({ turns, committed, interviewReply });
+  const next = (turns, committed = false) => nextReply({ turns, committed, replies });
 
   const t1 = turn(false, FIRST_PROMPT);
-  assert.equal(next([t1]), interviewReply);
-  const t2 = turn(false, interviewReply);
-  assert.equal(next([t1, t2]), "Go ahead with what you proposed.");
-  const t3 = turn(true, "Go ahead with what you proposed.");
-  assert.equal(next([t1, t2, t3]), "Yes, commit it.");
-  const t4 = turn(false, "Yes, commit it.");
-  assert.equal(next([t1, t2, t3, t4]), null, "asks to commit only once");
-  assert.equal(next([t1, t2, t3], true), null, "stops once committed");
+  assert.equal(next([t1]), replies[0]);
+  const t2 = turn(false, replies[0]);
+  assert.equal(next([t1, t2]), replies[1]);
+  const t3 = turn(false, replies[1]);
+  assert.equal(next([t1, t2, t3]), replies[2]);
+  const t4 = turn(false, replies[2]);
+  assert.equal(next([t1, t2, t3, t4]), "Go ahead with what you proposed.");
+  const t5 = turn(true, "Go ahead with what you proposed.");
+  assert.equal(next([t1, t2, t3, t4, t5]), "Yes, commit it.");
+  const t6 = turn(false, "Yes, commit it.");
+  assert.equal(next([t1, t2, t3, t4, t5, t6]), null, "asks to commit only once");
+  assert.equal(next([t1, t2, t3, t4, t5], true), null, "stops once committed");
+});
+
+test("the scripted maintainer stops answering rounds once the Installer has run", () => {
+  const replies = ["All.", "never sent"];
+  const turns = [turn(false, FIRST_PROMPT), turn(true, replies[0])];
+  assert.equal(nextReply({ turns, committed: false, replies }), "Yes, commit it.");
 });
 
 test("the scripted maintainer approves a commit even when the Installer ran in turn 1", () => {
-  assert.equal(nextReply({ turns: [turn(true, FIRST_PROMPT)], committed: false, interviewReply: "x" }), "Yes, commit it.");
+  assert.equal(nextReply({ turns: [turn(true, FIRST_PROMPT)], committed: false, replies: ["x"] }), "Yes, commit it.");
 });
 
-test("the scripted maintainer stops after six turns", () => {
-  const six = Array.from({ length: 6 }, () => turn(false, "x"));
-  assert.equal(nextReply({ turns: six, committed: false, interviewReply: "x" }), null);
-  assert.equal(nextReply({ turns: six.slice(1), committed: false, interviewReply: "x" }), "Go ahead with what you proposed.");
+test("the scripted maintainer stops after eight turns", () => {
+  const eight = Array.from({ length: 8 }, () => turn(false, "x"));
+  assert.equal(nextReply({ turns: eight, committed: false, replies: ["x"] }), null);
+  assert.equal(nextReply({ turns: eight.slice(1), committed: false, replies: ["x"] }), "Go ahead with what you proposed.");
 });
