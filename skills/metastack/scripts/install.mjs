@@ -1517,9 +1517,11 @@ function printRules(/** @type {string} */ repo, /** @type {string} */ pkg, /** @
     const command = manifest.commands?.[module];
     const excused = new Set((proof?.unavailable ?? []).map((u) => u.kind));
     for (const row of rows) {
-      // A row tagged {{kind:<kind>}} is one protection's: left out while the Proof lists that kind as unavailable.
+      // A row tagged {{kind:<kind>}} is one protection's: left out while the Proof lists that kind as unavailable,
+      // and, for an optional kind, unless the Proof planted it.
       const tag = row.match(/^\{\{kind:([a-z0-9-]+)\}\} /);
       if (tag && excused.has(tag[1])) continue;
+      if (tag && def?.optionalKinds.includes(tag[1]) && !proof?.violations.some((v) => v.kind === tag[1])) continue;
       const setting = tag ? def?.settings?.[tag[1]] : undefined;
       const evidence = setting?.evidence;
       const missing =

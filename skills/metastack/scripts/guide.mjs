@@ -49,5 +49,9 @@ export function guideBlocks({ pkg, traits, modules = [], skills }) {
     "user-only-skills": (userOnly.length > 0 ? userOnly.join("") : "None is installed in this repository.\n") + "\n",
     joins: routing.joins.filter(fits).map((j) => `- ${j.text}\n`).join("") + "\n",
     ui: TRAITS.ui.holds(traits) ? fs.readFileSync(path.join(core, "ui.md"), "utf8").trimEnd() + "\n\n" : "",
+    // The design system section's note on the shadcn skill, only where that skill is installed.
+    "shadcn-pin": names.has("shadcn")
+      ? "\n\n`shadcn`'s skill runs `npx shadcn@latest`, which is not pinned to the version the repository uses. Run the version in `package.json` instead, through the repository's package runner: `bunx shadcn@<version> add <component>` with Bun, `npx shadcn@<version> add <component>` with npm."
+      : "",
   };
 }

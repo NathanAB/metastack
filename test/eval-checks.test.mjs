@@ -371,7 +371,7 @@ test("no-symlinks fails on a committed symlink", (t) => {
 
 const FIRST = "Rust on Cargo.\nMetastack isn't tested on Rust, so I'll prove each guardrail here.\n1. Yes\n2. Yes, and use every recommendation\n3. No, let me correct it";
 const SKILLS = "Planning and building, 74 skills.\n1. Install them (recommended)\n2. Show me the list first";
-const COMMIT = "Who approves a commit?\n1. You (recommended)\n2. Agents, once the checks pass";
+const COMMIT = "Who approves a commit?\n1. Agents, once the checks pass (recommended)\n2. You";
 const MERGE = "Who approves a merge?\n1. You (recommended)\n2. Agents, once the required checks pass";
 const GUARDRAILS = "Guardrails, all recommended:\n1. commit gate: blocks a commit whose staged files fail format or lint\n2. worktrees: a ready worktree for each change";
 const ASKED_ALL = [FIRST, SKILLS, COMMIT, MERGE, GUARDRAILS];

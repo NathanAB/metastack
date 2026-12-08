@@ -54,19 +54,21 @@ test("ui.components is the component library in the package's dependencies, null
 test("on an empty repository the first question proposes the stack, and only the stack", () => {
   const bootstrap = read("references/bootstrap.md");
   const empty = bootstrap.slice(bootstrap.indexOf("On an empty repository nothing is detected"));
-  assert.match(empty.split("\n")[0], /propose the intended stack instead, with the Tested Environment as the recommended default, and ask the later questions for the stack the maintainer confirms\. Propose only the language, runtime, package manager, UI and database: CI, an update bot and the other repository traits stay "none found" until the repository has them\./);
+  assert.match(empty.split("\n")[0], /propose the intended stack instead, with the Tested Environment as the recommended default, ask for the name and what the repository is for in the same message, and ask the later questions for the stack the maintainer confirms\. Propose only the language, runtime, package manager, UI and database: CI, an update bot and the other repository traits stay "none found" until the repository has them\./);
 });
 
 test("the interview asks one question per message, as numbered choices with the recommendation first", () => {
   const bootstrap = read("references/bootstrap.md");
   const interview = bootstrap.slice(bootstrap.indexOf("## 2."), bootstrap.indexOf("## 3."));
   assert.match(interview, /^## 2\. Interview, one question at a time$/m);
-  assert.match(interview, /Each message asks exactly one question and nothing else\./);
-  assert.match(interview, /the choices as a numbered list with your recommendation first and marked "\(recommended\)"\. Keep a message to eight lines/);
-  assert.match(interview, /no account of what you ran, found or will do, no "next question", no repeating or acknowledging the last answer, no evidence, no tool lists, nothing a later question covers\. A choice is at most eight words and ends at "\(recommended\)" when it carries that mark: no colon, clause or sentence of explanation after it\./);
+  assert.match(interview, /Each message asks exactly one question and nothing else: /);
+  assert.match(interview, /the choices as a numbered list with your recommendation first and marked "\(recommended\)"\. The two sentences together are at most 30 words/);
+  assert.match(interview, /A question names no file, folder, command or setting, and no tool unless the choice is between tools\./);
+  assert.match(interview, /Where a step has a recommended way and no question below, take it and say so in one line of your closing report\. The one other question you may ask is for something these instructions didn't expect/);
+  assert.match(interview, /no account of what you ran, found or will do, no "next question", no repeating or acknowledging the last answer, no evidence, nothing a later question covers\. A choice is at most eight words and ends at "\(recommended\)" when it carries that mark: no colon, clause or sentence of explanation after it\./);
   assert.deepEqual(
     interview.match(/^\d\. \*\*[^*]+\*\*/gm),
-    ["1. **What you found.**", "2. **The skills.**", "3. **Each question in `modules/core/choices.json`,**", "4. **The skill folders,**", "5. **The guardrails.**", "6. **The existing instruction files,**", "7. **Each choice a module turned on leaves open,**"],
+    ["1. **What you found.**", "2. **The skills.**", "3. **Each question in `modules/core/choices.json`,**", "4. **The skill folders,**", "5. **The guardrails.**", "6. **Each choice a module turned on leaves open,**"],
   );
   assert.match(interview, /The choices, in this order and with none marked as recommended: "Yes", "Yes, and use every recommendation", "No, let me correct it"\. A plain yes means the first\./);
   assert.match(interview, /"Yes, and use every recommendation" at question 1 takes the recommended choice of every question left: [^.]*carry on without waiting for a reply\./);
@@ -163,5 +165,18 @@ test("the skill speaks to the maintainer in plain words, never Metastack's own t
   assert.match(skill, /Metastack's own terms are for these instructions, never for the maintainer\. Everything you say to the maintainer, and every file you write for the repository, uses plain words/);
   assert.match(skill, /Never say "Engineering System", "Tested Environment" or "Adapted": say whether the stack is the one Metastack is tested on\./);
   const first = read("references/bootstrap.md").split("2. **The skills.**")[0];
-  assert.match(first, /say Metastack isn't tested on this stack, so you'll prove each guardrail here\./);
+  assert.match(first, /say Metastack isn't tested on this stack yet, and no more\./);
+});
+
+test("the skill says what to do when a repository isn't what its instructions expect", () => {
+  const skill = read("SKILL.md");
+  const at = skill.indexOf("## When the repository isn't what these instructions expect");
+  assert.ok(at > 0 && at < skill.indexOf("## Steps"), "the section comes before the steps");
+  const section = skill.slice(at, skill.indexOf("## Steps"));
+  assert.match(section, /Find the nearest way that keeps the Principle\./);
+  assert.match(section, /Ask one plain question, in the interview's form, when it adds or replaces a tool, leaves a check out/);
+  assert.match(section, /A guardrail reached by another route still has to refuse a planted violation before it counts\./);
+  assert.match(section, /Don't weaken a check so its proof passes, don't report a proof that didn't run/);
+  for (const m of ["commit-gate", "quality-gate", "design-system", "secret-safety", "supply-chain", "worktree"])
+    assert.match(read(`modules/${m}/guide.md`), /^\*\*Principle\.\*\* /m, `${m}'s guide opens with its Principle`);
 });
