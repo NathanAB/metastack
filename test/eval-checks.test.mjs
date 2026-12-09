@@ -462,8 +462,8 @@ test("report passes on the fixed layout, and with nothing for the maintainer to 
 test("report fails on a long closing report, on bold, and on one without the two parts", (t) => {
   const report = reporter(t);
   // A maintainer was sent sixteen bulleted lines with bold labels and couldn't tell what to do next.
-  const long = `${REPORT}\n${"- Linter: I used oxlint with a 61-finding baseline.\n".repeat(7)}`;
-  assert.match(assertFail(report(long)), /the closing report ran to 14 lines, over 13$/);
+  const long = `${REPORT}\n${"- Linter: I used oxlint with a 61-finding baseline.\n".repeat(8)}`;
+  assert.match(assertFail(report(long)), /the closing report ran to 15 lines, over 14$/);
   assert.match(assertFail(report(REPORT.replace("- 82 skills", "- **Skills:** 82"))), /the closing report uses bold$/);
   assert.match(assertFail(report("Metastack is set up. I installed 82 skills and two guardrails.")), /no "Set up:" line; the closing report has neither "Do next:" nor "Nothing needs you\."$/);
 });

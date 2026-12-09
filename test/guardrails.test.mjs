@@ -747,6 +747,23 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.equal(sb.read(MANIFEST).toString(), before);
   });
 
+  test("a replay whose check fails before judging the planted file keeps the Proof and says why", async (t) => {
+    // On a machine whose default Node couldn't build the repository, the check failed at the build, and the
+    // replay dropped a Proof that still held; the agent then had to prove the guardrail again.
+    const sb = await armed(t);
+    assert.equal((await prove(sb, qualityProof())).status, 0);
+    await commitAllAsync(sb, "proof");
+    sb.write("scripts/check.sh", "#!/bin/sh\necho 'the build needs a newer runtime' >&2\nexit 1\n");
+    await gitAsync(sb, "add", "-A");
+    await gitAsync(sb, "commit", "-q", "--no-verify", "-m", "a check that cannot build here");
+    const before = sb.manifest().proofs["quality-gate"];
+    const r = await run(sb, ["--proof"]);
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.stdout, /Couldn't replay the proof for Quality gate: its check failed before it judged the planted file, so the recorded proof is kept\./);
+    assert.match(r.stdout, /the build needs a newer runtime/);
+    assert.deepEqual(sb.manifest().proofs["quality-gate"], before);
+  });
+
   test("an Update replays recorded Proofs and drops one whose check now lets violations through", async (t) => {
     const sb = await armed(t);
     assert.equal((await prove(sb, commitProof())).status, 0);

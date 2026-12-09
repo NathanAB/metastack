@@ -365,9 +365,9 @@ const FIRST_MESSAGE = [
 // The longest a question's message may be. One question at a time replaced one
 // message of about 9,000 characters, which a maintainer found too much to read.
 export const MAX_QUESTION_CHARS = 900;
-// The closing report's layout at its fullest: a first line, "Set up:" and four lines, "Do next:" and five, and a last line.
+// The closing report's layout at its fullest: a first line, "Set up:" and five lines, "Do next:" and five, and a last line.
 // A maintainer found a report of sixteen bulleted lines too much to take in.
-export const MAX_REPORT_LINES = 13;
+export const MAX_REPORT_LINES = 14;
 
 // kept-files: what the bootstrap may change of the files the repository
 // already had. Its instruction files are the rules check's; .gitignore may only

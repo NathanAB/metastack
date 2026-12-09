@@ -61,9 +61,11 @@ Each line is at most fifteen words, in the plain words SKILL.md asks for. The me
 
 **Settled without a question.** Take the recommended way for everything else, and give each in one line of your closing report:
 
-- **The skill folders.** Follow the repository's habit: a skill folder tracked in git stays committed, and an ignore line that covers the skill folders keeps them out of git, whether it names `.agents/skills/` or all of `.agents/` or `.claude/`. With neither, commit them, so teammates and cloud agents get the same skills.
+- **The skill folders.** Keep them out of git: `skills-lock.json` is committed, and `npx skills install` restores every skill from it in a fresh clone. Commit them only when the maintainer says to, or when git already tracks a skill that `skills-lock.json` records, which shows the repository commits the skills it installs. A few skills of the maintainer's own tracked under `.claude/skills/` are not that sign: a run that took them for one committed 75 skills twice, a hundred thousand lines.
 - **Each choice a module leaves open** takes the `default` in its `choices.json`, such as the Closed Design System's visual-restraint rules, off.
 - **Everything a module's `guide.md` leaves open** has a recommended way there. That covers every existing violation, which the guide fixes or baselines, the commit gate's type check, which its guide turns on when it is quick here, and formatting the repository once when that leaves the code about as long as it was.
+
+- **A check that can't be proven as the repository stands**, because a tool's output doesn't name the file or the repository's own script would need a change. Leave the repository's script as it is and that check unproven, and name it on the report's not-enforced line.
 
 **The two questions that remain.** Each is one message that asks exactly one question and nothing else: one sentence of what the maintainer needs to know, when they need one, then the question, then the choices as a numbered list with your recommendation first and marked "(recommended)". The two sentences together are at most 30 words. A choice is at most eight words and ends at "(recommended)" when it carries that mark.
 

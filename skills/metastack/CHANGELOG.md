@@ -38,13 +38,18 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - The closing report names each file of yours that bootstrap edited and the size of a reformat. A setup skill asks before it creates anything on a service others see, such as issue labels.
 - Bootstrap opens with one short message in place of an interview: the stack it found, then what it will set up (the skills, the guardrails by name, any tool they need, and that agents commit once the checks pass and you approve each merge), then "Go ahead?". Reply yes, or say what to change in your own words. It no longer asks about the skills, who approves, the skill folders, the guardrails or the tools one at a time. The skill folders follow what the repository already does with them, and are committed when it shows no preference.
 - Bootstrap formats the repository without asking when that leaves the code about as long as it was. It still asks, recommending neither choice, when formatting would make the code more than one line in ten longer.
-- The closing report has a fixed short layout: one line saying it is set up and committed, "Set up:" with at most four lines, and "Do next:" with only what needs you, most important first. What the agent decided along the way moves to the commit message.
+- The closing report has a fixed short layout: one line saying it is set up and committed, "Set up:" with at most five lines, and "Do next:" with only what needs you, most important first. What the agent decided along the way moves to the commit message.
 - A bootstrap started on the default branch moves to a new branch, `chore/metastack-<revision>`, before it changes anything, and never pushes it. Started on any other branch, or in a repository with no commits, it stays where it is.
 - Setting up secret safety, the agent itself never opens an env file that holds values and only runs `varlock load --agent`, never a plain `varlock load`. If a value reaches it anyway, the closing report names the variable so you can rotate it.
 - The workflow guide and the coding standards starter are now `docs/agents/workflow.md` and `docs/agents/coding-standards.md`, in lowercase like the files beside them. An update moves an unedited `docs/agents/WORKFLOW.md` to the new name, through git so the change of case is recorded, and leaves the move staged. One you edited or kept stays where it is. Your coding standards file is yours and keeps its name. After the move, point the link in `AGENTS.md` at the new name.
 - Replaying a proof that still blocks leaves `.metastack/manifest.json` exactly as it was. Before, each replay rewrote what the tools had printed, clock times included, and left the file changed.
 - On an empty repository the first message proposes a stack, lists what will be set up and asks one thing: what the repository is called and what it is for.
 - The skills step says on its first line that a download can take a minute or more with no output, so an agent does not stop it partway.
+- Skill folders stay out of git unless you say to commit them or the repository already commits the skills it installs. `skills-lock.json` is committed, and `npx skills install` restores them in a fresh clone. A few skills of your own in git no longer count as a reason to commit all of them.
+- The closing report names a guardrail as proven only when its proof was recorded in that run. The worktree scripts have their own line, since they have no proof.
+- Bootstrap creates nothing on a service other people see, such as an issue label, and no longer asks to: the command is under "Do next:". A check it can't prove without changing one of your scripts is left unproven and reported, with no question.
+- A proof replay whose check fails before it judges the planted file, as on a machine whose default runtime can't build the repository, keeps the recorded proof and says what stopped it. Before, it dropped the proof.
+- When the repository has an app to run and no verification skill, the closing report tells you to run `create-verification-skill`.
 
 ### Skills
 
@@ -55,6 +60,6 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 
 ### Release checks
 
-- Routing: 7 of 9 runs passed (77.7%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 2 of 3; skill content 0536ff2ac9d4.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 0536ff2ac9d4.
-- Update check: from 1751e45 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 0536ff2ac9d4.
+- Routing: 8 of 9 runs passed (88.8%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content a8f7a83069a3.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content a8f7a83069a3.
+- Update check: from 71d5cad (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content a8f7a83069a3.

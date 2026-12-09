@@ -87,7 +87,8 @@ Every file the run writes stays inside the repository, temp files included. Edit
 
    Set up:
    - 82 skills
-   - 6 guardrails, each proven to block: commit gate, closed design system, quality gate, secret safety, supply-chain defaults, worktrees
+   - 5 guardrails, each proven to block: commit gate, closed design system, quality gate, secret safety, supply-chain defaults
+   - Worktree scripts, tried once
    - Formatted 276 files, adding 13,300 lines. Open branches will conflict with it.
 
    Do next:
@@ -99,7 +100,7 @@ Every file the run writes stays inside the repository, temp files included. Edit
    ```
 
    - **The first line** says it is set up and committed, with the commit and, when you made a branch for it, the branch. When something held the commit, it says what instead.
-   - **"Set up:"** is at most four lines: the number of skills; the guardrails that were proven, by plain lowercase name; a line for a guardrail that isn't enforced yet, when there is one; and the reformat's files and lines, when the repository was formatted.
+   - **"Set up:"** is at most five lines, each one short sentence or less: the number of skills; the guardrails that were proven, by plain lowercase name; the worktree scripts, when that option is on; a line for a guardrail that isn't enforced yet, when there is one; and the reformat's files and lines, when the repository was formatted. A guardrail is on the proven line only when `install.mjs --proof` recorded its proof in this run and `.metastack/manifest.json` still holds it: count and name those and no others. The worktree option has scripts and no proof, so it is never on that line: its own line says "tried once" when you created and removed the trial worktree, and "not tried" with the reason when you couldn't. A part of a guardrail that isn't proven is named on the not-enforced line.
    - **"Do next:"** is only what needs the maintainer, most important first, at most five lines, each one action that starts with a verb and says where: a setting only they can change, a sign-in, a guardrail to finish, something you wrote that they should check. When you made a branch, its first line is to review the branch and merge it. With nothing for them, write the one line "Nothing needs you." in its place.
    - **The last line** is those words.
 
@@ -109,4 +110,4 @@ Every file the run writes stays inside the repository, temp files included. Edit
 
    The change holds the files the Installer wrote, `.metastack/manifest.json`, `skills-lock.json`, the files the setup skills wrote, any Repo-owned File you wrote or edited, the files a Guardrail's guide had you edit (`package.json`, the lockfile, tool configs, files the formatter rewrote), and the skill folders when the repository commits them. When agents commit once the checks pass, commit it before the report. When the maintainer said they approve commits, the report's first line says it is set up and not committed yet, its last line is "Commit it?", and you wait. To commit, stage those paths, confirm `git diff --cached --summary` shows no `mode 120000` (a symlink), and commit them as one commit, `chore: apply Metastack <revision>`, with the revision from the Manifest, and the decisions above as its body.
 
-   `skills-lock.json` is always committed. Whether skill folders (`.agents/skills/`, `.claude/skills/` and the like) are committed follows the repository's existing habit, or what the maintainer said. When they aren't, the skills step adds the `.gitignore` lines they need. If skill folders are committed and `npx skills add` left a symlink, reinstall with `npx skills add NathanAB/metastack --copy` before committing.
+   `skills-lock.json` is always committed. Skill folders (`.agents/skills/`, `.claude/skills/` and the like) stay out of git unless the maintainer said to commit them or the repository already commits the skills it installs ([references/bootstrap.md](references/bootstrap.md) step 2). When they stay out, the skills step adds the `.gitignore` lines they need, and the setup section of `AGENTS.md` gains one line: a fresh clone gets the skills with `npx skills install`. If skill folders are committed and `npx skills add` left a symlink, reinstall with `npx skills add NathanAB/metastack --copy` before committing.

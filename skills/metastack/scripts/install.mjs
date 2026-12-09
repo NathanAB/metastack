@@ -1252,12 +1252,14 @@ async function runPlanted(repo, guardrail, command, violations, managers = []) {
   let pass;
   /** Why the harmless commit was refused, kept apart from the plants' problems: it says the hook is broken, not that it lets a violation through. */
   let broken = /** @type {string | null} */ (null);
+  /** Problems that say the check never judged the plant: it didn't finish, or failed with no word of the planted file or its fix. */
+  let unjudged = 0;
   const marker = markerOf(repo);
   const limit = timeLimit();
   const ran = command ?? "git commit";
   const install = guardrail.trigger === "install";
   const needed = install && command !== null ? packageFieldsFor(repo, guardrail, managers, command) : { fields: {} };
-  if (needed.problem) return { problems: [needed.problem], recorded: [], broken: null };
+  if (needed.problem) return { problems: [needed.problem], recorded: [], broken: null, judged: true };
   const registry = install ? await fixtureRegistry() : null;
   /**
    * Plants one file, runs the Guardrail once, and undoes the plant whatever happens.
@@ -1319,6 +1321,7 @@ async function runPlanted(repo, guardrail, command, violations, managers = []) {
       if (stopping.signal) break;
       const stopped = unfinished(r, v);
       if (stopped) {
+        unjudged++;
         problems.push(stopped);
         break;
       }
@@ -1336,8 +1339,11 @@ async function runPlanted(repo, guardrail, command, violations, managers = []) {
       }
       // A check run from a subfolder prints the path from there (`lib/planted-color.ts` for `src/lib/…`): the
       // file's own name, which starts with "planted" and is new, is enough to tell it was the one refused.
-      if (named && !output.includes(named) && !output.includes(path.posix.basename(named))) problems.push(`${v.kind}: the output of ${ran} doesn't name ${named}. It printed:\n${shown}`);
-      else if (!output.includes(v.fix)) {
+      if (named && !output.includes(named) && !output.includes(path.posix.basename(named))) {
+        unjudged++;
+        problems.push(`${v.kind}: the output of ${ran} doesn't name ${named}. It printed:\n${shown}`);
+      } else if (!output.includes(v.fix)) {
+        unjudged++;
         problems.push(`${v.kind}: the output of ${ran} doesn't contain the fix ${JSON.stringify(v.fix)}. Take the fix's words from what it printed:\n${shown}`);
       } else recorded.push({ ...v, exitCode: /** @type {number} */ (r.status), output: keptOutput(output, named ?? SCRIPTED, v.fix) });
     }
@@ -1361,7 +1367,7 @@ async function runPlanted(repo, guardrail, command, violations, managers = []) {
   if (stopping.signal) {
     throw new Exit(128 + os.constants.signals[stopping.signal], `stopped by ${stopping.signal}: the planted file was removed, and nothing was recorded.`);
   }
-  return { problems, recorded, broken, ...(pass ? { pass } : {}) };
+  return { problems, recorded, broken, judged: unjudged < problems.length || problems.length === 0, ...(pass ? { pass } : {}) };
 }
 
 /** The command a Guardrail runs: a real git commit (null), or the command the Manifest records for it. */
@@ -1508,7 +1514,12 @@ async function replayProofs(repo, pkg, manifest) {
       continue;
     }
     const run = await runPlanted(repo, guardrail, triggerOf(guardrail, manifest, g), toPlant, managersOf(manifest));
-    if (run.problems.length > 0 || run.broken) {
+    if (run.problems.length > 0 && !run.broken && !run.judged) {
+      // The check failed without judging any plant, as on a machine whose default runtime can't build the
+      // repository: that says nothing about the guardrail, so the recorded Proof stays.
+      lines.push(`Couldn't replay the proof for ${guardrail.name}: its check failed before it judged the planted file, so the recorded proof is kept. Fix what stops the check here and replay it with --proof.`, ...run.problems);
+      failed = true;
+    } else if (run.problems.length > 0 || run.broken) {
       delete proofs[g];
       lines.push(...run.problems.map((x) => `${guardrail.name} no longer blocks ${x}`), ...(run.broken ? [`${guardrail.name}: ${run.broken}`] : []), notEnforced(guardrail.name));
       failed = true;
