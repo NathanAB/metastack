@@ -1513,8 +1513,10 @@ async function replayProofs(repo, pkg, manifest) {
       lines.push(...run.problems.map((x) => `${guardrail.name} no longer blocks ${x}`), ...(run.broken ? [`${guardrail.name}: ${run.broken}`] : []), notEnforced(guardrail.name));
       failed = true;
     } else {
-      // A Proof recorded before the harmless commit existed gains its record here.
-      proofs[g] = { ...proof, revision: manifest.revision, violations: run.recorded, ...(run.pass ? { pass: run.pass } : {}) };
+      // The record stays as it was: what a tool prints carries times and dates, and a replay that rewrote it
+      // would leave the Manifest changed after every run. A Proof recorded before the harmless commit
+      // existed gains that record here, once.
+      proofs[g] = { ...proof, revision: manifest.revision, ...(run.pass && !proof.pass ? { pass: run.pass } : {}) };
       lines.push(`${guardrail.name} still blocks every planted violation${run.pass ? `, and a harmless commit went through in ${run.pass.seconds.toFixed(1)} seconds` : ""}.`);
     }
   }

@@ -42,6 +42,7 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - A bootstrap started on the default branch moves to a new branch, `chore/metastack-<revision>`, before it changes anything, and never pushes it. Started on any other branch, or in a repository with no commits, it stays where it is.
 - Setting up secret safety, the agent itself never opens an env file that holds values and only runs `varlock load --agent`, never a plain `varlock load`. If a value reaches it anyway, the closing report names the variable so you can rotate it.
 - The workflow guide and the coding standards starter are now `docs/agents/workflow.md` and `docs/agents/coding-standards.md`, in lowercase like the files beside them. An update moves an unedited `docs/agents/WORKFLOW.md` to the new name, through git so the change of case is recorded, and leaves the move staged. One you edited or kept stays where it is. Your coding standards file is yours and keeps its name. After the move, point the link in `AGENTS.md` at the new name.
+- Replaying a proof that still blocks leaves `.metastack/manifest.json` exactly as it was. Before, each replay rewrote what the tools had printed, clock times included, and left the file changed.
 
 ### Skills
 
@@ -52,6 +53,6 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 
 ### Release checks
 
-- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content a2d71e253f89.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content a2d71e253f89.
-- Update check: from 88051ab (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content a2d71e253f89.
+- Routing: 8 of 9 runs passed (88.8%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content f147a4816f6b.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content f147a4816f6b.
+- Update check: from 1751e45 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content f147a4816f6b.
