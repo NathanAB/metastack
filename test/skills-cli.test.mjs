@@ -115,9 +115,11 @@ describe("skills CLI and Catalog checks", { skip: NETWORK, concurrency: 4, timeo
     const triage = await triagePromise;
     for (const dir of COPIES) {
       assert.equal(sb.read(`${dir}/triage/SKILL.md`).toString(), triage, dir);
-      // Committed folders are real copies, not links into a store outside the repo.
-      assert.equal(fs.lstatSync(path.join(sb.repo, dir, "triage")).isSymbolicLink(), false, dir);
     }
+    // A committed skill is committed once: real files under .agents/skills, and a link to them, inside the
+    // repository, in the other folder. Two real copies put every skill in git twice.
+    assert.equal(fs.lstatSync(path.join(sb.repo, ".agents/skills/triage")).isSymbolicLink(), false);
+    assert.equal(fs.readlinkSync(path.join(sb.repo, ".claude/skills/triage")), "../../.agents/skills/triage");
 
     const own = await run(codexHome, "npx", ["-y", SKILLS, "add", `mattpocock/skills#${REV1}`, "--skill", "grill-me", "-y"]);
     assert.equal(own.status, 0, own.output);
@@ -129,7 +131,7 @@ describe("skills CLI and Catalog checks", { skip: NETWORK, concurrency: 4, timeo
     const update2 = path.join(FIXTURES, "catalog-mattpocock-2.json");
     const edited = await run(claudeHome, process.execPath, [script, "apply", "--catalog", update2]);
     assert.equal(edited.status, 3, edited.output);
-    assert.match(edited.output, /grilling: \.claude\/skills\/grilling/);
+    assert.match(edited.output, /grilling: \.agents\/skills\/grilling/);
     assert.equal(pin(lock().grilling), REV1);
 
     const update = await run(claudeHome, process.execPath, [script, "apply", "--catalog", update2, "--take", "grilling"]);

@@ -51,6 +51,7 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - A proof replay whose check fails before it judges the planted file, as on a machine whose default runtime can't build the repository, keeps the recorded proof and says what stopped it. Before, it dropped the proof.
 - When the repository has an app to run and no verification skill, the closing report tells you to run `create-verification-skill`.
 - The worktree scripts read `.metastack/manifest.json` from the checkout they run in, and fall back to the main checkout. Before, they read only the main checkout, so they failed in a worktree whose branch had set Metastack up and not merged yet.
+- An update no longer overwrites a skill whose `SKILL.md` you replaced with text that has no front matter. The skills CLI reports such a skill as missing, and the update took that for unedited.
 
 ### Skills
 

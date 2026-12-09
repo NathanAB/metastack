@@ -724,6 +724,21 @@ test("an edit to one copy of a skill at its pin is caught, not reported unchange
   assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: null, run }), (/** @type {any} */ e) => e.code === 3 && /triage: \.claude\/skills\/triage\n/.test(e.message));
 });
 
+test("a skill the CLI calls missing while its folder is there counts as edited", (t) => {
+  // The real CLI lists a skill whose SKILL.md lost its front matter as "missing". With one linked copy and no
+  // second copy to compare, an Update took it for unedited and overwrote the maintainer's text.
+  const sb = applied(t);
+  const { run } = fakeCli(sb.repo);
+  /** @type {typeof run} */
+  const missing = (cmd, args, o) => {
+    const r = run(cmd, args, o);
+    if (!args.includes("list")) return r;
+    const list = JSON.parse(r.stdout).map((/** @type {any} */ x) => (x.name === "triage" ? { ...x, path: null, status: "missing" } : x));
+    return { ...r, stdout: JSON.stringify(list), output: JSON.stringify(list) };
+  };
+  assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: null, run: missing }), (/** @type {any} */ e) => e.code === 3 && /triage: \.agents\/skills\/triage\n/.test(e.message));
+});
+
 test("--take installs Metastack's version over the edits; --keep leaves the skill as the maintainer's", (t) => {
   const sb = applied(t);
   sb.write(".agents/skills/grilling/SKILL.md", "edited\n");

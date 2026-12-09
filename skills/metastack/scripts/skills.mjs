@@ -576,7 +576,11 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   const edited = mine
     .map((name) => {
       const [first, ...others] = copies(name);
-      if (status.get(name)?.status === "modified") return { name, where: [first] };
+      // A skill whose SKILL.md lost its front matter is "missing" to the CLI, or not listed, though its
+      // folder is there: that is an edit too. With one linked copy, nothing else would catch it.
+      const listed = status.get(name);
+      const unread = (!listed || listed.status === "missing") && fs.existsSync(path.join(repo, first));
+      if (listed?.status === "modified" || unread) return { name, where: [first] };
       return { name, where: others.filter((rel) => !sameFolder(path.join(repo, rel), path.join(repo, first))) };
     })
     .filter((e) => e.where.length > 0);
