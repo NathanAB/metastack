@@ -33,7 +33,7 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - A check that prints a planted file's path from a subfolder still proves: the file's own name is enough.
 - The quality gate's command runs the tests last, after the dead-code check, so a quicker check fails sooner and a proof runs the tests once.
 - Secret safety no longer installs `@secretlint/secretlint-rule-preset-recommend`: secretlint 14 has those rules built in, and the separate package is deprecated.
-- The skill says how to run in a sandbox: ask once to run network and `.git/` commands outside it, and run each command plain, with nothing in front of it or piped after it.
+- The skill says how to run in a sandbox: run network and `.git/` commands outside it from the start, with no question of the agent's own, and run each command plain, with nothing in front of it or piped after it.
 - The first question no longer says whether Metastack is tested on the stack, and the fitted line in `AGENTS.md` says each guardrail turned on was proven in the repository.
 - The closing report names each file of yours that bootstrap edited and the size of a reformat. A setup skill asks before it creates anything on a service others see, such as issue labels.
 - Bootstrap opens with one short message in place of an interview: the stack it found, then what it will set up (the skills, the guardrails by name, any tool they need, and that agents commit once the checks pass and you approve each merge), then "Go ahead?". Reply yes, or say what to change in your own words. It no longer asks about the skills, who approves, the skill folders, the guardrails or the tools one at a time. The skill folders follow what the repository already does with them, and are committed when it shows no preference.
@@ -43,6 +43,8 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - Setting up secret safety, the agent itself never opens an env file that holds values and only runs `varlock load --agent`, never a plain `varlock load`. If a value reaches it anyway, the closing report names the variable so you can rotate it.
 - The workflow guide and the coding standards starter are now `docs/agents/workflow.md` and `docs/agents/coding-standards.md`, in lowercase like the files beside them. An update moves an unedited `docs/agents/WORKFLOW.md` to the new name, through git so the change of case is recorded, and leaves the move staged. One you edited or kept stays where it is. Your coding standards file is yours and keeps its name. After the move, point the link in `AGENTS.md` at the new name.
 - Replaying a proof that still blocks leaves `.metastack/manifest.json` exactly as it was. Before, each replay rewrote what the tools had printed, clock times included, and left the file changed.
+- On an empty repository the first message proposes a stack, lists what will be set up and asks one thing: what the repository is called and what it is for.
+- The skills step says on its first line that a download can take a minute or more with no output, so an agent does not stop it partway.
 
 ### Skills
 
@@ -53,6 +55,6 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 
 ### Release checks
 
-- Routing: 8 of 9 runs passed (88.8%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content f147a4816f6b.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content f147a4816f6b.
-- Update check: from 1751e45 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content f147a4816f6b.
+- Routing: 7 of 9 runs passed (77.7%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 2 of 3; skill content 0536ff2ac9d4.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 0536ff2ac9d4.
+- Update check: from 1751e45 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 0536ff2ac9d4.

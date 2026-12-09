@@ -35,12 +35,12 @@ This leeway is for reaching the Principle another way, never for appearing to re
 
 ## In a sandbox
 
-When your coding agent runs commands in a sandbox, some of this run can't work inside it, and fails slowly: a command that needs the network prints nothing until it is stopped. Ask the maintainer once, before the first of them, to let these run outside the sandbox, and run each of them there from the start:
+When your coding agent runs commands in a sandbox, some of this run can't work inside it, and fails slowly: a command that needs the network prints nothing until it is stopped. Run each of these outside the sandbox from the start. Don't ask the maintainer's leave in a message of your own: your coding agent asks them itself, in its own prompt, the first time a command leaves the sandbox, and a second question from you only repeats it:
 
 - anything that reaches the package registry or GitHub: the skills CLI, a package install, `git ls-remote`;
 - anything that writes inside `.git/`: `git config`, a commit, `install.mjs --proof`, and the worktree scripts.
 
-A command of the first kind that prints nothing for 30 seconds is blocked, not slow: stop it and run it outside. Run every command of this run plain and on its own, as the instructions give it: no `timeout` in front, no variable set before it, no pipe into `tail` after it. A coding agent runs a plain command it has been allowed and stops to ask about a wrapped one, and asking again with the same wrapped command gets the same answer. When a command is refused twice, change the command, not the wording of your request. A tool that fails on a file in the home folder is writing its own settings or usage report there: turn that off with the tool's own switch, such as `DO_NOT_TRACK=1`, set in the hook's shell script and never inside a lint-staged config, which runs commands without a shell.
+A command of the first kind that prints nothing for 30 seconds is blocked, not slow: stop it and run it outside. The skills step is the one exception: outside the sandbox it prints a line as it starts each download and is then quiet for a minute or more. Never stop it there: a skills step stopped partway leaves skills installed that nothing records, and the next run takes them for the maintainer's own. Run every command of this run plain and on its own, as the instructions give it: no `timeout` in front, no variable set before it, no pipe into `tail` after it. A coding agent runs a plain command it has been allowed and stops to ask about a wrapped one, and asking again with the same wrapped command gets the same answer. When a command is refused twice, change the command, not the wording of your request. A tool that fails on a file in the home folder is writing its own settings or usage report there: turn that off with the tool's own switch, such as `DO_NOT_TRACK=1`, set in the hook's shell script and never inside a lint-staged config, which runs commands without a shell.
 
 ## Steps
 

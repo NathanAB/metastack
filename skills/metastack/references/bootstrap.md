@@ -55,7 +55,7 @@ Go ahead?
 - **The tools line** names every tool the guardrails need that the repository doesn't have or can't run, worked out across every module before you send the message. Leave the line out when there is none. Say a replacement as one: "oxlint in place of ESLint, which can't run on this TypeScript version".
 - **The last line** is who approves, from each `default` in `modules/core/choices.json`: agents commit once the checks pass, and the maintainer approves each merge.
 
-Each line is at most fifteen words, in the plain words SKILL.md asks for. The message names no file, folder, command or setting, holds no parentheses and no line beyond these, and gives no evidence and no account of what you ran. The two choices are these words, with neither marked as recommended. When your coding agent gives you a tool that asks the maintainer to pick among options, use it with the same choices.
+Each line is at most fifteen words, in the plain words SKILL.md asks for. The message names no file, folder, command or setting, holds no parentheses and no line beyond these, and gives no evidence and no account of what you ran. The two choices are these words, with neither marked as recommended. The plan carries no other question, and no message follows a yes to ask leave to run commands outside a sandbox: SKILL.md's "In a sandbox" says why. When your coding agent gives you a tool that asks the maintainer to pick among options, use it with the same choices.
 
 **The reply.** "Yes", `y` or any plain agreement: carry on, with no further message until the work needs one. A reply that changes something, in the maintainer's own words, settles it: apply it and carry on without asking again, and ask a follow-up only when it is ambiguous. "Let me change something" with nothing else: ask "What would you like to change?" and nothing more. When the maintainer asks about a line, give its detail, such as each guardrail's `summary` from `module.json` word for word, the full skill list (the same `offer` command with `--full`, with the packs available on request) or the command a guardrail would run, then ask "Go ahead?" again. When a correction changes a trait, run `offer` again.
 
@@ -70,7 +70,20 @@ Each line is at most fifteen words, in the plain words SKILL.md asks for. The me
 1. **A large reformat.** When formatting the repository would make the code more than one line in ten longer, whether to do it is the maintainer's taste, and neither choice is recommended. Nothing can measure it until the formatter is installed and fitted, so ask it in step 5, straight after the fitting. The quality gate's guide gives the message word for word, from `fit.mjs format-size`, as in "Formatting would add 13,000 lines to the code. Format it all now?".
 2. **Something these instructions didn't expect,** as SKILL.md's "When the repository isn't what these instructions expect" says: one message, with your best alternative as the recommendation.
 
-**An empty repository.** Nothing is detected, so propose the intended stack as the stack sentence, with the Tested Environment as the default, and ask for the name and what the repository is for in the same message, in place of "Go ahead?". Propose only the language, runtime, package manager, UI and database: CI, an update bot and the other repository traits stay "none found" until the repository has them.
+**An empty repository.** Nothing is detected, so the plan proposes a stack, and its question asks what the repository is. Your first message is this and nothing else:
+
+```
+This repository is empty, so I'd start it on TypeScript on Bun with React, Vite and shadcn, and no database.
+
+I'll set up:
+- 83 skills for planning, building, UI and security
+- 4 guardrails: commit gate, closed design system, quality gate, worktrees
+- Agents commit once the checks pass. You approve each merge.
+
+What should it be called, and what is it for?
+```
+
+The first line proposes the intended stack, with the Tested Environment as the default: only the language, runtime, package manager, UI and database. CI, an update bot and the other repository traits stay "none found" until the repository has them. The lines under "I'll set up:" follow the same rules as in any plan, for the stack you propose. The last line is those words, with no numbered choices and no other question: not which stack, not whether it needs a database, not a guess at the name. A reply that names another stack settles it, as any correction does. Say nothing about whether Metastack is tested on the stack here either.
 
 ## 3. Build the answers
 

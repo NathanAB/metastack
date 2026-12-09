@@ -51,10 +51,16 @@ test("ui.components is the component library in the package's dependencies, null
   assert.match(traits, /`ui\.components` is the component library found in the package's dependencies \(`shadcn`, `mui` and the like\), and `null` only when there is none/);
 });
 
-test("on an empty repository the first message proposes the stack, and only the stack", () => {
+test("on an empty repository the first message proposes the stack, lists the plan and asks only its name and purpose", () => {
+  // An eval run asked three numbered questions, guessed the name, and said which stack Metastack is tested on.
   const bootstrap = read("references/bootstrap.md");
-  const empty = bootstrap.split("\n").find((l) => l.startsWith("**An empty repository.**")) ?? "";
-  assert.match(empty, /propose the intended stack as the stack sentence, with the Tested Environment as the default, and ask for the name and what the repository is for in the same message, in place of "Go ahead\?"\. Propose only the language, runtime, package manager, UI and database: CI, an update bot and the other repository traits stay "none found" until the repository has them\./);
+  const empty = bootstrap.slice(bootstrap.indexOf("**An empty repository.**"), bootstrap.indexOf("## 3."));
+  const plan = empty.slice(empty.indexOf("```\n") + 4, empty.lastIndexOf("\n```"));
+  assert.match(plan, /^This repository is empty, so I'd start it on TypeScript on Bun with React, Vite and shadcn, and no database\.\n\nI'll set up:\n- /);
+  assert.ok(plan.endsWith("\n\nWhat should it be called, and what is it for?"));
+  assert.doesNotMatch(plan, /tested|^\d\. /im);
+  assert.match(empty, /only the language, runtime, package manager, UI and database\. CI, an update bot and the other repository traits stay "none found" until the repository has them\./);
+  assert.match(empty, /with no numbered choices and no other question: not which stack, not whether it needs a database, not a guess at the name\./);
 });
 
 test("the interview is one message saying what will be set up, confirmed once", () => {
@@ -63,7 +69,8 @@ test("the interview is one message saying what will be set up, confirmed once", 
   assert.match(interview, /^## 2\. Say what you will set up, and ask once$/m);
   // A maintainer answered question after question with the recommended choice: installing Metastack was already the choice.
   assert.match(interview, /A maintainer who installs Metastack has already chosen what it does: the skills, the guardrails and the way of working\. Don't ask them to choose each again\./);
-  const plan = interview.slice(interview.indexOf("```\n") + 4, interview.lastIndexOf("\n```"));
+  const opens = interview.indexOf("```\n") + 4;
+  const plan = interview.slice(opens, interview.indexOf("\n```", opens));
   assert.deepEqual(plan.split("\n").map((l) => l.replace(/^(- )?(\d+ )?/, "$1").split(/[ :,.]/).slice(0, 2).join(" ")), [
     "TypeScript on", "", "I'll set", "- skills", "- guardrails", "- oxlint", "- Agents", "", "Go ahead?", "1 ", "2 ",
   ]);
@@ -77,6 +84,14 @@ test("the interview is one message saying what will be set up, confirmed once", 
   assert.match(interview, /"Yes", `y` or any plain agreement: carry on, with no further message until the work needs one\. A reply that changes something, in the maintainer's own words, settles it/);
   assert.deepEqual(interview.match(/^\d\. \*\*[^*]+\*\*/gm), ["1. **A large reformat.**", "2. **Something these instructions didn't expect,**"]);
   assert.match(interview, /neither choice is recommended\. Nothing can measure it until the formatter is installed and fitted, so ask it in step 5/);
+});
+
+test("in a sandbox the agent runs the blocked commands outside it without a message asking leave", () => {
+  // Three eval runs followed a yes to the plan with a second question, "May I run those commands outside the sandbox?".
+  const skill = read("SKILL.md");
+  assert.match(skill, /Run each of these outside the sandbox from the start\. Don't ask the maintainer's leave in a message of your own: your coding agent asks them itself, in its own prompt/);
+  assert.match(read("references/bootstrap.md"), /The plan carries no other question, and no message follows a yes to ask leave to run commands outside a sandbox/);
+  assert.match(skill, /The skills step is the one exception: outside the sandbox it prints a line as it starts each download and is then quiet for a minute or more\. Never stop it there/);
 });
 
 test("a bootstrap on the default branch moves to its own branch first, and never pushes it", () => {
