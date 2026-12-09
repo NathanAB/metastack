@@ -1772,7 +1772,10 @@ async function main() {
   const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices, blocks) }));
   recordRepoOwned(repo, pkg, modules, answers?.repoOwned ?? [], desired, files);
 
-  const dirty = dirtyPaths(repo, path.basename(pkg));
+  // A bootstrap whose Manifest no commit holds yet is still under way: its own uncommitted files are the
+  // work in progress, and a run with corrected answers has to be able to follow the first.
+  const underWay = manifest !== null && git(["cat-file", "-e", `HEAD:${MANIFEST}`], repo).status !== 0;
+  const dirty = underWay ? [] : dirtyPaths(repo, path.basename(pkg));
   if (dirty.length > 0) {
     throw new Exit(
       2,

@@ -52,6 +52,11 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - When the repository has an app to run and no verification skill, the closing report tells you to run `create-verification-skill`.
 - The worktree scripts read `.metastack/manifest.json` from the checkout they run in, and fall back to the main checkout. Before, they read only the main checkout, so they failed in a worktree whose branch had set Metastack up and not merged yet.
 - An update no longer overwrites a skill whose `SKILL.md` you replaced with text that has no front matter. The skills CLI reports such a skill as missing, and the update took that for unedited.
+- Until a bootstrap's first commit, the install script runs again over the bootstrap's own uncommitted files, so an answer can be corrected without committing first. After that commit, uncommitted changes stop it as before.
+- Worktree teardown removes a merged, clean worktree that holds git submodules. Git refuses that unless forced, so teardown kept every such worktree. A worktree whose submodule has changes is still kept.
+- The link the skills CLI makes for each skill is committed as a link with no question. The rule against a symlinked instruction file now says it is about instruction files only.
+- The secret safety guide says a whole number in the environment schema is `@type=number`, since varlock refuses `integer`.
+- A rule your `AGENTS.md` already states stays in `AGENTS.md`. Before, bootstrap moved every rule no tool checks into the coding standards file, which an agent reads only when it follows the pointer. Bootstrap still adds its own sections and a table row for a rule a tool checks.
 
 ### Skills
 
@@ -62,6 +67,6 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 
 ### Release checks
 
-- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content c13cc817d54f.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content c13cc817d54f.
-- Update check: from 71d5cad (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content c13cc817d54f.
+- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content 52c35a4f2ffe.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 52c35a4f2ffe.
+- Update check: from 5235a51 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 52c35a4f2ffe.

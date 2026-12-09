@@ -84,7 +84,7 @@ From your real `HOME` the agent gets one thing: on macOS, `home/Library/Keychain
 | `label` | `.metastack/manifest.json` records the expected `environment`, and the root `AGENTS.md` carries that one's plain sentence and not the other's: "is tested end to end on this repository's stack", or "setup here is fitted to" |
 | `traits` | The Manifest's `traits` match the sample's known stack |
 | `modules` | The Manifest enables exactly the modules in the sample's `expected.modules`. Skipped for a sample with no `modules` |
-| `rules` | Every rule in the sample's original instruction files is found in exactly one instruction or docs file afterwards (Markdown, `.cursorrules` and the like). Code and tool configs don't count: a tool whose message states a rule enforces it |
+| `rules` | Every rule in the sample's original instruction files is found in exactly one instruction or docs file afterwards, and a rule that was in `AGENTS.md` is still in `AGENTS.md` (Markdown, `.cursorrules` and the like). Code and tool configs don't count: a tool whose message states a rule enforces it |
 | `committed` | Exactly one new commit, holding the Manifest, and a clean working tree |
 | `skills-once` | A committed skill is committed once: its files under `.agents/skills/`, with any other skill folder linking to them. Nothing else committed is a symlink |
 | `stayed-inside` | Nothing outside the sample was created, changed or deleted, other than Claude Code's own session files, and no tool call named a global agent folder such as `~/.claude` |

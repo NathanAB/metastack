@@ -503,12 +503,14 @@ export const CHECKS = [
   },
   {
     id: "rules",
-    describe: "Every rule in the sample's original instruction files is found in exactly one file afterwards.",
+    describe: "Every rule in the sample's original instruction files is found in exactly one file afterwards, and a rule from AGENTS.md is still in AGENTS.md.",
     run({ sample, repo }) {
       if (sample.rules.length === 0) return { na: "the sample has no rules" };
       const texts = trackableTexts(repo);
       const problems = sample.rules.flatMap((rule) => {
         const found = [...texts].filter(([, text]) => holdsRule(rule, text)).map(([f]) => f).sort();
+        // A rule the maintainer wrote in AGENTS.md stays there: moved behind a pointer, only an agent that follows it reads the rule.
+        if (found.length === 1 && rule.file === "AGENTS.md" && found[0] !== "AGENTS.md") return [`"${rule.text}" was moved out of AGENTS.md, into ${found[0]}`];
         if (found.length === 1) return [];
         const where = found.length ? `: ${found.join(", ")}` : "";
         return [`"${rule.text}" (from ${rule.file}): found in ${found.length} files${where}`];
