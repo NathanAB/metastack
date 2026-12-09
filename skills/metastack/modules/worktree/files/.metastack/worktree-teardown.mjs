@@ -173,7 +173,7 @@ function mergedReason(main, head, def, defTree) {
  * @param {string} main @param {string} dir @param {string[]} rebuildable
  */
 function inspect(main, dir, rebuildable) {
-  const r = git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"], dir);
+  const r = git(["status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching", "--ignore-submodules=none"], dir);
   if (r.status !== 0) return null;
   let changes = 0;
   /** @type {string[]} */
@@ -271,7 +271,10 @@ function main() {
     }
     console.log(`remove  ${shown}  (${merged})`);
     if (!apply) continue;
-    const removed = git(["worktree", "remove", "--", wt.path], root);
+    // git refuses to remove a worktree that holds submodules unless forced, however clean it is. Every reason
+    // to keep this one was checked above, a submodule's own changes included, so forcing loses nothing.
+    const force = fs.existsSync(path.join(wt.path, ".gitmodules")) ? ["--force"] : [];
+    const removed = git(["worktree", "remove", ...force, "--", wt.path], root);
     if (removed.status !== 0) {
       console.error(`  could not remove ${shown}:\n${removed.stderr.trim()}`);
       failed = true;

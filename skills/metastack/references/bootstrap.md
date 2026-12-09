@@ -137,7 +137,7 @@ When the repository already has instruction files:
 - **An existing standards or style doc** stays where it is and stays the coding standards. Add the starter's lines to it, and only the rules no tool checks from an instruction file whose content moves into it, such as a root `CLAUDE.md`; never from a file that stays as it is. Of that file's rules, the rest go to the table in `AGENTS.md`. Point to it from `AGENTS.md` instead of writing `docs/agents/coding-standards.md`, and list its path in `repoOwned` in place of that one.
 - **Any other instruction file** stays as it is, with a pointer from `AGENTS.md` that names it by its path and says when to read it ("before UI work"). The pointer doesn't restate or sum up the file's rules, since that puts each rule in two files.
 - **A tool that enforces a rule only in part** (CI runs the tests on push, not before every claim) goes in the table with what it covers, in those words.
-- **A committed symlink** among them: replace it with a real file or an `@` import line, since symlinks break on Windows checkouts.
+- **An instruction file that is a symlink to another**, such as `CLAUDE.md` linked to `AGENTS.md`: replace it with a real file whose first line is `@AGENTS.md`, so the coding agent that reads it loads `AGENTS.md` by an import it can follow. This is about instruction files only. The links the skills CLI makes in skill folders are committed as links, with no question.
 
 None of this is a question for the maintainer: do it, and give it one line in your closing report, such as "Your rules from `CLAUDE.md` are now in `AGENTS.md` and the coding standards". Where a bullet recommends a move, make it.
 

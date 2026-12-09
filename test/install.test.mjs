@@ -43,6 +43,20 @@ test("the same inputs give the same bytes, and a rerun changes nothing", (t) => 
   assert.equal(a.git("status", "--porcelain"), "");
 });
 
+test("until its first commit a bootstrap runs again over its own uncommitted work, so an answer can be corrected", (t) => {
+  // An agent that had to correct an answer set its work aside in a temporary commit to get past exit 2.
+  const sb = sandbox(t);
+  assert.equal(sb.bootstrap().status, 0);
+  sb.write("docs/agents/coding-standards.md", "# Standards the agent wrote\n");
+  const again = sb.bootstrap();
+  assert.equal(again.status, 0, again.output);
+  assert.equal(sb.read("docs/agents/coding-standards.md").toString(), "# Standards the agent wrote\n");
+
+  sb.commitAll("apply Metastack");
+  sb.write("README.md", "changed after the commit\n");
+  assert.equal(sb.bootstrap().status, 2, "once committed, uncommitted work stops a run again");
+});
+
 for (const [label, dirty] of [
   ["a modified tracked file", (/** @type {any} */ sb) => sb.write("README.md", "changed\n")],
   ["an untracked file", (/** @type {any} */ sb) => sb.write("notes/todo.txt", "todo\n")],

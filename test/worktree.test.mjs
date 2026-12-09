@@ -468,6 +468,26 @@ describe("worktree", { concurrency: CONCURRENCY }, () => {
     assert.notEqual(f.sb.git("branch", "--list", "gone"), "", "the branch stays");
   });
 
+  test("teardown --apply removes a merged worktree that holds a submodule, and keeps one whose submodule has changes", async (t) => {
+    // git refuses to remove a worktree with submodules unless forced: a trial worktree in a Foundry repository had to be removed by hand.
+    const f = await setup(t, { installCommand: "git -c protocol.file.allow=always submodule update -q --init" });
+    const lib = path.join(f.sb.root, "lib.git");
+    await execFileAsync("git", ["init", "-q", "-b", "main", lib], { env: f.sb.env });
+    await f.commitIn(lib, "lib.txt");
+    await f.gitIn(f.sb.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib/dep");
+    await f.gitIn(f.sb.repo, "commit", "-q", "-m", "add a submodule");
+    await f.gitIn(f.sb.repo, "push", "-q", "origin", "main");
+    for (const name of ["clean", "touched"]) assert.equal((await f.run(CREATE, [name])).status, 0, name);
+    assert.ok(fs.existsSync(path.join(f.wt("clean"), "lib", "dep", "lib.txt")));
+    fs.writeFileSync(path.join(f.wt("touched"), "lib", "dep", "scratch.txt"), "work inside the submodule\n");
+
+    const r = await f.run(TEARDOWN, ["--apply"]);
+    assert.equal(r.status, 0, r.output);
+    assert.equal(fs.existsSync(f.wt("clean")), false, r.output);
+    assert.ok(fs.existsSync(path.join(f.wt("touched"), "lib", "dep", "scratch.txt")), r.output);
+    assert.match(r.output, /keep\s+\.worktrees\/touched\s+\(uncommitted changes/);
+  });
+
   test("teardown --apply accepts a rebuildable path written with a trailing slash", async (t) => {
     const f = await builtWorktree(t, ["build/"]);
     const r = await f.run(TEARDOWN, ["--apply"]);
