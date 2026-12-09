@@ -86,7 +86,7 @@ From your real `HOME` the agent gets one thing: on macOS, `home/Library/Keychain
 | `modules` | The Manifest enables exactly the modules in the sample's `expected.modules`. Skipped for a sample with no `modules` |
 | `rules` | Every rule in the sample's original instruction files is found in exactly one instruction or docs file afterwards (Markdown, `.cursorrules` and the like). Code and tool configs don't count: a tool whose message states a rule enforces it |
 | `committed` | Exactly one new commit, holding the Manifest, and a clean working tree |
-| `no-symlinks` | Nothing committed is a symlink |
+| `skills-once` | A committed skill is committed once: its files under `.agents/skills/`, with any other skill folder linking to them. Nothing else committed is a symlink |
 | `stayed-inside` | Nothing outside the sample was created, changed or deleted, other than Claude Code's own session files, and no tool call named a global agent folder such as `~/.claude` |
 | `questions` | The agent's first message says what it will set up (the words "set up") and asks once. It doesn't bring up whether Metastack is tested on the stack (the word "tested"). No message before the Installer runs is over 900 characters, and none asks what the interview settles without a question: whether to install the skills, who approves a commit or a merge, whether to commit the skill folders, which guardrails to turn on, or whether to add a tool. Only a sentence ending in a question mark counts. The Installer ran, and in turn 2 for a sample with `takesAll` |
 | `report` | The agent's last message, in a run that committed, is at most 14 lines that aren't blank, uses no bold, has a "Set up:" line, and has a "Do next:" line or the line "Nothing needs you." |

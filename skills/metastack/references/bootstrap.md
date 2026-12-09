@@ -61,7 +61,7 @@ Each line is at most fifteen words, in the plain words SKILL.md asks for. The me
 
 **Settled without a question.** Take the recommended way for everything else, and give each in one line of your closing report:
 
-- **The skill folders.** Keep them out of git: `skills-lock.json` is committed, and `npx skills install` restores every skill from it in a fresh clone. Commit them only when the maintainer says to, or when git already tracks a skill that `skills-lock.json` records, which shows the repository commits the skills it installs. A few skills of the maintainer's own tracked under `.claude/skills/` are not that sign: a run that took them for one committed 75 skills twice, a hundred thousand lines.
+- **The skill folders.** Commit them, so teammates and cloud agents get the same skills with no extra step: each skill's files once under `.agents/skills/`, and a link to them in every other skill folder. Keep them out of git only when an ignore line already covers the skill folders, whether it names `.agents/skills/` or all of `.agents/` or `.claude/`, or when the maintainer says to.
 - **Each choice a module leaves open** takes the `default` in its `choices.json`, such as the Closed Design System's visual-restraint rules, off.
 - **Everything a module's `guide.md` leaves open** has a recommended way there. That covers every existing violation, which the guide fixes or baselines, the commit gate's type check, which its guide turns on when it is quick here, and formatting the repository once when that leaves the code about as long as it was.
 

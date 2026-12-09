@@ -342,7 +342,7 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
 
   const commands = removed.length > 0 ? [["remove", "-y", "--", ...removed]] : [];
   for (const g of groups.values()) {
-    commands.push(["add", "-y", ...(folders === "committed" ? ["--copy"] : []), "-a", ...agents, "--skill", ...g.names, "--", `${g.source}#${g.revision}`]);
+    commands.push(["add", "-y", "-a", ...agents, "--skill", ...g.names, "--", `${g.source}#${g.revision}`]);
   }
   const marks = steps.filter((s) => ["unchanged", "install", "move"].includes(s.action)).map((s) => s.name).sort();
   return { steps, commands, setup, marks };

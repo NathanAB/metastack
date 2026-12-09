@@ -33,7 +33,8 @@ const left = (/** @type {string} */ name, why = `not ${name}`) => ({ name, path:
 
 const AGENTS = ["universal", "claude-code"];
 /** @param {string} source @param {string[]} names */
-const addCmd = (source, names, copy = false) => ["add", "-y", ...(copy ? ["--copy"] : []), "-a", ...AGENTS, "--skill", ...names, "--", source];
+// A third argument some calls still pass is ignored: every install links now, committed or not.
+const addCmd = (source, names) => ["add", "-y", "-a", ...AGENTS, "--skill", ...names, "--", source];
 const removeCmd = (/** @type {string[]} */ ...names) => ["remove", "-y", "--", ...names];
 
 
@@ -307,7 +308,10 @@ test("a first apply installs each group at its pin, lists the setup skills and m
   assert.ok(p.steps.every((s) => s.action === "install"), JSON.stringify(p.steps));
 });
 
-test("ignored skill folders install as links: no --copy", () => {
+test("skill folders install as links, committed or ignored: no --copy", () => {
+  // --copy on committed folders put every skill in git twice.
+  const c = plan({ catalog: validateCatalog(catalog()), marked: [], lock: {}, selection: ["grilling"], folders: "committed" });
+  assert.deepEqual(c.commands, [addCmd(`mattpocock/skills#${A}`, ["grilling"])]);
   const p = plan({ catalog: validateCatalog(catalog()), marked: [], lock: {}, selection: ["grilling"], folders: "ignored" });
   assert.deepEqual(p.commands, [addCmd(`mattpocock/skills#${A}`, ["grilling"])]);
 });
@@ -454,7 +458,7 @@ test("apply runs the planned commands in the repo, marks the skills and prints t
     ["npx", "-y", "skills@1.10.1", "add", `mattpocock/skills#${A}`],
     ["npx", "-y", "skills@1.10.1", "add", `michael-denyer/pstack-claude#${B}`],
   ]);
-  assert.ok(calls.every((c) => c.cwd === sb.repo && c.args.includes("--copy")));
+  assert.ok(calls.every((c) => c.cwd === sb.repo && !c.args.includes("--copy")));
   const m = sb.manifest();
   assert.deepEqual(Object.keys(m), [...Object.keys(before), "skills"]);
   assert.deepEqual(m.skills, {
@@ -711,6 +715,10 @@ test("an Update stops on a skill edited since it was installed, naming each edit
 
 test("an edit to one copy of a skill at its pin is caught, not reported unchanged", (t) => {
   const sb = applied(t);
+  // A repository an earlier revision set up holds each skill as two copies, not as files and a link.
+  const copy = path.join(sb.repo, ".claude/skills/triage");
+  fs.rmSync(copy, { recursive: true });
+  fs.cpSync(path.join(sb.repo, ".agents/skills/triage"), copy, { recursive: true });
   sb.write(".claude/skills/triage/SKILL.md", "---\nname: triage\n---\nonly here\n");
   const { run } = fakeCli(sb.repo);
   assert.throws(() => apply({ repo: sb.repo, pkg: PACKAGE, catalog: catalog(), answers: null, run }), (/** @type {any} */ e) => e.code === 3 && /triage: \.claude\/skills\/triage\n/.test(e.message));

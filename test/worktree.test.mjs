@@ -248,6 +248,23 @@ describe("worktree", { concurrency: CONCURRENCY }, () => {
     assert.equal(f.sb.git("ls-files", ".worktrees"), ".worktrees/.gitignore\n");
   });
 
+  test("run from a worktree whose branch holds the Manifest, both scripts read it there when the main checkout has none", async (t) => {
+    // A bootstrap that itself ran in a worktree couldn't try the scripts: the main checkout gets the Manifest only at the merge.
+    const f = await setup(t);
+    assert.equal((await f.run(CREATE, ["setup"])).status, 0);
+    const wt = f.wt("setup");
+    fs.rmSync(path.join(f.sb.repo, ".metastack", "manifest.json"));
+    const from = (/** @type {string} */ script, /** @type {string[]} */ args) =>
+      runAsync(process.execPath, [path.join(wt, script), ...args], { cwd: wt, env: f.sb.env });
+
+    const made = await from(CREATE, ["second"]);
+    assert.equal(made.status, 0, made.output);
+    assert.equal(await f.gitIn(f.wt("second"), "branch", "--show-current"), "second");
+    const torn = await from(TEARDOWN, []);
+    assert.equal(torn.status, 0, torn.output);
+    assert.doesNotMatch(torn.output, /could not read/);
+  });
+
   test("create again for the same name succeeds and keeps the work", async (t) => {
     const f = await setup(t);
     assert.equal((await f.run(CREATE, ["feat"])).status, 0);

@@ -4,7 +4,7 @@ Metastack is built for outside maintainers from its first release, not proven pr
 
 - **The opinions are stated up front.** The workflow is built on `mattpocock/skills` for planning and `pstack` for building. The front page says so before anyone installs.
 - **Personal preferences are interview answers.** Anything that is one maintainer's taste, such as who approves a commit or a merge, is asked during bootstrap and recorded in the **Manifest**. None of it is baked into a **Metastack Managed File**.
-- **v1 runs on macOS, Linux and WSL.** Nothing Metastack commits is a symlink. A native Windows shell is out of scope.
+- **v1 runs on macOS, Linux and WSL.** A native Windows shell is out of scope, so committed skill folders keep the links the skills CLI makes: each skill's files are committed once under `.agents/skills/`, and the other skill folders link to them. An earlier rule that nothing committed is a symlink was dropped: it guarded a platform this version doesn't support, and it committed every skill twice.
 - **Releases are versioned, with a changelog an agent can read,** because strangers will run an **Update** across revisions the author never tested together.
 
 ## Considered Options
