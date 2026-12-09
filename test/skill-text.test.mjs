@@ -108,6 +108,15 @@ test("the report names as proven only what a recorded proof covers, and nothing 
   assert.match(read("references/bootstrap.md"), /Leave the repository's script as it is and that check unproven, and name it on the report's not-enforced line\./);
 });
 
+test("a repository with no install step that wires the checks gets one setup command, not a list of manual steps", () => {
+  // A bootstrap on a Foundry repository told each teammate to install two tools and run git config by hand.
+  const guide = read("modules/commit-gate/guide.md");
+  assert.match(guide, /copy `repo-owned\/setup\.sh` to `scripts\/setup\.sh`, executable\. Fill its two settings and nothing else: `TOOLS`/);
+  assert.match(guide, /make it the first step of the README's setup section and of the setup lines in `AGENTS\.md`/);
+  assert.match(guide, /Never leave the setup as a list of manual steps/);
+  assert.match(read("modules/secret-safety/guide.md"), /A scanner the package manager doesn't install goes in `scripts\/setup\.sh`/);
+});
+
 test("in a sandbox the agent runs the blocked commands outside it without a message asking leave", () => {
   // Three eval runs followed a yes to the plan with a second question, "May I run those commands outside the sandbox?".
   const skill = read("SKILL.md");

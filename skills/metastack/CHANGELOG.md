@@ -57,6 +57,7 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - The link the skills CLI makes for each skill is committed as a link with no question. The rule against a symlinked instruction file now says it is about instruction files only.
 - The secret safety guide says a whole number in the environment schema is `@type=number`, since varlock refuses `integer`.
 - A rule your `AGENTS.md` already states stays in `AGENTS.md`. Before, bootstrap moved every rule no tool checks into the coding standards file, which an agent reads only when it follows the pointer. Bootstrap still adds its own sections and a table row for a rule a tool checks.
+- On a repository where no install step wires the commit checks, or where a check needs a tool that step doesn't install, bootstrap writes `scripts/setup.sh`: one command that checks each tool, runs the repository's install step and points git at `.githooks`, ending with "Ready." or the exact commands to run. `scripts/setup.sh --check` changes nothing. The README and `AGENTS.md` start from it. Before, bootstrap left a list of manual steps for each contributor.
 
 ### Skills
 
@@ -67,6 +68,6 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 
 ### Release checks
 
-- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content 52c35a4f2ffe.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 52c35a4f2ffe.
-- Update check: from 5235a51 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 52c35a4f2ffe.
+- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content 0c4814d037b5.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 0c4814d037b5.
+- Update check: from 1f94aa3 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 0c4814d037b5.
