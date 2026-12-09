@@ -97,7 +97,7 @@ for (const [label, mutate, mention] of [
   ["no packages", (/** @type {any} */ a) => (a.traits.packages = {}), /packages/],
   ["a package with no language", (/** @type {any} */ a) => delete a.traits.packages["."].language, /language/],
   ["a remote carrying credentials", (/** @type {any} */ a) => (a.traits.repository.remote = "https://x-access-token:ghp_secret@github.com/acme/app.git"), /remote/],
-  ["a Repo-owned path a module ships", (/** @type {any} */ a) => a.repoOwned.push(WORKFLOW), /WORKFLOW\.md/],
+  ["a Repo-owned path a module ships", (/** @type {any} */ a) => a.repoOwned.push(WORKFLOW), /workflow\.md/],
   ["a Repo-owned path outside the repository", (/** @type {any} */ a) => a.repoOwned.push("../elsewhere.md"), /elsewhere/],
 ]) {
   test(`answers with ${label} are refused and nothing is written`, (t) => {

@@ -133,7 +133,7 @@ export async function prepareTestedBase() {
   fs.writeFileSync(path.join(repo, "skills-lock.json"), '{ "version": 1, "skills": { "metastack": {} } }\n');
   const a = answers({
     packages: { ".": TESTED_PACKAGE },
-    repoOwned: ["AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml", "eslint.design-system.js"],
+    repoOwned: ["AGENTS.md", "docs/agents/coding-standards.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml", "eslint.design-system.js"],
   });
   await ok(process.execPath, [path.join(repo, ".agents/skills/metastack/scripts/install.mjs"), "--answers", "-"], [
     JSON.stringify({ ...a, modules: ["commit-gate", "design-system", "quality-gate"], commands: { "quality-gate": "bun run check", "design-system": "bun run check" } }),

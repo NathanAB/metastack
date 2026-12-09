@@ -26,9 +26,7 @@ const FIXTURE = path.join(CHECKOUT, "test", "fixtures", "tested-environment");
 const DEFAULT_FROM = "181077059c609575be0142ce52a9d8d8ef565e25";
 const MANIFEST = ".metastack/manifest.json";
 const LOCK = "skills-lock.json";
-const WORKFLOW = "docs/agents/WORKFLOW.md";
 const ROOT_MAP = "AGENTS.md";
-const STANDARDS = "docs/agents/CODING-STANDARDS.md";
 const AGENT_FOLDERS = [".agents/skills", ".claude/skills"];
 const OWN_SKILL = "house-style";
 const USAGE = "usage: node evals/update/run.mjs [--from <git ref>] [--to <skill dir>] [--keep]";
@@ -146,6 +144,15 @@ async function main() {
     step("extract the earlier package", "tar", ["-xf", tarball, "-C", path.join(root, "old")]);
     fs.renameSync(path.join(root, "old", "skills", "metastack"), oldPkg);
     const oldRevision = topRevision(oldPkg);
+    // The names the earlier revision gives its two docs: revisions before the rename wrote them in capitals.
+    const named = (/** @type {string} */ kind, /** @type {RegExp} */ like) => {
+      const dir = path.join(oldPkg, "modules", "core", kind, "docs", "agents");
+      const name = fs.readdirSync(dir).find((n) => like.test(n));
+      if (!name) throw new Failure(`the earlier revision has no ${like} file in ${dir}`);
+      return `docs/agents/${name}`;
+    };
+    const WORKFLOW = named("files", /^workflow\.md$/i);
+    const STANDARDS = named("repo-owned", /^coding-standards\.md$/i);
     skillsAdd(`npx skills add Metastack at ${from.slice(0, 7)} (${oldRevision})`, oldPkg);
 
     // 2. The bootstrap the skill would make: the Installer with answers, the Repo-owned Files, the Upstream Skills.

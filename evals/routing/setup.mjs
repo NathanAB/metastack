@@ -26,7 +26,7 @@ export const ANSWERS = Object.freeze({
     packages: { ".": { language: "javascript", runtime: "node", packageManager: "npm", ui: null, database: null } },
   },
   choices: {},
-  repoOwned: ["AGENTS.md", "docs/agents/CODING-STANDARDS.md"],
+  repoOwned: ["AGENTS.md", "docs/agents/coding-standards.md"],
   skillFolders: "committed",
 });
 

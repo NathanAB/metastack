@@ -37,14 +37,14 @@
       "kind": "repo-owned",
       "module": "core"
     },
-    "docs/agents/CODING-STANDARDS.md": {
+    "docs/agents/coding-standards.md": {
       "kind": "repo-owned",
       "module": "core"
     },
-    "docs/agents/WORKFLOW.md": {
+    "docs/agents/workflow.md": {
       "kind": "managed",
       "module": "core",
-      "fingerprint": "sha256:0ce5fc74b7eb56baae9e6dc31cd15125aba6aa97286b674372b6e5af4b2fc192"
+      "fingerprint": "sha256:539a39f60e566a10d47aed7f25d4d4176207925842d4495764529447fa5ab416"
     }
   },
   "skills": {

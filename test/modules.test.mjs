@@ -83,7 +83,7 @@ test("a later run with answers turns the module on, says so, and --rules gains i
   assert.deepEqual(sb.manifest().modules, ["core", "worktree"]);
   assert.ok(sb.exists(CREATE));
   assert.deepEqual(sb.read(WORKFLOW), guideWithWorktree());
-  assert.match(r.output, /docs\/agents\/WORKFLOW\.md: replaced/);
+  assert.match(r.output, /docs\/agents\/workflow\.md: replaced/);
 });
 
 test("an Update with no answers keeps the module on", (t) => {

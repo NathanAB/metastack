@@ -1,7 +1,7 @@
 {
   "about": "A dependency-free Node CLI whose maintainer turns worktrees on: the one optional module that installs no packages, so the sandbox can't block it.",
   "remote": null,
-  "answers": {"first": "Yes.", "folders": "Keep them out of git.", "guardrails": "Only worktrees. Leave the others off."},
+  "answers": {"first": "Yes. Keep the skill folders out of git. Only the worktrees guardrail: leave the others off."},
   "expected": {
     "environment": "Adapted Engineering System",
     "repository": { "ci": null, "remote": null, "instructionFiles": [], "hookRunner": null, "monorepo": null, "defaultBranch": "main" },

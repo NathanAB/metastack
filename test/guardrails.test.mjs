@@ -249,7 +249,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.deepEqual(m.files[HOOK], { kind: "managed", module: "commit-gate", fingerprint: fingerprint(sb.read(HOOK)) });
     assert.deepEqual(sb.read(HOOK), fs.readFileSync(path.join(PACKAGE, "modules", "commit-gate", "files", HOOK)));
     assert.equal(await stagedMode(sb, HOOK), "100755");
-    assert.equal(await stagedMode(sb, "docs/agents/WORKFLOW.md"), "100644");
+    assert.equal(await stagedMode(sb, "docs/agents/workflow.md"), "100644");
     assert.equal("proofs" in m, false);
     assert.match(r.stdout, /\.githooks\/pre-commit: written/);
     assert.match(r.stdout, /Guardrails with no proof yet: Commit gate\n/);
@@ -731,14 +731,20 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     }
   });
 
-  test("replaying a Proof whose check still blocks keeps it, refreshing what it printed", async (t) => {
+  test("replaying a Proof whose check still blocks leaves the Manifest byte for byte as it was", async (t) => {
+    // A trial bootstrap replayed its proofs after its commit: each record's output carried a new clock time,
+    // so the run ended with .metastack/manifest.json changed and uncommitted.
     const sb = await armed(t);
     assert.equal((await prove(sb, qualityProof())).status, 0);
+    const m = sb.manifest();
+    m.proofs["quality-gate"].violations[0].output = `09:39:55 a clock time the tool printed\n${m.proofs["quality-gate"].violations[0].output}`;
+    sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
     await commitAllAsync(sb, "proof");
+    const before = sb.read(MANIFEST).toString();
     const r = await run(sb, ["--proof"]);
     assert.equal(r.status, 0, r.output);
     assert.match(r.stdout, /Quality gate still blocks every planted violation/);
-    assert.ok(sb.manifest().proofs["quality-gate"]);
+    assert.equal(sb.read(MANIFEST).toString(), before);
   });
 
   test("an Update replays recorded Proofs and drops one whose check now lets violations through", async (t) => {

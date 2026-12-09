@@ -787,6 +787,9 @@ function parseArgs(argv) {
 
 /** @type {Run} */
 function runCommand(cmd, args, { cwd }) {
+  // A download prints nothing while it runs, and an agent told that a silent command is blocked stopped one
+  // partway, leaving skills installed that nothing recorded. Say so first, on stderr, apart from the result.
+  if (cmd === "npx") process.stderr.write(`metastack: running the skills CLI (${args.find((a) => /^(add|remove|update)$/.test(a)) ?? "skills"} ${args.at(-1)}). This can take a minute or more with no output; let it finish.\n`);
   // DO_NOT_TRACK: the skills CLI otherwise reports each add's source and skill names to skills.sh.
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: { ...process.env, CI: "1", DO_NOT_TRACK: "1" } });
   return { status: r.status, stdout: r.stdout ?? "", output: (r.stdout ?? "") + (r.stderr ?? "") + (r.error ? r.error.message : "") };

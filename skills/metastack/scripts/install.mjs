@@ -75,12 +75,16 @@ const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path
  * @typedef {{ path: string, module: string, source: string }} Source   one file a module ships
  * @typedef {Source & { bytes: Buffer }} Desired   that file rendered from the recorded choices
  * @typedef {"write" | "replace" | "unchanged" | "keep" | "left-alone" | "conflict"} Action
- * @typedef {Desired & { action: Action }} Step
+ * @typedef {Desired & { action: Action, from?: string }} Step   from: the name an earlier revision gave the file, when it is still there
  * @typedef {{ path: string, module: string, action: "remove" | "gone" | "edited" | "repo-owned" }} Removal
  */
 
 
 /** @param {Buffer} bytes */
+// A file Metastack manages that an earlier revision wrote under another name: the name now, then the name before.
+// The maintainer's copy is found under the old name, judged there, and moved only when Metastack's version replaces it.
+const RENAMED = /** @type {Record<string, string>} */ ({ "docs/agents/workflow.md": "docs/agents/WORKFLOW.md" });
+
 const fingerprint = (bytes) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
 
 /** @param {string[]} args @param {string} cwd @param {string} [input] */
@@ -516,6 +520,19 @@ function planRemovals(repo, recorded, modules, desired) {
   return out;
 }
 
+/**
+ * Moves a file to its new name. git does it when git tracks the file: on a filesystem that ignores case,
+ * a name that differs only in case is the same file, and only `git mv` changes the name git records.
+ * That leaves the move staged.
+ */
+function moveFile(/** @type {string} */ repo, /** @type {string} */ from, /** @type {string} */ to) {
+  if (!fs.existsSync(path.join(repo, from))) return;
+  fs.mkdirSync(path.dirname(path.join(repo, to)), { recursive: true });
+  const tracked = git(["ls-files", "--error-unmatch", "--", from], repo).status === 0;
+  if (tracked && git(["mv", "-f", "--", from, to], repo).status === 0) return;
+  fs.renameSync(path.join(repo, from), path.join(repo, to));
+}
+
 function removeEmptyParents(/** @type {string} */ repo, /** @type {string} */ rel) {
   for (let d = path.dirname(path.join(repo, rel)); d !== repo && fs.readdirSync(d).length === 0; d = path.dirname(d)) {
     fs.rmdirSync(d);
@@ -597,17 +614,21 @@ function plan(repo, desired, recorded, opts) {
   const resolved = new Set();
   /** @type {Step[]} */
   const steps = desired.map((d) => {
-    const e = recorded[d.path];
-    const disk = path.join(repo, d.path);
-    if (e?.kind === "repo-owned") return { ...d, action: "left-alone" };
-    if (!fs.existsSync(disk)) return { ...d, action: "write" };
+    const before = RENAMED[d.path];
+    const from = before && !recorded[d.path] && recorded[before] ? { from: before } : {};
+    const at = from.from ?? d.path;
+    const e = recorded[at];
+    const disk = path.join(repo, at);
+    if (e?.kind === "repo-owned") return { ...d, ...from, action: "left-alone" };
+    if (!fs.existsSync(disk)) return { ...d, ...from, action: "write" };
     const current = fs.readFileSync(disk);
-    if (current.equals(d.bytes)) return { ...d, action: "unchanged" };
-    if (e?.kind === "managed" && fingerprint(current) === e.fingerprint) return { ...d, action: "replace" };
+    // Under its old name even a file with the right bytes is replaced, which moves it.
+    if (current.equals(d.bytes)) return { ...d, ...from, action: from.from ? "replace" : "unchanged" };
+    if (e?.kind === "managed" && fingerprint(current) === e.fingerprint) return { ...d, ...from, action: "replace" };
     // Edited since recorded, or a file Metastack never recorded.
-    const choice = opts.take.has(d.path) ? "replace" : opts.keep.has(d.path) ? "keep" : "conflict";
-    if (choice !== "conflict") resolved.add(d.path);
-    return { ...d, action: choice };
+    const choice = opts.take.has(at) ? "replace" : opts.keep.has(at) ? "keep" : "conflict";
+    if (choice !== "conflict") resolved.add(at);
+    return { ...d, ...from, action: choice };
   });
   for (const p of [...opts.take, ...opts.keep]) {
     if (!resolved.has(p)) throw new Exit(1, `${p} has no conflict to resolve, so --take/--keep doesn't apply to it. Check the path.`);
@@ -1492,8 +1513,10 @@ async function replayProofs(repo, pkg, manifest) {
       lines.push(...run.problems.map((x) => `${guardrail.name} no longer blocks ${x}`), ...(run.broken ? [`${guardrail.name}: ${run.broken}`] : []), notEnforced(guardrail.name));
       failed = true;
     } else {
-      // A Proof recorded before the harmless commit existed gains its record here.
-      proofs[g] = { ...proof, revision: manifest.revision, violations: run.recorded, ...(run.pass ? { pass: run.pass } : {}) };
+      // The record stays as it was: what a tool prints carries times and dates, and a replay that rewrote it
+      // would leave the Manifest changed after every run. A Proof recorded before the harmless commit
+      // existed gains that record here, once.
+      proofs[g] = { ...proof, revision: manifest.revision, ...(run.pass && !proof.pass ? { pass: run.pass } : {}) };
       lines.push(`${guardrail.name} still blocks every planted violation${run.pass ? `, and a harmless commit went through in ${run.pass.seconds.toFixed(1)} seconds` : ""}.`);
     }
   }
@@ -1765,13 +1788,13 @@ async function main() {
         "Each diff goes from your file to Metastack's version:\n",
     );
     for (const c of conflicts) {
-      const d = git(["diff", "--no-index", "--no-color", "--no-ext-diff", "--", c.path, "-"], repo, c.bytes.toString("utf8"));
+      const d = git(["diff", "--no-index", "--no-color", "--no-ext-diff", "--", c.from ?? c.path, "-"], repo, c.bytes.toString("utf8"));
       console.log(d.stdout);
     }
     console.log("For each file, run the install script again with one of:");
     for (const c of conflicts) {
-      console.log(`  --take ${c.path}   take Metastack's version`);
-      console.log(`  --keep ${c.path}   keep yours; it becomes your own file and later updates leave it alone`);
+      console.log(`  --take ${c.from ?? c.path}   take Metastack's version${c.from ? `, which moves the file to ${c.path}` : ""}`);
+      console.log(`  --keep ${c.from ?? c.path}   keep yours; it becomes your own file and later updates leave it alone`);
     }
     return 3;
   }
@@ -1780,13 +1803,19 @@ async function main() {
   const leftovers = leftoversOf(repo, pkg, (manifest?.modules ?? []).filter((m) => !modules.includes(m)), removals, desired, modules);
   for (const s of steps) {
     const dest = path.join(repo, s.path);
+    // A file kept or left alone under its old name stays there, and stays recorded there.
+    const here = s.from && (s.action === "keep" || s.action === "left-alone") ? s.from : s.path;
+    if (s.from && here === s.path) {
+      moveFile(repo, s.from, s.path);
+      delete files[s.from];
+    }
     if (s.action === "write" || s.action === "replace") {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, s.bytes);
       fs.chmodSync(dest, modeFromShebang(s.bytes));
     }
     if (s.action === "unchanged") fixMode(dest, s.bytes);
-    if (s.action === "keep") files[s.path] = { kind: "repo-owned", module: s.module };
+    if (s.action === "keep") files[here] = { kind: "repo-owned", module: s.module };
     else if (s.action !== "left-alone") {
       files[s.path] = { kind: "managed", module: s.module, fingerprint: fingerprint(s.bytes) };
     }
@@ -1815,7 +1844,10 @@ async function main() {
     console.log(`Modules turned on: ${turnedOn.join(", ")}. Set each one up with its guide.md, then rebuild the table in AGENTS.md from --rules.`);
   }
   for (const note of notes) console.log(note);
-  for (const s of steps) console.log(`  ${s.path}: ${labels[s.action]}`);
+  for (const s of steps) {
+    const stays = s.from && (s.action === "keep" || s.action === "left-alone");
+    console.log(`  ${stays ? s.from : s.path}: ${labels[s.action]}${s.from && !stays ? `, and moved from ${s.from}` : ""}`);
+  }
   const removed = { remove: "removed", gone: `removed from ${MANIFEST}; it was already gone` };
   for (const r of removals) {
     if (r.action === "remove" || r.action === "gone") console.log(`  ${r.path}: ${removed[r.action]} (module "${r.module}" is turned off)`);

@@ -2,7 +2,7 @@
 // choices: the Plan and Build steps and the joins between packs, each naming
 // only installed skills (modules/core/routing.json), the user-only skills
 // installed, and the screenshot rules for a repository with a UI. Each is the
-// text that replaces one `{{metastack:<block>}}` of core's WORKFLOW.md. Same
+// text that replaces one `{{metastack:<block>}}` of core's workflow.md. Same
 // Manifest, same text.
 
 import fs from "node:fs";
