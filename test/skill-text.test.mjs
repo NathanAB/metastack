@@ -39,7 +39,8 @@ test("only four things hold a bootstrap's commit, and a blocked setup skill isn'
 
 test("each rule from the repository's own files lands in exactly one place, and never as a Nothing yet row", () => {
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
-  assert.match(files, /lands in exactly one place: a row in the table in `AGENTS.md` when a tool checks it, in whole or in part, otherwise the coding standards/);
+  assert.match(files, /lands in exactly one place\. A rule an existing `AGENTS\.md` states stays in `AGENTS\.md`/);
+  assert.match(files, /Any other rule goes to a row in the table in `AGENTS\.md` when a tool checks it, in whole or in part, otherwise to the coding standards/);
   for (const line of files.split("\n").filter((l) => l.includes("Nothing yet"))) {
     assert.match(line, /only[^.]*install\.mjs --rules[^.]*never[^.]*repository's own rule/, `a "Nothing yet" line allows it for a repository rule: ${line}`);
   }
@@ -191,10 +192,13 @@ test("an existing style doc takes rules only from a file that moves into it, nev
   assert.match(doc, /only the rules no tool checks from an instruction file whose content moves into it, such as a root `CLAUDE\.md`; never from a file that stays as it is/);
 });
 
-test("an existing AGENTS.md keeps every line but its rules, which go where the one-place rule sends them", () => {
+test("an existing AGENTS.md keeps every line, its rules included: none moves to the coding standards", () => {
+  // A bootstrap moved what a contract pull request must meet out of AGENTS.md, behind a pointer agents may not follow.
   const files = read("references/bootstrap.md").split("## 4.")[1].split("## 5.")[0];
   const agents = files.split("\n").find((l) => l.includes("An existing `AGENTS.md`")) ?? "";
-  assert.match(agents, /Keep every line of it that isn't one of its rules; move each rule to the one place the paragraph above sends it/);
+  assert.match(agents, /stays where it is, with every line of it, its rules included\. Never move a rule out of it, into the coding standards or anywhere else, and never shorten one to a pointer/);
+  assert.match(agents, /For a rule of its that a tool checks, add a table row that names the tool and leave the rule where it is/);
+  assert.doesNotMatch(files, /move each rule to the one place/);
 });
 
 test("step 5 sets up each Guardrail with no Proof on a later run, and an unproven one keeps only the Installer's files", () => {

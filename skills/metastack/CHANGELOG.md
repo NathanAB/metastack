@@ -56,6 +56,7 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 - Worktree teardown removes a merged, clean worktree that holds git submodules. Git refuses that unless forced, so teardown kept every such worktree. A worktree whose submodule has changes is still kept.
 - The link the skills CLI makes for each skill is committed as a link with no question. The rule against a symlinked instruction file now says it is about instruction files only.
 - The secret safety guide says a whole number in the environment schema is `@type=number`, since varlock refuses `integer`.
+- A rule your `AGENTS.md` already states stays in `AGENTS.md`. Before, bootstrap moved every rule no tool checks into the coding standards file, which an agent reads only when it follows the pointer. Bootstrap still adds its own sections and a table row for a rule a tool checks.
 
 ### Skills
 
@@ -66,6 +67,6 @@ Newest revision first. The first `##` heading is the revision this copy of Metas
 
 ### Release checks
 
-- Routing: 8 of 9 runs passed (88.8%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 2 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content 11e18bb17cd1.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 11e18bb17cd1.
-- Update check: from 5235a51 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 11e18bb17cd1.
+- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content 52c35a4f2ffe.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 52c35a4f2ffe.
+- Update check: from 5235a51 (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, applied-new-revision, one-change, only-metastack-paths; skill content 52c35a4f2ffe.

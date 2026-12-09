@@ -303,6 +303,15 @@ test("rules count a table row that states the rule and notes its check wasn't ru
   assertPass(check("rules").run(record));
 });
 
+test("rules fails when a rule from AGENTS.md was moved to another file, and passes when it stayed", (t) => {
+  // A real bootstrap moved what a contract pull request must meet from AGENTS.md into the coding standards.
+  const hunt = { file: "AGENTS.md", text: "A contract change needs a blind bug hunt report.", match: ["blind bug hunt"] };
+  const moved = endState(t, { sample: { ...SAMPLE, rules: [hunt] }, after: { "docs/agents/coding-standards.md": "- A contract change needs a blind bug hunt report.\n" } });
+  assert.match(assertFail(check("rules").run(moved.record)), /was moved out of AGENTS\.md, into docs\/agents\/coding-standards\.md/);
+  const stayed = endState(t, { sample: { ...SAMPLE, rules: [hunt] }, after: { "AGENTS.md": "# Shop\n\n- A contract change needs a blind bug hunt report.\n" } });
+  assertPass(check("rules").run(stayed.record));
+});
+
 test("rules count only instruction and docs files: a tool config whose message states the rule enforces it (shop at 451e2a2)", (t) => {
   const mui = { file: ".cursorrules", text: "Use MUI components instead of hand-written styled elements.", match: ["mui", "hand-written|styled"] };
   const { record } = endState(t, {
