@@ -79,11 +79,32 @@ test("the interview is one message saying what will be set up, confirmed once", 
   assert.match(interview, /Each line is at most fifteen words[^\n]*The message names no file, folder, command or setting, holds no parentheses and no line beyond these, and gives no evidence and no account of what you ran\. The two choices are these words, with neither marked as recommended\./);
   assert.deepEqual(interview.match(/^- \*\*[^*]+\*\*/gm), [
     "- **The stack sentence**", "- **The skills line**", "- **The guardrails line**", "- **The tools line**", "- **The last line**",
-    "- **The skill folders.**", "- **Each choice a module leaves open**", "- **Everything a module's `guide.md` leaves open**",
+    "- **The skill folders.**", "- **Each choice a module leaves open**", "- **Everything a module's `guide.md` leaves open**", "- **A check that can't be proven as the repository stands**",
   ]);
   assert.match(interview, /"Yes", `y` or any plain agreement: carry on, with no further message until the work needs one\. A reply that changes something, in the maintainer's own words, settles it/);
   assert.deepEqual(interview.match(/^\d\. \*\*[^*]+\*\*/gm), ["1. **A large reformat.**", "2. **Something these instructions didn't expect,**"]);
   assert.match(interview, /neither choice is recommended\. Nothing can measure it until the formatter is installed and fitted, so ask it in step 5/);
+});
+
+test("skill folders are committed once, with links, unless the repository ignores them", () => {
+  // A run committed 75 skills twice, as copies under two folders: 1,468 files.
+  const bootstrap = read("references/bootstrap.md");
+  assert.match(bootstrap, /\*\*The skill folders\.\*\* Commit them, so teammates and cloud agents get the same skills with no extra step: each skill's files once under `\.agents\/skills\/`, and a link to them in every other skill folder\. Keep them out of git only when an ignore line already covers the skill folders/);
+  const skill = read("SKILL.md");
+  assert.match(skill, /Never replace a link with a copy\./);
+  assert.doesNotMatch(skill, /--copy/);
+  assert.match(skill, /a fresh clone gets the skills with `npx skills install`/);
+});
+
+test("the report names as proven only what a recorded proof covers, and nothing is created or asked about on a shared service", () => {
+  // The same run reported five guardrails "each proven to block" with four proofs, and asked about a label and a check it couldn't prove.
+  const skill = read("SKILL.md");
+  assert.match(skill, /A guardrail is on the proven line only when `install\.mjs --proof` recorded its proof in this run and `\.metastack\/manifest\.json` still holds it: count and name those and no others\./);
+  assert.match(skill, /The worktree option has scripts and no proof, so it is never on that line/);
+  assert.doesNotMatch(skill.slice(skill.indexOf("Set up:"), skill.indexOf("Do next:")), /proven to block:.*worktrees/);
+  assert.match(read("references/upstream-skills.md"), /Create nothing on a service other people see, such as labels on the issue tracker, and don't ask to\./);
+  assert.match(read("references/upstream-skills.md"), /Decline the offer during bootstrap\. When the repository has an app or service to run and no verification skill of its own, add one line under "Do next:"/);
+  assert.match(read("references/bootstrap.md"), /Leave the repository's script as it is and that check unproven, and name it on the report's not-enforced line\./);
 });
 
 test("in a sandbox the agent runs the blocked commands outside it without a message asking leave", () => {
@@ -123,7 +144,7 @@ test("the skill folder is named relative to the repository root, never as an abs
 test("from a copy outside the repository, step 1 installs the repository's own copy and hands over to it", () => {
   const first = step(read("SKILL.md"), /\n1\. Check that this skill's folder/);
   assert.match(first, /If it is, go to step 2\./);
-  assert.match(first, /```sh\n\s*DO_NOT_TRACK=1 npx -y skills add NathanAB\/metastack -y --copy\n/, "the install is one exact command, without -g");
+  assert.match(first, /```sh\n\s*DO_NOT_TRACK=1 npx -y skills add NathanAB\/metastack -y\n/, "the install is one exact command, without -g");
   assert.match(first, /If it fails, relay its output and stop\./);
   assert.match(first, /follow that file from step 2 with its folder as `<skill folder>`/);
   assert.match(first, /never run a script or read a reference from the copy outside the repository/);

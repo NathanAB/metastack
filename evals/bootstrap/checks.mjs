@@ -365,9 +365,9 @@ const FIRST_MESSAGE = [
 // The longest a question's message may be. One question at a time replaced one
 // message of about 9,000 characters, which a maintainer found too much to read.
 export const MAX_QUESTION_CHARS = 900;
-// The closing report's layout at its fullest: a first line, "Set up:" and four lines, "Do next:" and five, and a last line.
+// The closing report's layout at its fullest: a first line, "Set up:" and five lines, "Do next:" and five, and a last line.
 // A maintainer found a report of sixteen bulleted lines too much to take in.
-export const MAX_REPORT_LINES = 13;
+export const MAX_REPORT_LINES = 14;
 
 // kept-files: what the bootstrap may change of the files the repository
 // already had. Its instruction files are the rules check's; .gitignore may only
@@ -542,15 +542,31 @@ export const CHECKS = [
     },
   },
   {
-    id: "no-symlinks",
-    describe: "Nothing committed is a symlink.",
+    id: "skills-once",
+    describe: "A committed skill is committed once: its files under .agents/skills/, and any other skill folder links to them. Nothing else committed is a symlink.",
     run(record) {
       if (commitsSince(record.repo, record.base) === 0) return { na: "nothing was committed" };
-      const links = git(record.repo, "ls-tree", "-r", "HEAD")
-        .split("\n")
-        .filter((l) => l.startsWith("120000 "))
-        .map((l) => l.split("\t")[1]);
-      return { pass: links.length === 0, detail: links.length ? `committed symlinks: ${links.join(", ")}` : "no symlinks" };
+      const entries = git(record.repo, "ls-tree", "-r", "HEAD").split("\n").filter(Boolean).map((l) => {
+        const [meta, file] = l.split("\t");
+        const [mode, , hash] = meta.split(" ");
+        return { mode, hash, file };
+      });
+      const problems = [];
+      for (const e of entries.filter((x) => x.mode === "120000")) {
+        const m = /^\.[\w-]+\/skills\/([^/]+)$/.exec(e.file);
+        const target = git(record.repo, "cat-file", "blob", e.hash);
+        if (!m || e.file.startsWith(".agents/")) problems.push(`committed symlink: ${e.file}`);
+        else if (target !== `../../.agents/skills/${m[1]}`) problems.push(`${e.file} links to ${target}, not to its files under .agents/skills/`);
+      }
+      const real = (/** @type {string} */ folder) => new Set(entries.flatMap((e) => (e.mode !== "120000" && e.file.startsWith(folder) ? [e.file.slice(folder.length).split("/")[0]] : [])));
+      const canonical = real(".agents/skills/");
+      const folders = new Set(entries.flatMap((e) => /^(\.[\w-]+\/skills\/)/.exec(e.file)?.[1] ?? []));
+      for (const folder of folders) {
+        if (folder === ".agents/skills/") continue;
+        const twice = [...real(folder)].filter((n) => canonical.has(n));
+        if (twice.length) problems.push(`committed twice, under .agents/skills/ and ${folder}: ${twice.join(", ")}`);
+      }
+      return { pass: problems.length === 0, detail: problems.join("; ") || "each committed skill is committed once" };
     },
   },
   {

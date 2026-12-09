@@ -170,7 +170,7 @@ function assertFail(r) {
 test("the registry holds the thirteen checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "no-symlinks", "stayed-inside", "questions", "report", "plain-words", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
+    ["label", "traits", "modules", "rules", "committed", "skills-once", "stayed-inside", "questions", "report", "plain-words", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -350,19 +350,34 @@ test("committed fails when the commit lacks the Manifest", (t) => {
   assert.match(assertFail(check("committed").run(record)), /manifest\.json/);
 });
 
-// no-symlinks
+// skills-once
 
-test("no-symlinks is n/a when nothing was committed", (t) => {
-  assert.ok("na" in check("no-symlinks").run(endState(t, { commit: false }).record));
+test("skills-once is n/a when nothing was committed", (t) => {
+  assert.ok("na" in check("skills-once").run(endState(t, { commit: false }).record));
 });
 
-test("no-symlinks passes when the skill folders stay out of git", (t) => {
-  assertPass(check("no-symlinks").run(endState(t).record));
+test("skills-once passes when the skill folders stay out of git", (t) => {
+  assertPass(check("skills-once").run(endState(t).record));
 });
 
-test("no-symlinks fails on a committed symlink", (t) => {
-  const { record } = endState(t, { after: { ".gitignore": "" } });
-  assert.match(assertFail(check("no-symlinks").run(record)), /\.claude\/skills\/metastack/);
+test("skills-once passes on a skill committed as files under .agents/skills/ and a link beside them", (t) => {
+  assertPass(check("skills-once").run(endState(t, { after: { ".gitignore": "" } }).record));
+});
+
+test("skills-once fails on a skill committed as two copies, and on a link that leads elsewhere", (t) => {
+  // A real bootstrap committed 75 skills twice: 1,468 files.
+  const commit = (/** @type {ReturnType<typeof endState>} */ s) => {
+    s.git("add", "-A");
+    s.git("commit", "-q", "-m", "chore: apply Metastack 0.1.0");
+    return s.record;
+  };
+  const copied = endState(t, { after: { ".gitignore": "" }, commit: false });
+  fs.rmSync(path.join(copied.repo, ".claude/skills/metastack"));
+  fs.cpSync(path.join(copied.repo, ".agents/skills/metastack"), path.join(copied.repo, ".claude/skills/metastack"), { recursive: true });
+  assert.match(assertFail(check("skills-once").run(commit(copied))), /committed twice, under \.agents\/skills\/ and \.claude\/skills\/: metastack/);
+  const astray = endState(t, { after: { ".gitignore": "" }, commit: false });
+  fs.symlinkSync("AGENTS.md", path.join(astray.repo, "docs-link.md"));
+  assert.match(assertFail(check("skills-once").run(commit(astray))), /committed symlink: docs-link\.md/);
 });
 
 // stayed-inside: see eval-outside.test.mjs, which measures real writes.
@@ -462,8 +477,8 @@ test("report passes on the fixed layout, and with nothing for the maintainer to 
 test("report fails on a long closing report, on bold, and on one without the two parts", (t) => {
   const report = reporter(t);
   // A maintainer was sent sixteen bulleted lines with bold labels and couldn't tell what to do next.
-  const long = `${REPORT}\n${"- Linter: I used oxlint with a 61-finding baseline.\n".repeat(7)}`;
-  assert.match(assertFail(report(long)), /the closing report ran to 14 lines, over 13$/);
+  const long = `${REPORT}\n${"- Linter: I used oxlint with a 61-finding baseline.\n".repeat(8)}`;
+  assert.match(assertFail(report(long)), /the closing report ran to 15 lines, over 14$/);
   assert.match(assertFail(report(REPORT.replace("- 82 skills", "- **Skills:** 82"))), /the closing report uses bold$/);
   assert.match(assertFail(report("Metastack is set up. I installed 82 skills and two guardrails.")), /no "Set up:" line; the closing report has neither "Do next:" nor "Nothing needs you\."$/);
 });

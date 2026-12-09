@@ -48,12 +48,23 @@ function mainCheckout() {
   return path.dirname(r.stdout.trim());
 }
 
+/**
+ * The Manifest of the checkout this runs in, or else the main checkout's. A worktree whose branch set
+ * Metastack up holds the Manifest before the main checkout does, until that branch merges.
+ * @param {string} main
+ */
+function manifestFile(main) {
+  const r = git(["rev-parse", "--show-toplevel"], process.cwd());
+  const here = r.status === 0 ? path.join(r.stdout.trim(), MANIFEST) : null;
+  return here && fs.existsSync(here) ? here : path.join(main, MANIFEST);
+}
+
 /** @param {string} main @returns {{ defaultBranch: string, installCommand: string | null }} */
 function readTraits(main) {
   /** @type {any} */
   let manifest;
   try {
-    manifest = JSON.parse(fs.readFileSync(path.join(main, MANIFEST), "utf8"));
+    manifest = JSON.parse(fs.readFileSync(manifestFile(main), "utf8"));
   } catch (e) {
     throw new Exit(1, `could not read ${MANIFEST}: ${/** @type {Error} */ (e).message}`);
   }

@@ -342,7 +342,7 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
 
   const commands = removed.length > 0 ? [["remove", "-y", "--", ...removed]] : [];
   for (const g of groups.values()) {
-    commands.push(["add", "-y", ...(folders === "committed" ? ["--copy"] : []), "-a", ...agents, "--skill", ...g.names, "--", `${g.source}#${g.revision}`]);
+    commands.push(["add", "-y", "-a", ...agents, "--skill", ...g.names, "--", `${g.source}#${g.revision}`]);
   }
   const marks = steps.filter((s) => ["unchanged", "install", "move"].includes(s.action)).map((s) => s.name).sort();
   return { steps, commands, setup, marks };
@@ -576,7 +576,11 @@ export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep =
   const edited = mine
     .map((name) => {
       const [first, ...others] = copies(name);
-      if (status.get(name)?.status === "modified") return { name, where: [first] };
+      // A skill whose SKILL.md lost its front matter is "missing" to the CLI, or not listed, though its
+      // folder is there: that is an edit too. With one linked copy, nothing else would catch it.
+      const listed = status.get(name);
+      const unread = (!listed || listed.status === "missing") && fs.existsSync(path.join(repo, first));
+      if (listed?.status === "modified" || unread) return { name, where: [first] };
       return { name, where: others.filter((rel) => !sameFolder(path.join(repo, rel), path.join(repo, first))) };
     })
     .filter((e) => e.where.length > 0);
