@@ -77,6 +77,10 @@ test("with secret safety on, the workflow guide says how to inspect the environm
   const guide = sb.read(WORKFLOW).toString();
   assert.match(guide, /^## Secrets$/m);
   assert.match(guide, /varlock load --agent/);
+  const setup = fs.readFileSync(path.join(MODULE, "guide.md"), "utf8");
+  // Two trial bootstraps ran a plain `varlock load` to check the schema they had just written by hand.
+  assert.match(setup, /\*\*The rule holds for you while you set this up\.\*\*[^\n]*Never open, print or search an env file that holds values[^\n]*never run `varlock load` without `--agent`, `varlock run` or `varlock printenv`/);
+  assert.match(setup, /naming the variable and never the value, so the maintainer can rotate it\./);
   assert.match(guide, /never read `\.env`/i);
   const off = sandbox(t);
   assert.equal(off.bootstrap(withModules([])).status, 0);

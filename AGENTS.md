@@ -8,8 +8,8 @@ Metastack's setup here is fitted to JavaScript modules on Node with npm and no d
 
 ## Where things are
 
-- [Workflow guide](docs/agents/WORKFLOW.md): read it before you start any change. Building starts in poteto mode; the guide says how much ceremony a change gets, which skill wins where two overlap, when to suggest a skill only the maintainer can start, and who approves what. Metastack replaces it on each Update, so change this file or the coding standards instead.
-- [Coding standards](docs/agents/CODING-STANDARDS.md): the judgment calls a reviewer checks on every change.
+- [Workflow guide](docs/agents/workflow.md): read it before you start any change. Building starts in poteto mode; the guide says how much ceremony a change gets, which skill wins where two overlap, when to suggest a skill only the maintainer can start, and who approves what. Metastack replaces it on each Update, so change this file or the coding standards instead.
+- [Coding standards](docs/agents/coding-standards.md): the judgment calls a reviewer checks on every change.
 - [Glossary](GLOSSARY.md): read it before you name anything in code, tests, issues or decision records. Its terms are internal: nothing a user of Metastack reads uses them.
 - [Decision records](docs/adr/): read the ones that touch the area you change.
 - [The shipped skill](skills/metastack/): the Bootstrap Skill, the Installer, the Catalog and the modules. Read its `SKILL.md` before changing how a bootstrap or an Update runs.

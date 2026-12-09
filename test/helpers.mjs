@@ -10,10 +10,10 @@ import { guideBlocks } from "../skills/metastack/scripts/guide.mjs";
 
 export const CHECKOUT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const PACKAGE = path.join(CHECKOUT, "skills", "metastack");
-export const WORKFLOW = "docs/agents/WORKFLOW.md";
+export const WORKFLOW = "docs/agents/workflow.md";
 export const MANIFEST = ".metastack/manifest.json";
 export const ROOT_MAP = "AGENTS.md";
-export const STANDARDS = "docs/agents/CODING-STANDARDS.md";
+export const STANDARDS = "docs/agents/coding-standards.md";
 
 /** A package's traits on the Tested Environment: TypeScript + Bun + Vite + shadcn. */
 export const TESTED_PACKAGE = Object.freeze({

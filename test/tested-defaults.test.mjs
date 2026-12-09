@@ -62,7 +62,7 @@ test(`with every default module on (${DEFAULTS.join(", ")}), the quality gate pa
       defaultBranch: "main", installCommand: "bun install --frozen-lockfile", envSecrets: [".env.schema"],
     },
     repoOwned: [
-      "AGENTS.md", "docs/agents/CODING-STANDARDS.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json",
+      "AGENTS.md", "docs/agents/coding-standards.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json",
       "tsconfig.test.json", ".github/workflows/quality-gate.yml", "eslint.design-system.js", ".githooks/pre-commit.d/secret-safety",
       ".secretlintrc.json", ".secretlintignore", "lint-staged.secret-safety.config.mjs", "bunfig.toml", ".github/dependabot.yml",
     ],

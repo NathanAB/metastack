@@ -96,8 +96,8 @@ test("an Update stops on an edited Managed File and shows the difference", (t) =
   assert.match(r.stdout, /What changed since 0\.1\.0:/);
   assert.match(r.stdout, /^-Our own rule\.$/m);
   assert.match(r.stdout, /^\+Added in 0\.2\.0\.$/m);
-  assert.match(r.stdout, /--take docs\/agents\/WORKFLOW\.md/);
-  assert.match(r.stdout, /--keep docs\/agents\/WORKFLOW\.md/);
+  assert.match(r.stdout, /--take docs\/agents\/workflow\.md/);
+  assert.match(r.stdout, /--keep docs\/agents\/workflow\.md/);
 
   const take = sb.install(["--take", WORKFLOW]);
   assert.equal(take.status, 0, take.output);
@@ -125,6 +125,70 @@ test("--keep makes an edited file Repo-owned, and later Updates leave it alone",
   assert.deepEqual(sb.read(WORKFLOW), edited);
   assert.deepEqual(sb.manifest().files[WORKFLOW], { kind: "repo-owned", module: "core" });
   assert.equal(sb.manifest().revision, "0.3.0");
+});
+
+// --- The workflow guide under the name an earlier revision gave it ------------
+
+const OLD_WORKFLOW = "docs/agents/WORKFLOW.md";
+/** The names git records under docs/agents: a filesystem that ignores case can't tell the two apart. */
+const tracked = (/** @type {ReturnType<typeof sandbox>} */ sb) => sb.git("ls-files", "docs/agents").trim().split("\n");
+
+/** A repository an earlier revision set up: the workflow guide and its Manifest entry under the old name, committed. */
+function setUpByEarlierRevision(/** @type {import("node:test").TestContext} */ t) {
+  const sb = sandbox(t);
+  assert.equal(sb.bootstrap().status, 0);
+  sb.commitAll();
+  sb.git("mv", "-f", WORKFLOW, OLD_WORKFLOW);
+  const manifest = sb.manifest();
+  manifest.files[OLD_WORKFLOW] = manifest.files[WORKFLOW];
+  delete manifest.files[WORKFLOW];
+  sb.write(MANIFEST, JSON.stringify(manifest, null, 2) + "\n");
+  sb.commitAll("as an earlier revision left it");
+  return sb;
+}
+
+test("an Update moves an unedited workflow guide from its old name to the new one, in git too", (t) => {
+  const sb = setUpByEarlierRevision(t);
+  const r = sb.install();
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, /docs\/agents\/workflow\.md: replaced, and moved from docs\/agents\/WORKFLOW\.md/);
+  assert.deepEqual(tracked(sb), [WORKFLOW], "git records the new name and not the old one");
+  assert.deepEqual(Object.keys(sb.manifest().files).filter((p) => /workflow/i.test(p)), [WORKFLOW]);
+  assert.equal(sb.manifest().files[WORKFLOW].kind, "managed");
+  sb.commitAll("the update");
+  assert.equal(sb.install().status, 0, "a second run has nothing to move");
+  assert.deepEqual(tracked(sb), [WORKFLOW]);
+});
+
+test("an edited workflow guide under its old name is a conflict there: kept, it stays put; taken, it moves", (t) => {
+  const sb = setUpByEarlierRevision(t);
+  fs.appendFileSync(path.join(sb.repo, OLD_WORKFLOW), "\nOur own rule.\n");
+  sb.commitAll("our rule");
+  const stop = sb.install();
+  assert.equal(stop.status, 3, stop.output);
+  assert.match(stop.stdout, /--take docs\/agents\/WORKFLOW\.md {3}take Metastack's version, which moves the file to docs\/agents\/workflow\.md/);
+  assert.match(stop.stdout, /--keep docs\/agents\/WORKFLOW\.md/);
+  assert.deepEqual(tracked(sb), [OLD_WORKFLOW], "a stop moves nothing");
+
+  const keep = sb.install(["--keep", OLD_WORKFLOW]);
+  assert.equal(keep.status, 0, keep.output);
+  assert.deepEqual(tracked(sb), [OLD_WORKFLOW]);
+  assert.match(sb.read(OLD_WORKFLOW).toString(), /Our own rule\./);
+  assert.deepEqual(sb.manifest().files[OLD_WORKFLOW], { kind: "repo-owned", module: "core" });
+  assert.equal(sb.manifest().files[WORKFLOW], undefined, "no second copy is recorded under the new name");
+  sb.commitAll();
+  assert.equal(sb.install().status, 0, "later runs leave the kept file alone");
+  assert.deepEqual(tracked(sb), [OLD_WORKFLOW]);
+});
+
+test("--take on an edited workflow guide under its old name replaces it and moves it", (t) => {
+  const sb = setUpByEarlierRevision(t);
+  fs.appendFileSync(path.join(sb.repo, OLD_WORKFLOW), "\nOur own rule.\n");
+  sb.commitAll("our rule");
+  const take = sb.install(["--take", OLD_WORKFLOW]);
+  assert.equal(take.status, 0, take.output);
+  assert.deepEqual(tracked(sb), [WORKFLOW]);
+  assert.doesNotMatch(sb.read(WORKFLOW).toString(), /Our own rule\./);
 });
 
 test("a pre-existing unrecorded file at a Managed File's path stops the bootstrap", (t) => {
@@ -234,7 +298,7 @@ test("--take or --keep naming a path with no conflict is refused", (t) => {
 
 for (const [label, link, target] of [
   ["a folder on a Managed File's path", "docs", "outside"],
-  ["the Managed File itself", WORKFLOW, "outside/WORKFLOW.md"],
+  ["the Managed File itself", WORKFLOW, "outside/workflow.md"],
   ["the Manifest's folder", ".metastack", "outside"],
 ]) {
   test(`a symlink at ${label} pointing outside the repository is refused`, (t) => {

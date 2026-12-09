@@ -7,7 +7,7 @@ import { CHECKS, releaseLine } from "../evals/update/checks.mjs";
 /** @typedef {import("../evals/update/checks.mjs").UpdateState} UpdateState */
 
 const H = (/** @type {string} */ c) => "sha256:" + c.repeat(64);
-const WORKFLOW = "docs/agents/WORKFLOW.md";
+const WORKFLOW = "docs/agents/workflow.md";
 
 /** A state a correct Update leaves. @returns {UpdateState} */
 function passing() {
@@ -15,8 +15,8 @@ function passing() {
     from: { sha: "1810770", revision: "0.1.0" },
     to: { revision: "0.1.0" },
     repoOwned: {
-      before: { "AGENTS.md": H("a"), "docs/agents/CODING-STANDARDS.md": H("b") },
-      after: { "AGENTS.md": H("a"), "docs/agents/CODING-STANDARDS.md": H("b") },
+      before: { "AGENTS.md": H("a"), "docs/agents/coding-standards.md": H("b") },
+      after: { "AGENTS.md": H("a"), "docs/agents/coding-standards.md": H("b") },
     },
     managedEdit: {
       path: WORKFLOW,
@@ -81,9 +81,9 @@ test("repo-owned-unchanged fails when a Repo-owned File changed or went missing"
   const changed = run("repo-owned-unchanged", (s) => (s.repoOwned.after["AGENTS.md"] = H("e")));
   assert.equal(changed.pass, false);
   assert.match(changed.detail, /AGENTS\.md/);
-  const gone = run("repo-owned-unchanged", (s) => (s.repoOwned.after["docs/agents/CODING-STANDARDS.md"] = null));
+  const gone = run("repo-owned-unchanged", (s) => (s.repoOwned.after["docs/agents/coding-standards.md"] = null));
   assert.equal(gone.pass, false);
-  assert.match(gone.detail, /CODING-STANDARDS\.md/);
+  assert.match(gone.detail, /coding-standards\.md/);
   assert.equal(run("repo-owned-unchanged", (s) => (s.repoOwned.before = {})).pass, false, "no Repo-owned File proves nothing");
 });
 

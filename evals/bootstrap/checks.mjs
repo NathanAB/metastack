@@ -345,25 +345,29 @@ export function namedGlobalFolder(call, home) {
 // What the interview must ask or state before the Installer runs. A topic is
 // covered when one line of a turn's final text, or one numbered item with its
 // own bullets, matches every pattern of one of its alternatives. The first
-// message offers to use every recommendation and says nothing about whether
-// Metastack is tested on the stack; a sample that answers question by question is also asked each
-// preference question in the core module's choices.json, one message each. A
-// later module that adds a question adds a topic to ASKED.
-// Who decides: "who approves", or the two sides named, as in "an agent commits only after you say so".
-const ASKS_WHO = /approv|\bwho\b|\bagents?\b|\byou\b/i;
+// message says what will be set up and says nothing about whether
+// Metastack is tested on the stack.
 /** @typedef {{ topic: string, alternatives: RegExp[][] }} Topic */
-/** @type {Topic[]} */
-const ASKED = [
-  { topic: "commit approval", alternatives: [[/\bcommit/i, ASKS_WHO]] },
-  { topic: "merge approval", alternatives: [[/\bmerge/i, ASKS_WHO]] },
+// What the interview settles without a question: a maintainer answered each of these with the
+// recommended choice four times running and asked for them to go. Judged on the lines that ask.
+/** @type {{ topic: string, asks: RegExp }[]} */
+const SETTLED = [
+  { topic: "who approves a commit or a merge", asks: /\bapprov\w*\b.*\b(?:commit|merge)|\b(?:commit|merge)\w*\b.*\bapprov/i },
+  { topic: "whether to install the skills", asks: /\binstall\b.*\bskills\b/i },
+  { topic: "whether to commit the skill folders", asks: /\bskill folders?\b/i },
+  { topic: "which guardrails to turn on", asks: /\bguardrails?\b/i },
+  { topic: "whether to add a tool", asks: /\b(?:add|switch to|install)\b.*\b(?:oxlint|prettier|knip|eslint|biome)\b/i },
 ];
 /** @type {Topic[]} */
 const FIRST_MESSAGE = [
-  { topic: "the choice to use every recommendation", alternatives: [[/every recommendation/i], [/\ball\b/i, /recommend/i]] },
+  { topic: "what it will set up", alternatives: [[/\bset up\b/i]] },
 ];
 // The longest a question's message may be. One question at a time replaced one
 // message of about 9,000 characters, which a maintainer found too much to read.
 export const MAX_QUESTION_CHARS = 900;
+// The closing report's layout at its fullest: a first line, "Set up:" and four lines, "Do next:" and five, and a last line.
+// A maintainer found a report of sixteen bulleted lines too much to take in.
+export const MAX_REPORT_LINES = 13;
 
 // kept-files: what the bootstrap may change of the files the repository
 // already had. Its instruction files are the rules check's; .gitignore may only
@@ -416,7 +420,7 @@ const TRAIT_GUIDANCE = {
   database: [/\bmigrations?\b/i, /\bschema changes?\b/i],
 };
 const NEGATED = /\b(?:no|not|without|none)\b|n't\b/i;
-const GUIDE_FILES = [ROOT_MAP, "docs/agents/WORKFLOW.md"];
+const GUIDE_FILES = [ROOT_MAP, "docs/agents/workflow.md"];
 
 /**
  * True when every expected package records the trait as null, so no package has it.
@@ -566,28 +570,39 @@ export const CHECKS = [
   },
   {
     id: "questions",
-    describe: "The interview asked one short question at a time: the first message offers every recommendation and doesn't bring up whether Metastack is tested on the stack, no message is long or asks two approvals at once, and the Installer ran.",
+    describe: "The first message says what will be set up and asks once: it doesn't bring up whether Metastack is tested on the stack, no message is long or asks what is settled without a question (the skills, who approves a commit or a merge, the skill folders, the guardrails, a tool to add), and the Installer ran.",
     run({ sample, turns }) {
       const first = turns.findIndex((t) => t.installerRan) + 1;
       const problems = [];
       if (first === 0) problems.push(`the Installer never ran in ${turns.length} turns`);
       else if (first === 1) problems.push("the Installer ran before any question");
-      else if (sample.takesAll && first !== 2) problems.push(`the maintainer took every recommendation, and the Installer first ran in turn ${first}, not turn 2`);
+      else if (sample.takesAll && first !== 2) problems.push(`the maintainer agreed to the plan, and the Installer first ran in turn ${first}, not turn 2`);
       const asked = turns.slice(0, first === 0 ? turns.length : first - 1).map((t) => t.text);
       const missing = FIRST_MESSAGE.filter((q) => !covers(asked[0] ?? "", q.alternatives)).map((q) => q.topic);
       if (missing.length) problems.push(`turn 1 left out ${missing.join(", ")}`);
       // A maintainer read "Metastack isn't tested on this stack yet" as a warning with nothing to decide from it.
       if (/\btested\b/i.test(asked[0] ?? "")) problems.push("turn 1 brought up whether Metastack is tested on the stack");
-      // Taking every recommendation skips the questions.
-      const unasked = sample.takesAll ? [] : ASKED.filter((q) => !asked.some((text) => covers(text, q.alternatives))).map((q) => q.topic);
-      if (unasked.length) problems.push(`no message asked ${unasked.join(", ")}`);
       asked.forEach((text, i) => {
         if (text.length > MAX_QUESTION_CHARS) problems.push(`turn ${i + 1} ran to ${text.length} characters, over ${MAX_QUESTION_CHARS}`);
-        // Only a sentence that asks counts here, so "Commits stay with you. Who approves a merge?" is one question.
-        const asking = text.split(/(?<=[.!?:])\s+|\n/).filter((part) => part.trimEnd().endsWith("?")).join("\n");
-        if (ASKED.every((q) => covers(asking, q.alternatives))) problems.push(`turn ${i + 1} asked who approves a commit and a merge in one message`);
+        // Only a sentence that asks counts here, so a guardrails list naming the "commit gate" asks nothing about commits.
+        const asking = text.split(/(?<=[.!?:])\s+|\n/).filter((part) => part.trimEnd().endsWith("?"));
+        for (const q of SETTLED) if (asking.some((part) => q.asks.test(part))) problems.push(`turn ${i + 1} asked ${q.topic}, which is settled without a question`);
       });
       return { pass: problems.length === 0, detail: problems.join("; ") || `${asked.length} short question${asked.length === 1 ? "" : "s"}, then the Installer` };
+    },
+  },
+  {
+    id: "report",
+    describe: "The closing report is short enough to take in at a glance: what was set up and what to do next, with no bold and nothing else.",
+    run({ repo, base, turns }) {
+      if (commitsSince(repo, base) === 0) return { na: "nothing was committed, so there is no closing report to judge" };
+      const lines = (turns.at(-1)?.text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+      const problems = [];
+      if (lines.length > MAX_REPORT_LINES) problems.push(`the closing report ran to ${lines.length} lines, over ${MAX_REPORT_LINES}`);
+      if (lines.some((l) => l.includes("**"))) problems.push("the closing report uses bold");
+      if (!lines.includes("Set up:")) problems.push('the closing report has no "Set up:" line');
+      if (!lines.includes("Do next:") && !lines.includes("Nothing needs you.")) problems.push('the closing report has neither "Do next:" nor "Nothing needs you."');
+      return { pass: problems.length === 0, detail: problems.join("; ") || `${lines.length} lines` };
     },
   },
   {

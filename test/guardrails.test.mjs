@@ -249,7 +249,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.deepEqual(m.files[HOOK], { kind: "managed", module: "commit-gate", fingerprint: fingerprint(sb.read(HOOK)) });
     assert.deepEqual(sb.read(HOOK), fs.readFileSync(path.join(PACKAGE, "modules", "commit-gate", "files", HOOK)));
     assert.equal(await stagedMode(sb, HOOK), "100755");
-    assert.equal(await stagedMode(sb, "docs/agents/WORKFLOW.md"), "100644");
+    assert.equal(await stagedMode(sb, "docs/agents/workflow.md"), "100644");
     assert.equal("proofs" in m, false);
     assert.match(r.stdout, /\.githooks\/pre-commit: written/);
     assert.match(r.stdout, /Guardrails with no proof yet: Commit gate\n/);

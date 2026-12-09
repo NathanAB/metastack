@@ -33,9 +33,9 @@ It exits 0 when every check passed, 1 when a check or a step failed, and 2 on a 
 Everything happens in a fresh `metastack-update-*` folder under the system temp folder, with its own `HOME`, `TMPDIR`, npm cache and no global git config.
 
 1. Copies the Tested Environment fixture ([`test/fixtures/tested-environment`](../../test/fixtures/tested-environment)) and commits it.
-2. Installs the `--from` package with `npx skills add <folder> --copy -a universal claude-code`, runs its Installer with answers for core and worktrees, writes `AGENTS.md` and `docs/agents/CODING-STANDARDS.md` from the module's templates, runs its `skills.mjs apply` with its own Catalog, and commits.
-3. As the maintainer: appends a line to the Managed File `docs/agents/WORKFLOW.md`, adds a section to `AGENTS.md`, installs a local skill of their own with the skills CLI, and commits.
-4. Updates: installs the `--to` package the same way, runs its Installer with no answers (it must exit 3 naming `WORKFLOW.md`), runs it again with `--keep docs/agents/WORKFLOW.md`, then runs its `skills.mjs apply`.
+2. Installs the `--from` package with `npx skills add <folder> --copy -a universal claude-code`, runs its Installer with answers for core and worktrees, writes `AGENTS.md` and `docs/agents/coding-standards.md` from the module's templates, runs its `skills.mjs apply` with its own Catalog, and commits.
+3. As the maintainer: appends a line to the workflow guide, a Managed File, under the name the `--from` revision gives it (`docs/agents/WORKFLOW.md` before the rename, `docs/agents/workflow.md` since), adds a section to `AGENTS.md`, installs a local skill of their own with the skills CLI, and commits.
+4. Updates: installs the `--to` package the same way, runs its Installer with no answers (it must exit 3 naming that file), runs it again with `--keep` and that path, then runs its `skills.mjs apply`.
 5. Records what the Update left and runs each check on that record.
 
 The Guardrail modules stay off, because setting one up installs packages from the npm registry.
