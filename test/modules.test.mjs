@@ -8,9 +8,10 @@ import { spawnSync } from "node:child_process";
 import { MANIFEST, PACKAGE, WORKFLOW, answers, fingerprint, guideFor, sandbox } from "./helpers.mjs";
 
 const CREATE = ".metastack/worktree-create.mjs";
+const FRESH = ".metastack/worktree-fresh.mjs";
 const TEARDOWN = ".metastack/worktree-teardown.mjs";
 const IGNORE = ".worktrees/.gitignore";
-const WORKTREE_FILES = [CREATE, TEARDOWN, IGNORE];
+const WORKTREE_FILES = [CREATE, FRESH, TEARDOWN, IGNORE];
 const CHOICES = { "commit-approval": "maintainer", "merge-approval": "maintainer" };
 const CORE_GUIDE = fs.readFileSync(path.join(PACKAGE, "modules", "core", "files", WORKFLOW));
 const SECTION = fs.readFileSync(path.join(PACKAGE, "modules", "worktree", "workflow.md"), "utf8");

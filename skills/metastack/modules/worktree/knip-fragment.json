@@ -1,3 +1,3 @@
 {
-  "ignoreFiles": [".metastack/worktree-create.mjs", ".metastack/worktree-teardown.mjs"]
+  "ignoreFiles": [".metastack/worktree-create.mjs", ".metastack/worktree-fresh.mjs", ".metastack/worktree-teardown.mjs"]
 }
