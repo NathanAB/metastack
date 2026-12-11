@@ -107,6 +107,28 @@ function realpath(p) {
 }
 
 /**
+ * Fast-forwards local refs/heads/<defaultBranch> to origin/<defaultBranch> when it isn't
+ * checked out in any worktree and has no local-only commits, so tools that cut branches
+ * from the local default branch don't start from a stale commit.
+ * @param {string} main @param {string} defaultBranch @param {Iterable<string | null>} checkedOutBranches
+ */
+function fastForwardDefaultBranch(main, defaultBranch, checkedOutBranches) {
+  for (const b of checkedOutBranches) {
+    if (b === defaultBranch) return false;
+  }
+  const localRef = `refs/heads/${defaultBranch}`;
+  const remoteRef = `refs/remotes/origin/${defaultBranch}`;
+  const local = git(["rev-parse", "--verify", "-q", localRef], main);
+  const remote = git(["rev-parse", "--verify", "-q", remoteRef], main);
+  if (local.status !== 0 || remote.status !== 0) return false;
+  const localSha = local.stdout.trim();
+  const remoteSha = remote.stdout.trim();
+  if (localSha === remoteSha) return false;
+  if (git(["merge-base", "--is-ancestor", localSha, remoteSha], main).status !== 0) return false;
+  return git(["update-ref", "-m", `fast-forward to origin/${defaultBranch}`, localRef, remoteSha, localSha], main).status === 0;
+}
+
+/**
  * Makes the worktree, or leaves it as it is when it already exists.
  * @param {string} main @param {string} name @param {string} dir @param {string} defaultBranch
  */
@@ -132,6 +154,9 @@ function addWorktree(main, name, dir, defaultBranch) {
     if (fetched.status !== 0) console.warn(`warning: could not fetch ${defaultBranch} from origin:\n${fetched.stderr.trim()}`);
     if (git(["rev-parse", "--verify", "-q", `refs/remotes/origin/${defaultBranch}`], main).status === 0) {
       base = `origin/${defaultBranch}`;
+      if (fastForwardDefaultBranch(main, defaultBranch, registered.values())) {
+        console.log(`Fast-forwarded local ${defaultBranch} to origin/${defaultBranch}.`);
+      }
     }
   }
   gitOk(["worktree", "add", "-q", "--no-track", "-b", name, "--", dir, base], main);

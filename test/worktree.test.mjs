@@ -15,6 +15,7 @@ const execFileAsync = promisify(execFile);
 const CONCURRENCY = Math.max(2, Math.min(4, os.availableParallelism()));
 
 const CREATE = ".metastack/worktree-create.mjs";
+const FRESH = ".metastack/worktree-fresh.mjs";
 const TEARDOWN = ".metastack/worktree-teardown.mjs";
 // Stands in for a locked install: it leaves a marker in the folder it runs in.
 const INSTALL = "mkdir -p node_modules && printf 'ran\\n' >> node_modules/.installed";
@@ -328,7 +329,7 @@ describe("worktree", { concurrency: CONCURRENCY }, () => {
     const m = f.sb.manifest();
     m.traits.repository.defaultBranch = `--upload-pack=touch ${pwned};git-upload-pack`;
     f.sb.write(".metastack/manifest.json", JSON.stringify(m, null, 2) + "\n");
-    for (const [script, args] of [[CREATE, ["feat"]], [TEARDOWN, []]]) {
+    for (const [script, args] of [[CREATE, ["feat"]], [FRESH, []], [TEARDOWN, []]]) {
       const r = await f.run(/** @type {string} */ (script), /** @type {string[]} */ (args));
       assert.equal(r.status, 1, r.output);
       assert.match(r.output, /isn't a branch name/);
@@ -512,5 +513,133 @@ describe("worktree", { concurrency: CONCURRENCY }, () => {
 
     assert.equal(m.status, 0, m.output);
     assert.equal(fs.existsSync(made.wt("built")), false, m.output);
+  });
+
+  test("create and teardown --apply fast-forward local defaultBranch when not checked out anywhere, and leave it alone when checked out or diverged", async (t) => {
+    const f = await setup(t, { installCommand: null });
+    // Move main checkout onto a feature branch so local main is not checked out anywhere.
+    await f.gitIn(f.sb.repo, "switch", "-q", "-c", "feature-main-checkout");
+    await f.commitIn(f.other, "upstream-1.txt");
+    await f.gitIn(f.other, "push", "-q", "origin", "main");
+    const upstream1 = await f.gitIn(f.other, "rev-parse", "HEAD");
+    assert.notEqual(f.sb.git("rev-parse", "refs/heads/main").trim(), upstream1);
+
+    // worktree-create fast-forwards local main as well as cutting from origin/main.
+    const created = await f.run(CREATE, ["feat-1"]);
+    assert.equal(created.status, 0, created.output);
+    assert.match(created.output, /Fast-forwarded local main to origin\/main/);
+    assert.equal(f.sb.git("rev-parse", "refs/heads/main").trim(), upstream1);
+
+    // Advance origin/main again; dry-run teardown must not mutate local main, --apply must fast-forward it.
+    await f.commitIn(f.other, "upstream-2.txt");
+    await f.gitIn(f.other, "push", "-q", "origin", "main");
+    const upstream2 = await f.gitIn(f.other, "rev-parse", "HEAD");
+
+    const dry = await f.run(TEARDOWN, []);
+    assert.equal(dry.status, 0, dry.output);
+    assert.equal(f.sb.git("rev-parse", "refs/heads/main").trim(), upstream1, "dry-run teardown leaves local main untouched");
+
+    const applied = await f.run(TEARDOWN, ["--apply"]);
+    assert.equal(applied.status, 0, applied.output);
+    assert.match(applied.output, /Fast-forwarded local main to origin\/main/);
+    assert.equal(f.sb.git("rev-parse", "refs/heads/main").trim(), upstream2);
+
+    // Local main with local-only commits is never overwritten.
+    await f.gitIn(f.sb.repo, "switch", "-q", "main");
+    await f.commitIn(f.sb.repo, "local-only.txt");
+    const localDiverged = f.sb.git("rev-parse", "refs/heads/main").trim();
+    await f.gitIn(f.sb.repo, "switch", "-q", "feature-main-checkout");
+    await f.commitIn(f.other, "upstream-3.txt");
+    await f.gitIn(f.other, "push", "-q", "origin", "main");
+
+    const created2 = await f.run(CREATE, ["feat-2"]);
+    assert.equal(created2.status, 0, created2.output);
+    assert.doesNotMatch(created2.output, /Fast-forwarded local main/);
+    assert.equal(f.sb.git("rev-parse", "refs/heads/main").trim(), localDiverged, "diverged local main stays intact");
+  });
+
+  test("worktree-fresh fast-forwards a stale clean worktree and local defaultBranch, and --check reports without mutating", async (t) => {
+    const f = await setup(t, { installCommand: null });
+    // Main checkout moves to another branch while origin/main advances; an external tool cuts a worktree from stale local main.
+    const staleSha = f.sb.git("rev-parse", "refs/heads/main").trim();
+    await f.gitIn(f.sb.repo, "switch", "-q", "-c", "in-progress");
+    await f.commitIn(f.other, "recent-pr.txt");
+    await f.gitIn(f.other, "push", "-q", "origin", "main");
+    const latestSha = await f.gitIn(f.other, "rev-parse", "HEAD");
+
+    const externalWt = path.join(f.sb.root, "external-wt");
+    await f.gitIn(f.sb.repo, "worktree", "add", "-q", "-b", "external-feat", externalWt, "main");
+    assert.equal(await f.gitIn(externalWt, "rev-parse", "HEAD"), staleSha);
+
+    // --check fails with fix command and mutates nothing.
+    const check = await f.run(FRESH, ["--check"], externalWt);
+    assert.equal(check.status, 1, check.output);
+    assert.match(check.output, /external-feat is 1 commit behind origin\/main/);
+    assert.match(check.output, /node \.metastack\/worktree-fresh\.mjs/);
+    assert.equal(await f.gitIn(externalWt, "rev-parse", "HEAD"), staleSha);
+    assert.equal(f.sb.git("rev-parse", "refs/heads/main").trim(), staleSha);
+
+    // Running without --check fast-forwards both local main and the external worktree.
+    const fixed = await f.run(FRESH, [], externalWt);
+    assert.equal(fixed.status, 0, fixed.output);
+    assert.match(fixed.output, /Fast-forwarded local main to origin\/main/);
+    assert.match(fixed.output, /Fast-forwarded external-feat to origin\/main \(was 1 commit behind\)/);
+    assert.equal(await f.gitIn(externalWt, "rev-parse", "HEAD"), latestSha);
+    assert.equal(f.sb.git("rev-parse", "refs/heads/main").trim(), latestSha);
+    assert.ok(fs.existsSync(path.join(externalWt, "recent-pr.txt")));
+
+    // Running again reports up to date.
+    const again = await f.run(FRESH, ["--check"], externalWt);
+    assert.equal(again.status, 0, again.output);
+    assert.match(again.output, /Up to date with origin\/main/);
+
+    // A branch ahead of origin/main is also up to date.
+    await f.commitIn(externalWt, "my-work.txt");
+    const ahead = await f.run(FRESH, ["--check"], externalWt);
+    assert.equal(ahead.status, 0, ahead.output);
+    assert.match(ahead.output, /Up to date with origin\/main/);
+  });
+
+  test("worktree-fresh refuses dirty or diverged stale worktrees with actionable commands", async (t) => {
+    const f = await setup(t, { installCommand: null });
+    await f.gitIn(f.sb.repo, "switch", "-q", "-c", "in-progress");
+    const dirtyWt = path.join(f.sb.root, "dirty-wt");
+    const divergedWt = path.join(f.sb.root, "diverged-wt");
+    await f.gitIn(f.sb.repo, "worktree", "add", "-q", "-b", "dirty-feat", dirtyWt, "main");
+    await f.gitIn(f.sb.repo, "worktree", "add", "-q", "-b", "diverged-feat", divergedWt, "main");
+
+    await f.commitIn(f.other, "upstream-change.txt");
+    await f.gitIn(f.other, "push", "-q", "origin", "main");
+    const latestSha = await f.gitIn(f.other, "rev-parse", "HEAD");
+
+    // Dirty worktree: refuses to mutate.
+    fs.writeFileSync(path.join(dirtyWt, "wip.txt"), "uncommitted\n");
+    const dirtyRes = await f.run(FRESH, [], dirtyWt);
+    assert.equal(dirtyRes.status, 1, dirtyRes.output);
+    assert.match(dirtyRes.output, /uncommitted changes/);
+    assert.notEqual(await f.gitIn(dirtyWt, "rev-parse", "HEAD"), latestSha);
+    assert.equal(f.sb.git("rev-parse", "refs/heads/main").trim(), latestSha, "local main is still safely fast-forwarded");
+
+    // Diverged worktree (has its own commit on a stale base): refuses and names git rebase.
+    await f.commitIn(divergedWt, "branch-work.txt");
+    const divergedHead = await f.gitIn(divergedWt, "rev-parse", "HEAD");
+    const divRes = await f.run(FRESH, [], divergedWt);
+    assert.equal(divRes.status, 1, divRes.output);
+    assert.match(divRes.output, /diverged-feat has 1 commit of its own and its base is 1 commit behind origin\/main/);
+    assert.match(divRes.output, /git rebase origin\/main/);
+    assert.equal(await f.gitIn(divergedWt, "rev-parse", "HEAD"), divergedHead);
+  });
+
+  test("worktree-fresh fast-forwards the main checkout when it is clean and behind origin/main", async (t) => {
+    const f = await setup(t, { installCommand: null });
+    await f.commitIn(f.other, "upstream-main.txt");
+    await f.gitIn(f.other, "push", "-q", "origin", "main");
+    const latestSha = await f.gitIn(f.other, "rev-parse", "HEAD");
+
+    const r = await f.run(FRESH, [], f.sb.repo);
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.output, /Fast-forwarded main to origin\/main/);
+    assert.equal(f.sb.git("rev-parse", "HEAD").trim(), latestSha);
+    assert.ok(fs.existsSync(path.join(f.sb.repo, "upstream-main.txt")));
   });
 });

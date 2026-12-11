@@ -25,6 +25,7 @@ The planning skills own what to build and why. pstack owns how it is built and p
 
 ## Design and checks
 
+- **Start from the up-to-date default branch.** Before editing or opening a pull request, fetch the default branch from `origin` and check whether your branch is behind it. Fast-forward a clean branch with no commits of its own, and rebase a branch with commits onto `origin/<default>` before opening a pull request.
 - **Off the shelf first.** Start from how the stack's own docs and examples solve it. Reach for a built-in feature, then an official plugin, then a widely used package. Write your own only when none fits, and say why each falls short.
 - **Each fact written once:** a setting, a version, a port, a value. Everything else reads it from that one place.
 - **Every ADR has a "What others do" part** that links the standard practice it follows, or says why it departs.
