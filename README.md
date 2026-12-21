@@ -4,17 +4,22 @@ An opinionated engineering system for coding agents composed of curated skills, 
 
 ## Install
 
-From the root of your repository, with a clean working tree and Node 22.20 or newer:
+Once per machine, with Node 22.20 or newer:
 
 ```sh
-npx skills add NathanAB/metastack
+npx skills add NathanAB/metastack -g
+node ~/.agents/skills/metastack/scripts/metastack.mjs setup
 ```
 
-Then invoke the `metastack` skill.
+That installs the skills, the workflow guide and the git hooks for every repository on the machine, and puts a `metastack` command on your PATH. Open a new shell afterwards.
+
+Then, in each repository you want fitted with guardrails, ask your coding agent to set up Metastack. That step is short: it writes a small settings file, your `AGENTS.md` and the checks fitted to that repository.
 
 ## Why I built it
 
 For about a year I've been working out the best engineering system I can for coding agents, through a lot of trial and error. I work on several projects at once, and my setup was a mess. I'd improve a hook in one repository and never carry it to the others. Metastack is the one place I improve it now, and each repository picks up the change with an update.
+
+The first version copied everything into each repository. Coding agents make their own worktrees, from whatever branch is at hand, so half my worktrees ended up with no skills and no commit checks, and every fix was a pull request per repository. Now Metastack is installed once per machine, and a repository holds only what is unique to it.
 
 I'm not trying to reinvent the wheel. Most of what Metastack installs was written by other people. I don't claim to know best, but I've hit enough problems to hold an opinion on what a good starting point looks like.
 
@@ -42,22 +47,30 @@ You also have to agree with my approach. Your preferences are interview answers 
 | Supply-chain defaults | For packages from the npm registry. A waiting period on new releases, no unapproved install scripts, CI actions pinned to a commit |
 | Closed design system | For UI repositories. Refuses hardcoded colors, inline styles and raw elements where a shared component exists |
 
-A worktree module adds one command to create a ready-to-use worktree and one to remove finished ones safely.
+The worktree option makes every new worktree ready to work in, whichever tool created it: started from the up-to-date default branch, with your local env files linked and dependencies installed. `metastack worktree clean` removes the finished ones safely, wherever they are.
+
+## What lives where
+
+| On your machine, once | In each repository |
+| --- | --- |
+| The skills, linked into each coding agent's own skill folder | `.metastack/manifest.json`: the options turned on and the checks a commit runs |
+| The workflow guide, written into each coding agent's instruction file | `AGENTS.md` and your coding standards |
+| The git hooks, for every repository, branch and worktree | The fitted checks, tool settings and CI workflow |
+
+Nothing Metastack needs is a file on a branch, so an old branch or a worktree someone else's tool made works like any other. A teammate, a cloud agent or CI has none of it until Metastack is installed there too: the CI quality gate still runs, and `AGENTS.md` says how to set a machine up.
 
 ## Updates
 
-From the repository root, with a clean working tree:
-
 ```sh
-node .agents/skills/metastack/scripts/update.mjs
+metastack update
 ```
 
-It fetches the newest Metastack, applies it and leaves the change for you to review. Add `--commit` to land it as one commit. No agent is needed, so a script or a scheduled job can run it. When something needs a decision, such as a managed file you edited, it stops without committing and says what to settle; asking your agent to update Metastack picks up from there.
+It fetches the newest Metastack and applies it to the machine: skills at their new pins, the workflow guide, the hooks. Every repository gets it at once, with no pull request. A repository's own files never change in an update.
 
-An update lands as one commit you can review and revert. It replaces the files Metastack manages and never changes the ones fitted to your repository. If you edited a managed file, it stops and asks which version to keep. Everything lives inside the repository, and Metastack never touches your global agent configuration.
+`metastack check` says whether each part of the machine's setup is in place. `metastack doctor ~/code` looks through every repository and worktree under a folder for what is wrong. `metastack remove` takes Metastack off the machine: it changes only what it added, between its own markers where a file is shared.
 
 ## Where it runs
 
 TypeScript with Bun, Vite and shadcn is the tested environment, which Metastack's release checks run end to end. Every other stack gets an adapted engineering system, fitted to your own tools and labelled as adapted. I work mostly on the web. I've made one test run on a Rust repository, and no guardrail has been fitted or proven there.
 
-The guardrails aren't tied to one coding agent, since they run in git hooks, CI and package-manager settings. I've only tested the skills and workflow with Claude Code. Metastack runs on macOS, Linux and WSL.
+The guardrails aren't tied to one coding agent, since they run in git hooks, CI and package-manager settings. Setup installs the skills for Claude Code, Codex, Antigravity, Gemini CLI, Cursor, GitHub Copilot, opencode and Zed, whichever it finds, and writes the workflow guide for each of them but Cursor, which keeps its rules in its settings. I use it daily with Claude Code and Antigravity. Metastack runs on macOS, Linux and WSL.

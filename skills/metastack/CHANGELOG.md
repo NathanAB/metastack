@@ -1,6 +1,42 @@
 # Metastack changelog
 
-Newest revision first. The first `##` heading is the revision this copy of Metastack applies. An update prints every section above the revision a repository's `.metastack/manifest.json` records. Each section groups its entries under `### Files Metastack manages`, `### Skills` and, when there are any, `### Suggestions for your own files`, which an update offers as suggestions and never applies. `### Release checks` holds the line each release check printed when it passed. [RELEASING.md](../../RELEASING.md) says how to cut a release.
+Newest revision first. The first `##` heading is the revision this copy of Metastack applies. `metastack update` prints every section above the revision this machine was set up at. Each section groups its entries under `### Files Metastack manages`, `### Skills` and, when there are any, `### Suggestions for your own files`, which are notes for files a repository owns and are never applied. `### Release checks` holds the line each release check printed when it passed. [RELEASING.md](../../RELEASING.md) says how to cut a release.
+
+## 0.2.0
+
+Metastack is installed once per machine. 0.1.0 copied the skills, the workflow guide, the hook and the worktree scripts into every repository, and wired git in each clone. A branch cut before the setup, or a worktree a coding agent made on its own, had none of it, and every fix needed a pull request per repository. Now the machine holds all of that, and a repository holds only what is unique to it.
+
+### Files Metastack manages
+
+- Install once: `npx skills add NathanAB/metastack -g`, then `node ~/.agents/skills/metastack/scripts/metastack.mjs setup`. Setup installs the skills, writes the workflow guide, turns on the git hooks for every repository, and puts a `metastack` command on your PATH. `metastack check` says whether each part is in place. `metastack remove` takes it all out and puts each file back as it was.
+- The workflow guide is one guide for the machine. Setup writes it into the instruction file of each coding agent it finds (Claude Code, Codex, Antigravity, Gemini CLI, GitHub Copilot, opencode, Zed), between two marker lines; everything outside the markers is yours and is never changed. A repository's own `AGENTS.md` wins where the two differ. `docs/agents/workflow.md` is no longer written into a repository.
+- Antigravity gets a real copy of each skill, and of Metastack itself, in `~/.gemini/config/skills`. It refuses to read a skill that is a link to a folder elsewhere, so a linked skill was listed there and couldn't be opened. A copy you change is yours from then on and is left alone. Setup and `metastack check` also say when Antigravity's instruction file is longer than the 24,000 bytes it reads.
+- The `metastack` command is also linked into `~/.local/bin` where that folder exists, so a shell that never reads your shell's startup file still finds it: an app opened before the setup, or a coding agent that starts `bash`.
+- Who approves a commit and a merge is a choice for the machine (`metastack setup --choice commit-approval=maintainer`). A repository that wants a different rule says so in its `AGENTS.md`.
+- Git hooks come from one folder on the machine, which git is told to use for every repository. On a commit, the hook reads the checks in the repository's `.metastack/manifest.json`, runs them in order, then runs the repository's own hook, so lefthook and a plain `.git/hooks` keep working with no line added. A repository with no `.metastack/manifest.json` gets its own hooks run and nothing else. A repository whose own git settings name a hooks folder, as husky's install step does, keeps git on that folder: `metastack doctor --fix` moves that setting to `metastack.hooksPath`, after which git runs Metastack's hooks and they run that folder's hooks too.
+- A commit check is an entry in `.metastack/manifest.json` (`checks`), with the command to run and the sentence that says how to fix a refusal. The `prepare` script and the one-time setup script are gone, and so is the step each clone and worktree needed before its checks ran. `.githooks/pre-commit` stays as a few lines that hand a commit to Metastack on the machine, for a clone or worktree whose git settings still point at `.githooks`; delete it once `metastack doctor` reports none.
+- A worktree on a branch older than the repository's setup commits as before and says once that its checks aren't running. It no longer fails, and no longer skips them silently.
+- The first run in a repository set up by 0.1.0 moves it over: it removes the files and skills 0.1.0 copied in, carries the commit checks into `.metastack/manifest.json`, keeps any file you edited and names it, and lists what still points at a removed file. It is one change to review and commit.
+- Every new worktree is set up when git creates it, whichever tool ran `git worktree add`: it starts from the up-to-date default branch, gets the local env files linked and submodules fetched, and installs dependencies in the background. This replaces `.metastack/worktree-create.mjs`; `metastack worktree create <name>` still makes one in `.worktrees/`.
+- `metastack worktree clean` replaces `worktree-teardown.mjs`. It looks at every worktree of the repository wherever it lives, not only those in `.worktrees/`. It recognises a squash merge whose branch was deleted on the remote or whose change is already on the default branch, checks submodules for unpushed work, and treats Foundry's `out/` and `cache/` as rebuildable.
+- `metastack doctor <folder>` looks through every repository and worktree under a folder and lists what is wrong: a git setting that names a hooks folder no checkout has, files 0.1.0 left behind, a repository's own copy of a skill the machine already has, and worktrees on branches older than the setup. It also names a set-up repository whose own git setting keeps git off Metastack's hooks. `--fix` removes the first of those git settings, moves the second to `metastack.hooksPath` so that folder's hooks still run, and changes nothing else.
+- `metastack repo` no longer runs every recorded proof again on each run, which took a quarter of an hour in a large repository. It keeps them and says how many; `metastack repo --proof` runs them again, and so does the run that moves a repository off 0.1.0.
+- `metastack update` fetches the newest Metastack and applies it to the machine. No repository changes, so there is nothing to commit or review.
+- `.metastack/manifest.json` records the repository's traits, the options turned on, the commit checks, each guardrail's command and proof, and the files of yours that setup wrote. It no longer records skills or files Metastack manages, because a repository has none.
+- A commit hook that runs the same tool as one of Metastack's checks no longer runs it twice: setup moves the step into the check or leaves the check to cover only what the hook doesn't.
+- Secret safety's setup marks a public value, such as a public RPC URL or a public contract address, as not sensitive in `.env.schema`, so the scan no longer refuses a file that quotes it.
+
+### Skills
+
+- Skills are installed once for the machine and linked into each coding agent's own skill folder. A repository no longer holds a copy, `skills-lock.json`, or links.
+- A skill of your own with the same name as one of Metastack's is left alone and named. An edited skill stops the run until you choose: `--take` Metastack's version, or `--keep` yours and Metastack stops installing it.
+- Every repository on the machine gets the same skills. Choose them with `metastack setup --packs`, `--add` and `--drop`.
+
+### Suggestions for your own files
+
+- In a repository set up by 0.1.0, ask your coding agent to set up Metastack again. It moves the repository over and lists what is left for you to clear.
+- Remove the pointer to `docs/agents/workflow.md` from your `AGENTS.md`, and any `.agents/`, `.claude/skills/` or `skills-lock.json` entries from tool ignore lists.
+- Tell teammates to install Metastack once on their own machine. A machine without it gets no commit checks from a repository; the quality gate in CI still runs.
 
 ## 0.1.0
 
