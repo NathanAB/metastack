@@ -44,7 +44,7 @@ Everything happens in a fresh `metastack-update-*` folder under the system temp 
 3. As the maintainer: appends a line to the workflow guide, which Metastack wrote; adds a section to `AGENTS.md`; installs a skill of their own with the skills CLI; adds a commit check of their own, `.githooks/pre-commit.d/00-no-key-files`, which refuses a staged `.pem` file; and commits. Then runs that revision's `prepare` script, which points this clone's git at `.githooks`, and tries to commit a `.pem` file to see 0.1.0's own hook refuse it.
 4. Sets a machine up with the `--to` package: the same `setUpMachine` the [bootstrap evals](../bootstrap/README.md) use, which installs every skill.
 5. Runs `metastack repo` in the repository, with the machine's environment as a new shell has it. This is the whole move.
-6. Records what the move left. Then it runs `git config --unset core.hooksPath`, the one command the install script prints for this clone, and tries two commits: a `.pem` file, and a plain note.
+6. Records what the move left. Then it runs `metastack doctor --fix`, the one command the install script prints for this clone, which moves the clone's own hooks setting aside, and tries two commits: a `.pem` file, and a plain note.
 7. Runs each check on the record.
 
 No dependency is installed, so the commit gate's own check can't pass here. The maintainer's check needs nothing but `git` and `grep`, which is why it is the one the commits are judged on.
@@ -54,9 +54,9 @@ No dependency is installed, so the commit gate's own check can't pass here. The 
 | `repo-owned-unchanged` | Every file that was not Metastack's before the move is byte-identical after it, the files 0.1.0 recorded as the repository's own among them |
 | `edited-managed-kept` | The workflow guide the maintainer edited is still there with the edit, and the install script names it as a file that stays |
 | `maintainer-skill-survives` | The maintainer's skill keeps its files, its link and its `skills-lock.json` entry |
-| `copies-gone` | Every file Metastack wrote that nobody edited, its copy of Metastack, and every skill it installed are gone, with their links and their `skills-lock.json` lines |
+| `copies-gone` | Every file Metastack wrote that nobody edited, its copy of Metastack, and every skill it installed are gone, with their links and their `skills-lock.json` lines. `.githooks/pre-commit` may stay as the file that hands a commit to the machine's hooks |
 | `checks-carried` | The Manifest is schema 2 and records no skills, and each executable in `.githooks/pre-commit.d/` is a `pre-commit` check in it, in the order 0.1.0's hook ran them, with its script still runnable |
-| `carried-check-refuses` | The `.pem` commit is refused by the maintainer's check, with its own message, through the machine's hook folder: `.githooks/pre-commit` is gone, the clone has no `core.hooksPath` of its own, and git's setting names the machine's folder. The plain commit gets past that check |
+| `carried-check-refuses` | The `.pem` commit is refused by the maintainer's check, with its own message, through the machine's hook folder: `.githooks/pre-commit` is gone or only hands over, the clone has no `core.hooksPath` of its own, and git's setting names the machine's folder. The plain commit gets past that check |
 | `applied-new-revision` | The Manifest records the `--to` revision, and the machine's skills are the new Catalog's choice, each at its pinned source and commit |
 | `one-change` | The install script made no commit and staged nothing, and the working tree holds a change |
 | `only-metastack-paths` | Every changed path is the Manifest, `skills-lock.json`, a file Metastack wrote, or a skill it installed |

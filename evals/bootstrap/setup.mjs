@@ -248,7 +248,9 @@ export function prepare({ sample, machine, tmp = os.tmpdir() }) {
 export function claudeArgs({ reply, sessionId, model, machine }) {
   const settings = {
     sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [machine.root] } },
-    permissions: { deny: [`Edit(/${machine.root}/**)`] },
+    // Reading a skill's own files, and the workflow guide, is what a maintainer allows the first time it is asked.
+    // With nobody to ask, `claude -p` refuses a read outside the repository unless a rule allows it.
+    permissions: { allow: ["Read(~/.claude/skills/**)", "Read(~/.agents/skills/**)", "Read(~/.metastack/**)", `Read(/${machine.root}/**)`], deny: [`Edit(/${machine.root}/**)`] },
   };
   return [
     "-p",

@@ -295,7 +295,14 @@ async function moveRepository({ from, to, oldPkg, root, say, run = spawn }) {
 
   // 7. The one thing the install script leaves to whoever runs it in this clone: this clone's own git setting,
   //    which it names with the command. Then the commits, in a shell as it is after the machine's setup.
-  if (/git config --unset core\.hooksPath/.test(moved.output)) step("git config --unset core.hooksPath, as the install script says", "git", ["config", "--unset", "core.hooksPath"]);
+  if (/metastack doctor --fix/.test(moved.output)) {
+    const fixed = exec("metastack", ["doctor", "--fix"]);
+    if (!/^\s*note\s+fixed: /m.test(fixed.output)) throw new Failure(`metastack doctor --fix, which the install script said to run, fixed nothing:\n${fixed.output.trim()}`);
+    say("metastack doctor --fix, as the install script says");
+  }
+  // The move leaves one file where 0.1.0's hook was, for a clone whose git settings still point at that folder.
+  const { HAND_OVER } = await import(pathToFileURL(path.join(to, "scripts", "layout.mjs")).href);
+  const handsOver = read(OLD_HOOK)?.toString() === HAND_OVER;
   const violating = tryCommit(OWN_CHECK.file);
   const control = tryCommit("NOTES.md");
   say(`after the move, a commit of ${OWN_CHECK.file} exited ${violating.status}, and one of NOTES.md exited ${control.status}`);
@@ -306,7 +313,7 @@ async function moveRepository({ from, to, oldPkg, root, say, run = spawn }) {
     own: { before: ownBefore, after: Object.fromEntries(Object.keys(ownBefore).map((p) => [p, all[p] ?? null])), named: Object.keys(old.files).filter((p) => old.files[p].kind === "repo-owned") },
     managedEdit: { path: WORKFLOW, edited, after: fp(WORKFLOW), output: moved.output },
     maintainerSkill: { ...maintainerSkill, lockAfter: lock()[OWN_SKILL], folderAfter: ownSkillFiles() },
-    gone: { files: unedited, skills: skillPaths, left: [...unedited, ...skillPaths].filter(exists), locked: metastackSkills.filter((n) => n in lock()) },
+    gone: { files: unedited, skills: skillPaths, left: [...unedited, ...skillPaths].filter((p) => exists(p) && !(p === OLD_HOOK && handsOver)), locked: metastackSkills.filter((n) => n in lock()) },
     manifest: {
       schemaBefore: old.schema,
       schemaAfter: after?.schema,
@@ -323,7 +330,7 @@ async function moveRepository({ from, to, oldPkg, root, say, run = spawn }) {
       hooksPath: quietGit("config", "--get", "core.hooksPath").trim(),
       machineHooks: skills.paths.hooks,
       ownHooksPath: quietGit("config", "--local", "--default", "", "--get", "core.hooksPath").trim(),
-      oldHook: exists(OLD_HOOK),
+      oldHook: exists(OLD_HOOK) && !handsOver,
     },
     applied: { revision: after?.revision, where: "the Manifest", installed: skills.installed, expected: skills.expected, lock: skills.lock },
     git: gitState,

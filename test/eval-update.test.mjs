@@ -189,7 +189,7 @@ test("carried-check-refuses fails when the commit goes through, is refused by so
   fails(run("carried-check-refuses", (s) => (s.proof.violating.output = "metastack: commit refused by the commit-gate check.\n")), /not by the 00-no-key-files check/);
   // The check's own message with no word from the machine's hook is 0.1.0's hook, or the script run by hand.
   fails(run("carried-check-refuses", (s) => (s.proof.violating.output = "A .pem file is staged. Keys stay out of git: unstage it.\n")), /not by the 00-no-key-files check/);
-  fails(run("carried-check-refuses", (s) => (s.proof.oldHook = true)), /\.githooks\/pre-commit is still there/);
+  fails(run("carried-check-refuses", (s) => (s.proof.oldHook = true)), /\.githooks\/pre-commit is still 0\.1\.0's hook/);
   fails(run("carried-check-refuses", (s) => (s.proof.ownHooksPath = ".githooks")), /own core\.hooksPath is still \.githooks/);
   fails(run("carried-check-refuses", (s) => (s.proof.hooksPath = "")), /default folder/);
   fails(run("carried-check-refuses", (s) => (s.proof.before = { status: 0, output: "" })), /nothing to carry/);

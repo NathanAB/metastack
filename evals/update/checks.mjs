@@ -45,13 +45,14 @@
  *     named: the ones the Manifest of 0.1.0 recorded as the repository's own.
  *   managedEdit: the file Metastack wrote that the maintainer edited; output: what the install script printed.
  *   gone: the files Metastack wrote and nobody edited, and the skill folders and links it installed; left: those
- *     still there after the move; locked: its skills still listed in the repository's skills-lock.json.
+ *     still there after the move, but for .githooks/pre-commit once it only hands over; locked: its skills still listed in the repository's skills-lock.json.
  *   manifest.scripts: each executable 0.1.0's hook ran from .githooks/pre-commit.d/, in the order it ran them;
  *     runnable: still there and executable after the move. checks: the new Manifest's `checks`.
  *   proof: commits tried with a file the check named `check` refuses (its script says `says`): `before` under
  *     0.1.0's own hook, `violating` and `control` (the same commit without that file) after the move.
  *     hooksPath: the hooks folder git uses in the repository after the move; machineHooks: the machine's;
- *     ownHooksPath: the repository's own core.hooksPath setting; oldHook: .githooks/pre-commit still exists.
+ *     ownHooksPath: the repository's own core.hooksPath setting; oldHook: .githooks/pre-commit is still 0.1.0's
+ *     hook, and not the file that hands a commit to the machine's hooks.
  *   git.changed: every path the move left changed against HEAD, staged or not, tracked or not.
  *   git.owned: the paths the move may change, a trailing "/" for a folder.
  * @typedef {{
@@ -148,7 +149,7 @@ export const CHECKS = [
   },
   {
     id: "copies-gone",
-    describe: "What 0.1.0 copied into the repository is gone: the files Metastack wrote that nobody edited, its copy of Metastack, and every skill it installed, with its links and its skills-lock.json lines",
+    describe: "What 0.1.0 copied into the repository is gone: the files Metastack wrote that nobody edited, its copy of Metastack, and every skill it installed, with its links and its skills-lock.json lines. Its hook may stay as the file that hands a commit to the machine's hooks",
     run: ({ gone }) => {
       if (gone.files.length === 0 || gone.skills.length === 0) return fail(`0.1.0 left ${gone.files.length} files and ${gone.skills.length} skill folders of Metastack's, so nothing was compared`);
       if (gone.left.length > 0) return fail(`still in the repository: ${gone.left.slice(0, 12).join(", ")}${gone.left.length > 12 ? `, and ${gone.left.length - 12} more` : ""}`);
@@ -175,11 +176,11 @@ export const CHECKS = [
   },
   {
     id: "carried-check-refuses",
-    describe: "A commit a carried check forbids is still refused, by that check, through the machine's hooks: 0.1.0's own hook is gone and git runs the machine's hook folder",
+    describe: "A commit a carried check forbids is still refused, by that check, through the machine's hooks: 0.1.0's own hook is gone, or only hands over, and git runs the machine's hook folder",
     run: ({ proof: p }) => {
       const refusedBy = (/** @type {Ran} */ r) => r.status !== 0 && r.output.includes(p.says) && new RegExp(`refused by the ${escapeRe(p.check)} check`).test(r.output);
       if (!refusedBy(p.before)) return fail(`under 0.1.0's own hook the ${p.check} check did not refuse the commit, so there was nothing to carry (exit ${p.before.status}): ${p.before.output.trim().slice(0, 200)}`);
-      if (p.oldHook) return fail(".githooks/pre-commit is still there, so the refusal could be 0.1.0's own hook's");
+      if (p.oldHook) return fail(".githooks/pre-commit is still 0.1.0's hook, so the refusal could be its own");
       if (p.ownHooksPath !== "") return fail(`the repository's own core.hooksPath is still ${p.ownHooksPath}`);
       if (p.hooksPath !== p.machineHooks) return fail(`git runs the hooks in ${p.hooksPath || "its default folder"}, not the machine's ${p.machineHooks}`);
       if (p.violating.committed || p.violating.status === 0) return fail(`after the move, the commit the ${p.check} check forbids went through`);

@@ -216,7 +216,7 @@ test("the agent reads the run's own user settings, nothing leaves the sandbox, a
   assert.equal(s.sandbox.enabled, true);
   assert.equal(s.sandbox.allowUnsandboxedCommands, false);
   assert.equal(s.sandbox.excludedCommands, undefined, "no command runs outside the sandbox: the machine is already set up");
-  assert.equal(s.permissions.allow, undefined);
+  assert.deepEqual(s.permissions.allow, ["Read(~/.claude/skills/**)", "Read(~/.agents/skills/**)", "Read(~/.metastack/**)", "Read(//work/machine/**)"], "reads only, of the skills and the guide");
   assert.deepEqual(s.sandbox.filesystem.denyWrite, ["/work/machine"]);
   assert.deepEqual(s.permissions.deny, ["Edit(//work/machine/**)"]);
   const resumed = claudeArgs({ reply: "go", sessionId: "s-1", model: "sonnet", machine: MACHINE });

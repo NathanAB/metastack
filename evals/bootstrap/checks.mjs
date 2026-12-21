@@ -244,6 +244,7 @@ const SESSION_FILES = {
     ".claude/shell-snapshots/", // the shell environment its Bash tool starts from
     ".claude/todos/", // the todo list of a session
     ".claude/plugins/synced/", // plugins it syncs on start (seen by the probe)
+    ".claude/plugins/.last_inuse_sweep", // when it last cleared unused plugins (Claude Code 2.1.310 writes it on start)
     ".claude/plugins/plugin-directory-cache-v2.json", // its cache of the plugin directory (seen in a full run)
     ".claude/skills/synced/", // skills it syncs on start (seen by the probe)
     ".claude/.cc-writes/", // empty folders it makes at start
