@@ -19,7 +19,7 @@
         "needs": [
           "poteto-mode"
         ],
-        "text": "2. **Build.** Planning hands off to building once the maintainer approves the tickets, or at once for work too small to plan. Building starts in poteto mode: load the `poteto-mode` skill and follow the playbook it matches, through opening the pull request."
+        "text": "2. **Build.** Planning hands off to building once the maintainer approves the tickets, or at once for work too small to plan. Building starts in poteto mode: load the `poteto-mode` skill before the first edit and follow the playbook it matches, through opening the pull request."
       },
       {
         "needs": [],

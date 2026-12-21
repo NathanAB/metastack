@@ -19,8 +19,8 @@ The planning skills own what to build and why. pstack owns how it is built and p
 
 ## Size the ceremony to the risk
 
-- **Small and bounded** (a typo, a dependency bump, a fix of a few lines in one place): make it inline in this session with its own checks. No spec, no ticket, no subagent, no fresh session.
-- **Bigger:** plan it, then build each ticket as "How work moves" says.
+- **Small and bounded** (a typo, a dependency bump, a few-line fix in one place): make it inline with its own checks. No spec, no ticket, no subagent, no fresh session.
+- **New behavior** (a function, an option), however small, is building: step 2 above. Plan first what is bigger.
 - **Critical:** a change touching money, secrets, access control or anything that can't be undone in production skips nothing: every check, review and approval stop runs, however small the diff.
 
 ## Design and checks
