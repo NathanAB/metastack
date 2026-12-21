@@ -1,6 +1,9 @@
 # Metastack changelog
 
-Newest revision first. The first `##` heading is the revision this copy of Metastack applies. `metastack update` prints every section above the revision this machine was set up at. Each section groups its entries under `### Files Metastack manages`, `### Skills` and, when there are any, `### Suggestions for your own files`, which are notes for files a repository owns and are never applied. `### Release checks` holds the line each release check printed when it passed. [RELEASING.md](../../RELEASING.md) says how to cut a release.
+Newest revision first. The first `##` heading is the revision this copy of Metastack applies. `metastack update` prints every section above the revision this machine was set up at. Each section groups its entries under `### Files Metastack manages`, `
+- The workflow guide now says that new behavior, however small, is built in poteto mode, and that only a typo, a dependency bump or a few-line fix is made inline. Before, an agent asked for one new function treated it as a quick fix and skipped poteto mode.
+
+### Skills` and, when there are any, `### Suggestions for your own files`, which are notes for files a repository owns and are never applied. `### Release checks` holds the line each release check printed when it passed. [RELEASING.md](../../RELEASING.md) says how to cut a release.
 
 ## 0.2.0
 
@@ -37,6 +40,12 @@ Metastack is installed once per machine. 0.1.0 copied the skills, the workflow g
 - In a repository set up by 0.1.0, ask your coding agent to set up Metastack again. It moves the repository over and lists what is left for you to clear.
 - Remove the pointer to `docs/agents/workflow.md` from your `AGENTS.md`, and any `.agents/`, `.claude/skills/` or `skills-lock.json` entries from tool ignore lists.
 - Tell teammates to install Metastack once on their own machine. A machine without it gets no commit checks from a repository; the quality gate in CI still runs.
+
+### Release checks
+
+- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content b920bdbdc9be.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content b920bdbdc9be.
+- Update check: from 54f339a (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, copies-gone, checks-carried, carried-check-refuses, applied-new-revision, one-change, only-metastack-paths; skill content b920bdbdc9be.
 
 ## 0.1.0
 
