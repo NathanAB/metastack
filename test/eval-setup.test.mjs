@@ -150,9 +150,9 @@ const PARENT = {
 
 const MACHINE = machineAt("/work/machine");
 
-test("the agent gets only the variables it needs: the run's HOME and TMPDIR, and the machine's Metastack folder, git config and command as a new shell has them", () => {
+test("the agent gets only the variables it needs: the run's HOME and TMPDIR, and the machine's Metastack folder and git config, and its command ahead of any other on PATH", () => {
   assert.deepEqual(agentEnv({ home: "/run/home", tmp: "/run/tmp", machine: MACHINE, parent: PARENT }), {
-    PATH: "/usr/bin:/bin:/work/machine/metastack/bin",
+    PATH: "/work/machine/metastack/bin:/usr/bin:/bin",
     HOME: "/run/home",
     METASTACK_HOME: "/work/machine/metastack",
     npm_config_cache: "/run/npm-cache",

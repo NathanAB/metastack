@@ -91,7 +91,9 @@ export function agentEnv({ home, tmp, machine, parent = process.env }) {
   const paths = machinePaths(machineEnv(machine, home));
   return {
     ...env,
-    PATH: [env.PATH, paths.bin].filter(Boolean).join(path.delimiter),
+    // The run's own command comes first: a machine that has Metastack installed has another `metastack` on its PATH,
+    // and a run that found that one would test the installed copy.
+    PATH: [paths.bin, env.PATH].filter(Boolean).join(path.delimiter),
     ...machineEnv(machine, home),
     // npm's cache goes to the run root's npm-cache, beside HOME, so a package
     // manager writes nothing in HOME (outside.mjs leaves that folder out).
