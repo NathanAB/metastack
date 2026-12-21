@@ -1,6 +1,6 @@
 import fs from "node:fs"
 
-// Secret safety's check, run by .githooks/pre-commit.d/secret-safety. Each path is quoted and
+// Secret safety's check, run by the secret-safety commit check in .metastack/manifest.json. Each path is quoted and
 // --no-glob keeps secretlint from reading one with brackets, like app/[id]/page.ts, as a pattern.
 export default {
   "*": (files) => [

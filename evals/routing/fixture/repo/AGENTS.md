@@ -6,9 +6,10 @@ Price helpers for the shop's checkout, in plain Node with no dependencies.
 
 Metastack's setup here is fitted to plain Node with `node --test`. Each guardrail turned on was proven in this repository.
 
+The skills, the workflow guide and the commit checks come from Metastack on your machine. On a machine without it, run `npx skills add NathanAB/metastack -g`, then `node ~/.agents/skills/metastack/scripts/metastack.mjs setup`.
+
 ## Where things are
 
-- [Workflow guide](docs/agents/workflow.md): read it before you start any change. Building starts in poteto mode; the guide says how much ceremony a change gets, which skill wins where two overlap, when to suggest a skill only the maintainer can start, and who approves what. Metastack replaces it on each Update, so change this file or the coding standards instead.
 - [Coding standards](docs/agents/coding-standards.md): the judgment calls a reviewer checks on every change.
 - `src/`: the price helpers. `test/`: their tests, run with `npm test`.
 
@@ -18,5 +19,4 @@ A rule a tool enforces names that tool. A rule nothing enforces yet says so.
 
 | Rule | What enforces it |
 | --- | --- |
-| A Metastack Managed File changes only through an Update | The Installer stops an Update on any Managed File edited since it was recorded, and shows the difference |
-| Commits and merges wait for the approval the workflow guide names | Nothing yet: the workflow guide states it |
+| Commits and merges wait for the approval Metastack's workflow guide names | Nothing yet: the workflow guide, which Metastack keeps on each machine it is set up on, states it |

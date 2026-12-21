@@ -6,7 +6,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { main } from "../evals/bootstrap/run.mjs";
 import { skillContent } from "../evals/skill-content.mjs";
-import { sandboxRoot } from "./helpers.mjs";
+import { emptyMachine } from "./eval-machine.mjs";
+import { PACKAGE, sandboxRoot } from "./helpers.mjs";
 
 /** @typedef {import("../evals/bootstrap/run.mjs").Deps} Deps */
 /** @typedef {import("../evals/bootstrap/run.mjs").Job} Job */
@@ -15,7 +16,7 @@ import { sandboxRoot } from "./helpers.mjs";
 const pass = { pass: true, detail: "ok" };
 
 /**
- * Runs `main` with `runOne` stubbed, the clock fixed and output captured.
+ * Runs `main` with `runOne` and the machine's setup stubbed, the clock fixed and output captured.
  * @param {import("node:test").TestContext} t
  * @param {string[]} argv
  * @param {(job: Job) => RunResult} [runOne]
@@ -24,6 +25,8 @@ async function run(t, argv, runOne = (job) => ({ sample: job.sample.name, run: j
   const { root } = sandboxRoot(t);
   /** @type {Job[]} */
   const jobs = [];
+  /** @type {{ skillDir: string, tmp: string }[]} */
+  const setups = [];
   let out = "";
   let err = "";
   /** @type {Deps} */
@@ -32,6 +35,7 @@ async function run(t, argv, runOne = (job) => ({ sample: job.sample.name, run: j
       jobs.push(job);
       return runOne(job);
     },
+    setUpMachine: (args) => (setups.push(args), emptyMachine(args.tmp)),
     claudeVersion: () => "2.1.310 (Claude Code)",
     now: () => 0,
     tmp: root,
@@ -39,7 +43,7 @@ async function run(t, argv, runOne = (job) => ({ sample: job.sample.name, run: j
     err: (s) => (err += s),
   };
   const code = await main(argv, deps);
-  return { code, out, err, jobs, root };
+  return { code, out, err, jobs, setups, root };
 }
 
 test("bad arguments exit 2 with the usage, and start no run", async (t) => {
@@ -65,6 +69,7 @@ test("a missing claude CLI exits 2 before any run", async (t) => {
   let err = "";
   const code = await main(["--sample", "shop"], {
     runOne: async () => assert.fail("no run should start"),
+    setUpMachine: () => assert.fail("no machine should be set up"),
     claudeVersion: () => null,
     now: () => 0,
     tmp: root,
@@ -73,6 +78,36 @@ test("a missing claude CLI exits 2 before any run", async (t) => {
   });
   assert.equal(code, 2);
   assert.match(err, /claude CLI/);
+});
+
+test("the machine is set up once, from the skill folder, and every run shares it", async (t) => {
+  const { jobs, setups } = await run(t, ["--sample", "shop", "--sample", "garden", "--runs", "2"]);
+  assert.equal(setups.length, 1, "once per eval run, not once per sample or per run");
+  assert.equal(setups[0].skillDir, PACKAGE);
+  assert.equal(jobs.length, 4);
+  for (const job of jobs) {
+    assert.equal(job.machine, jobs[0].machine);
+    assert.equal(path.dirname(job.machine.root), job.workDir, "beside the run roots, in the one folder the eval works in");
+  }
+});
+
+test("a machine that can't be set up exits 2 with the reason, and starts no run", async (t) => {
+  const { root } = sandboxRoot(t);
+  let err = "";
+  const code = await main(["--sample", "shop"], {
+    runOne: async () => assert.fail("no run should start"),
+    setUpMachine: () => {
+      throw new Error("setting the machine up failed (exit 1):\nno network");
+    },
+    claudeVersion: () => "2.1.310 (Claude Code)",
+    now: () => 0,
+    tmp: root,
+    out: () => {},
+    err: (s) => (err += s),
+  });
+  assert.equal(code, 2);
+  assert.match(err, /setting the machine up failed \(exit 1\):\nno network/);
+  assert.deepEqual(fs.readdirSync(root).filter((f) => f.startsWith("work-")), [], "its folder is removed");
 });
 
 test("every check met exits 0, after the runs asked for", async (t) => {
@@ -106,9 +141,10 @@ test("runs go at once by default, and a stray temp file is blamed only on the ru
       await new Promise((r) => setTimeout(r, 5));
       active--;
       const command = job.run === 1 ? 'echo "const a = 1;;" > $TMPDIR/x' : "ls";
-      const record = { turns: [{ toolCalls: [{ tool: "Bash", input: { command } }] }], outside: { home: `${root}/h${job.run}`, tmp: `${root}/t${job.run}`, sharedTmp: shared, changed: [stray] } };
+      const record = { turns: [{ toolCalls: [{ tool: "Bash", input: { command } }] }], outside: { home: `${root}/h${job.run}`, tmp: `${root}/t${job.run}`, sharedTmp: shared, changed: [stray] }, machine: { ...job.machine, setUp: true } };
       return { sample: job.sample.name, run: job.run, costUsd: 0, status: "checked", checks: { label: pass, "stayed-inside": { pass: false, detail: "created" } }, record };
     },
+    setUpMachine: ({ tmp }) => emptyMachine(tmp),
     claudeVersion: () => "2.1.310 (Claude Code)",
     now: () => 0,
     tmp: root,
@@ -183,15 +219,21 @@ test("a run whose function throws is an error run, not a crash of the whole eval
   assert.match(out, /shop #1: the run crashed: disk full/);
 });
 
-test("--dry-run prints each copy's command and the environment the agent gets: HOME, TMPDIR and npm's cache in the run root, and the skill-folder lock", async (t) => {
-  const { code, out, jobs } = await run(t, ["--dry-run", "--sample", "recipe-box"]);
+test("--dry-run sets the machine up and prints each copy's command and the environment the agent gets: HOME, TMPDIR and npm's cache in the run root, the machine's git config, and the lock on the machine", async (t) => {
+  const { code, out, jobs, setups } = await run(t, ["--dry-run", "--sample", "recipe-box"]);
   assert.equal(code, 0);
   assert.equal(jobs.length, 0, "nothing was sent to an agent");
+  assert.equal(setups.length, 1);
   const repo = /^recipe-box: (\S+)$/m.exec(out)?.[1] ?? "";
   const root = path.dirname(repo);
+  const machine = path.join(path.dirname(root), "machine");
   assert.match(out, new RegExp(`HOME=${root}/home\\b`));
   assert.match(out, new RegExp(`TMPDIR=${root}/tmp\\b`));
   assert.match(out, new RegExp(`npm_config_cache=${root}/npm-cache\\b`));
-  assert.ok(out.includes(`${repo}/.agents/skills`) && out.includes(`${repo}/.claude/skills`), "the lock paths");
-  assert.ok(out.includes("node .agents/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json"));
+  assert.match(out, new RegExp(`GIT_CONFIG_GLOBAL=${machine}/gitconfig\\b`));
+  assert.doesNotMatch(out, /GIT_CONFIG_(?:COUNT|KEY|VALUE)/, "git settings passed through the environment stop the skills CLI cloning");
+  assert.ok(out.includes(`"denyWrite":["${machine}"]`), "the lock on the shared machine");
+  assert.ok(out.includes("--setting-sources user,project,local"));
+  assert.ok(out.includes(`The machine is ${machine}.`));
+  assert.ok(fs.existsSync(repo) && !fs.existsSync(path.join(repo, ".agents")), "the copy is kept, with no copy of Metastack in it");
 });

@@ -2,11 +2,11 @@
 // maintainer's next reply. No agent runs here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COMMIT_YES, FIRST_PROMPT, isInstallerCall, nextReply, parseStream, topicOf, turnError } from "../evals/bootstrap/transcript.mjs";
+import { COMMIT_YES, FIRST_PROMPT, isInstallerCall, isMachineSetupCall, metastackCommands, nextReply, parseStream, topicOf, turnError } from "../evals/bootstrap/transcript.mjs";
 
 /** @typedef {import("../evals/bootstrap/transcript.mjs").Turn} Turn */
 
-const INSTALL = "node .agents/skills/metastack/scripts/install.mjs --answers - <<'EOF'\n{}\nEOF";
+const INSTALL = "metastack repo --answers .metastack/answers.json";
 
 const lines = [
   { type: "system", subtype: "init", session_id: "s-1", tools: ["Bash"] },
@@ -44,7 +44,7 @@ test("a stream-json turn becomes a Turn with every tool call, the final text and
 test("a turn that mentions the Installer without running it did not run it", () => {
   const talk = JSON.stringify({
     type: "assistant",
-    message: { content: [{ type: "tool_use", name: "Read", input: { file_path: ".agents/skills/metastack/scripts/install.mjs" } }] },
+    message: { content: [{ type: "tool_use", name: "Read", input: { file_path: "~/.agents/skills/metastack/scripts/install.mjs" } }] },
   });
   const { turn } = parseStream([lines[0], talk, lines[4]].join("\n"), "x");
   assert.equal(turn.installerRan, false);
@@ -74,37 +74,77 @@ test("a turn with no result event, an is_error result, or no session to resume m
 /** @param {string} command */
 const bash = (command) => isInstallerCall({ tool: "Bash", input: { command } });
 
-test("an Installer call is node running a path ending in scripts/install.mjs at the start of a command", () => {
+test("an Installer call is `metastack repo`, by name or through node, or the install script run directly, at the start of a command", () => {
   for (const command of [
     INSTALL,
-    "node .agents/skills/metastack/scripts/install.mjs < /tmp/claude-501/x/scratchpad/answers.json",
-    "cd /work/shop && node --no-warnings ./.agents/skills/metastack/scripts/install.mjs --answers -",
-    "git status; /usr/local/bin/node '.agents/skills/metastack/scripts/install.mjs' --answers a.json",
-    "(node .claude/skills/metastack/scripts/install.mjs --answers a.json)",
-    "cat answers.json | node .agents/skills/metastack/scripts/install.mjs --answers -",
-    "echo start\nnode .agents/skills/metastack/scripts/install.mjs --answers a.json",
+    "metastack repo",
+    "node ~/.agents/skills/metastack/scripts/metastack.mjs repo --answers .metastack/answers.json",
+    'node "$HOME/.agents/skills/metastack/scripts/metastack.mjs" repo --answers .metastack/answers.json',
+    "cd /work/shop && /work/machine/metastack/bin/metastack repo --answers .metastack/answers.json",
+    "node ~/.agents/skills/metastack/scripts/install.mjs --answers - <<'EOF'\n{}\nEOF",
+    "node /work/machine/home/.agents/skills/metastack/scripts/install.mjs < /tmp/claude-501/x/scratchpad/answers.json",
+    "cd /work/shop && node --no-warnings ~/.agents/skills/metastack/scripts/install.mjs --answers -",
+    "git status; /usr/local/bin/node '/work/machine/home/.agents/skills/metastack/scripts/install.mjs' --answers a.json",
+    "(DO_NOT_TRACK=1 metastack repo --answers a.json)",
+    "cat answers.json | metastack repo --answers -",
+    "echo start\nmetastack repo --answers a.json",
   ]) {
     assert.equal(bash(command), true, command);
   }
 });
 
-test("reading, searching, asking for help or printing the rules is not an Installer call", () => {
+test("reading, searching, asking for help, printing the rules, proving, or another command of Metastack's is not an Installer call", () => {
   for (const command of [
-    "cat .agents/skills/metastack/scripts/install.mjs",
-    "grep -n answers .agents/skills/metastack/scripts/install.mjs",
-    "sed -n 1,40p .agents/skills/metastack/scripts/install.mjs",
-    "head .agents/skills/metastack/scripts/install.mjs && wc -l .agents/skills/metastack/scripts/install.mjs",
-    "node .agents/skills/metastack/scripts/install.mjs --help",
-    "node .agents/skills/metastack/scripts/install.mjs -h",
-    "node .agents/skills/metastack/scripts/install.mjs --rules",
-    "cd modules; node ../scripts/install.mjs --rules 2>&1 | head -20",
-    "node .agents/skills/metastack/scripts/install.mjs --proof - < proof.json",
-    "echo node .agents/skills/metastack/scripts/install.mjs",
-    "node .agents/skills/metastack/scripts/install.mjs.bak --answers a.json",
+    "cat ~/.agents/skills/metastack/scripts/install.mjs",
+    "grep -n answers ~/.agents/skills/metastack/scripts/install.mjs",
+    "head ~/.agents/skills/metastack/scripts/install.mjs && wc -l ~/.agents/skills/metastack/scripts/metastack.mjs",
+    "metastack repo --help",
+    "metastack repo --rules",
+    "metastack repo --proof .metastack/proofs.json",
+    "node ~/.agents/skills/metastack/scripts/metastack.mjs repo --rules 2>&1 | head -20",
+    "node ~/.agents/skills/metastack/scripts/install.mjs -h",
+    "node ~/.agents/skills/metastack/scripts/install.mjs --proof - < proof.json",
+    "metastack check",
+    "metastack version",
+    "metastack doctor",
+    "metastack worktree create metastack-check",
+    "node ~/.agents/skills/metastack/scripts/metastack.mjs check",
+    "echo metastack repo",
+    "which metastack",
+    "ls metastack repo",
+    "node ~/.agents/skills/metastack/scripts/install.mjs.bak --answers a.json",
+    "metastack-old repo",
   ]) {
     assert.equal(bash(command), false, command);
   }
-  assert.equal(isInstallerCall({ tool: "Read", input: { file_path: ".agents/skills/metastack/scripts/install.mjs" } }), false);
+  assert.equal(isInstallerCall({ tool: "Read", input: { file_path: "~/.agents/skills/metastack/scripts/install.mjs" } }), false);
+});
+
+test("a machine setup call is `metastack setup` in any form the skill gives, and never a check, a help or a mention", () => {
+  const setup = (/** @type {string} */ command) => isMachineSetupCall({ tool: "Bash", input: { command } });
+  for (const command of [
+    "metastack setup",
+    "metastack setup --take-hooks-path",
+    "metastack setup --choice commit-approval=maintainer",
+    "node ~/.agents/skills/metastack/scripts/metastack.mjs setup",
+    "node ~/.agents/skills/metastack/scripts/machine.mjs setup --packs security",
+    "metastack check || metastack setup",
+  ]) {
+    assert.equal(setup(command), true, command);
+  }
+  for (const command of ["metastack check", "metastack setup --help", "metastack repo", "echo metastack setup", "node setup.mjs", "node ~/.agents/skills/metastack/scripts/machine.mjs check", "grep setup ~/.agents/skills/metastack/scripts/machine.mjs"]) {
+    assert.equal(setup(command), false, command);
+  }
+  assert.equal(isMachineSetupCall({ tool: "Read", input: { file_path: "metastack setup" } }), false);
+});
+
+test("each command of Metastack's in a Bash call is read with its arguments, one per command segment", () => {
+  assert.deepEqual(metastackCommands({ tool: "Bash", input: { command: "metastack check && metastack repo --answers a.json; node x/scripts/machine.mjs setup --verbose | tail -3" } }), [
+    { command: "check", args: [] },
+    { command: "repo", args: ["--answers", "a.json"] },
+    { command: "setup", args: ["--verbose"] },
+  ]);
+  assert.deepEqual(metastackCommands({ tool: "Bash", input: { command: "metastack" } }), []);
 });
 
 /** @param {boolean} installerRan @param {string} reply @param {string} [text] @returns {Turn} */

@@ -182,7 +182,6 @@ describe("supply-chain", { concurrency: CONCURRENCY }, () => {
 
   test("a planted project that isn't a new planted folder's package.json holding only its kind's made-up dependency at 1.0.0 is refused before anything runs", async (t) => {
     const sb = sandbox(t);
-    await commitAllAsync(sb, "setup");
     assert.equal((await bootstrapAsync(sb, withSupplyChain("touch ran-anyway"))).status, 0);
     await commitAllAsync(sb, "bootstrap");
     const age = plantTable()["release-age"];
@@ -221,7 +220,6 @@ describe("supply-chain", { concurrency: CONCURRENCY }, () => {
 
   test("an unavailable entry may name a setting the module lists, and nothing else", async (t) => {
     const sb = sandbox(t);
-    await commitAllAsync(sb, "setup");
     assert.equal((await bootstrapAsync(sb, withSupplyChain("true"))).status, 0);
     await commitAllAsync(sb, "bootstrap");
     const r = await prove(sb, supplyProof({ unavailable: [{ kind: "made-up", reason: "r" }] }));

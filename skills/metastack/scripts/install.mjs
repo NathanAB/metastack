@@ -1,21 +1,25 @@
 #!/usr/bin/env node
-// The Metastack Installer: writes the Metastack Managed Files into this
-// repository, records them in the Manifest, and on an Update replaces them,
-// but never overwrites a file someone edited. It holds no judgment: the same
-// inputs always produce the same files. It never leaves a commit or a staged
-// change behind, and never touches a path outside the repository.
+// The Metastack Installer: records one repository's setup in its Manifest and
+// proves each Guardrail. It runs from the machine's one copy of Metastack, on
+// the repository the working directory is in. It holds no judgment: the same
+// inputs always give the same Manifest. It writes only inside the repository,
+// never to the machine, and never leaves a commit or a staged change behind.
 //
-//   node <skill folder>/scripts/install.mjs [--answers - | --answers <file>] [--take <path>]... [--keep <path>]...
+//   node <skill folder>/scripts/install.mjs [--answers - | --answers <file>]
 //   node <skill folder>/scripts/install.mjs --proof [- | <file>]
 //   node <skill folder>/scripts/install.mjs --rules
 //
 // --answers - reads the Bootstrap Skill's interview answers as one JSON object
 // on stdin; --answers <file> reads them from a file inside the repository and
-// deletes it, so it never counts as uncommitted work or lands in the commit: { traits: { repository, packages }, choices?, repoOwned?, modules?, commands?, skills? }.
-// skills is the maintainer's change to the recommended Upstream Skills; the workflow guide lists the user-only ones installed.
-// commands gives the command of each enabled Guardrail that runs a command, such as the quality gate.
+// deletes it, so it never counts as uncommitted work or lands in the commit:
+// { traits: { repository, packages }, modules?, choices?, commands?, checks?, repoOwned? }.
 // modules names the Metastack Modules to enable besides core; a module the
 // Manifest records and the answers leave out is turned off.
+// commands gives the command of each enabled Guardrail that runs a command, such as the quality gate.
+// checks gives what each git hook runs here, by hook name: [{ name, run, fix? }]. The Hook Dispatcher
+// reads them from the Manifest of the checkout a commit is made in. A commit Guardrail's check carries
+// its module's name, under "pre-commit". Without checks in the answers, the recorded ones stay.
+// repoOwned names the Repo-owned Files the bootstrap wrote, so turning a module off can name what it left.
 //
 // --proof - reads one Guardrail Proof as JSON on stdin, or a list of them proven in
 // order: what to plant for each kind. --proof <file> reads the same from
@@ -27,15 +31,19 @@
 // plant, and records the result in the Manifest's proofs. A commit Guardrail must then
 // let a harmless commit through. A refused proof removes any
 // earlier one for that Guardrail. --proof with no stdin replays every recorded Proof
-// and drops each one that no longer blocks; an Update does the same at its end.
+// and drops each one that no longer blocks; a run with or without answers does the same at its end.
 // Each run of the Guardrail gets METASTACK_PROOF_TIMEOUT seconds (600 by default).
+// A commit Guardrail is proven only where git runs the machine's Hook Folder: that is how its check is reached.
 //
 // --rules prints the root map's "Rules and what enforces them" rows for the
 // enabled modules, leaving out each Guardrail with no Guardrail Proof. It writes nothing.
 //
-// Exit codes: 0 done, 1 error, 2 uncommitted changes, 3 edited files need a choice.
+// A Manifest of schema 1 is the per-repository layout of 0.1.0. A run with or without answers moves
+// the repository off it: see "Moving a repository off the layout of 0.1.0" below.
+//
+// Exit codes: 0 done, 1 error, 2 uncommitted changes.
 
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -44,15 +52,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { takeAnswersFile } from "./answers-file.mjs";
-import { guideBlocks } from "./guide.mjs";
-import { Exit, assertInside, readManifest } from "./skills.mjs";
+import { Exit, HAND_OVER, HOOKS, MANIFEST, SCHEMA, SELF, checkout, effectiveHooksPath, git, machinePaths, ownHooks, readTreeManifest, samePath } from "./layout.mjs";
+import { assertInside } from "./skills.mjs";
 
-const MANIFEST = ".metastack/manifest.json";
 const DEFAULT_MODULES = ["core"];
-const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path>]... [--keep <path>]...  |  --proof [- | <file>]  |  --rules";
+const USAGE = "usage: install.mjs [--answers - | --answers <file>]  |  --proof [- | <file>]  |  --rules";
+/** Who approves a commit and a merge: a repository's choices in 0.1.0, the machine's now. Answers written for 0.1.0 still carry them. */
+const MACHINE_CHOICES = ["commit-approval", "merge-approval"];
+/** The hook a commit Guardrail's check runs in. */
+const COMMIT_HOOK = "pre-commit";
+const CHECK_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
 /**
- * @typedef {{ kind: "managed", module: string, fingerprint: string } | { kind: "repo-owned", module: string }} Entry
  * @typedef {{ language: string, runtime: string | null, ui: null | { bundler?: string, components?: string, [key: string]: unknown }, [key: string]: unknown }} Package
  * @typedef {{ repository: { remote: string | null, [key: string]: unknown }, packages: Record<string, Package> }} Traits
  * @typedef {{ kind: string, file: string, planted: string, fix: string, exitCode: number, output: string }} Violation
@@ -64,40 +75,25 @@ const USAGE = "usage: install.mjs [--answers - | --answers <file>] [--take <path
  *   settings: protections a tool's setting gives, which a Proof can list as unavailable but never plants; with evidence, --rules lists one only while the repository's files show it.
  *   For an install Guardrail: fixtures, the made-up package each kind's plant depends on; config, the settings files copied into the planted project;
  *   packageFields, by the repository's package manager trait, the root package.json fields that must be set and are copied into each plant.
- * @typedef {{ name: string, question: string, default: string, requires?: string[], leftover?: string, sharedFiles?: Record<string, string[]>, guardrail?: GuardrailSpec }} ModuleDef
- *   sharedFiles: Managed Files another module ships that this one needs too, by that module's name; the owner writes them when both are on
+ * @typedef {{ name: string, question: string, default: string, requires?: string[], leftover?: string, guardrail?: GuardrailSpec }} ModuleDef
  * @typedef {GuardrailSpec & { name: string }} GuardrailDef
  * @typedef {{ kind: string, file: string, planted: string, fix: string }} Plant
  * @typedef {{ kind: string, file: string, head: string | null, dirs: string[], group?: number, tree?: string, stash?: string[] }} Planting   a Proof in progress; group: its Guardrail run's process group; tree: an install Proof's planted folder, removed whole; stash: the stash entries there before it
- * @typedef {{ schema: 1, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, commands?: Record<string, string>, files: Record<string, Entry>, proofs?: Record<string, Proof>, [key: string]: unknown }} Manifest
- * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[], modules: string[] | null, commands: Record<string, string> | null, skills: { packs?: string[], add?: string[], drop?: string[] } | null }} Answers
+ * @typedef {{ name: string, run: string, fix?: string }} Check   run: a shell command, run from the checkout's root; fix: what the committer does when it fails
+ * @typedef {Record<string, Check[]>} Checks   by git hook name, each list in the order it runs
+ * @typedef {{ schema: 2, revision: string, modules: string[], environment?: string, traits?: Traits, choices?: Record<string, string>, commands?: Record<string, string>, checks?: Checks, files: Record<string, string>, proofs?: Record<string, Proof>, [key: string]: unknown }} Manifest
+ *   files: each Repo-owned File a bootstrap wrote, and the module it came with
+ * @typedef {{ traits: Traits, choices: Record<string, string>, repoOwned: string[], modules: string[] | null, commands: Record<string, string> | null, checks: Checks | null }} Answers
  * @typedef {Map<string, { module: string, default: string, values: Record<string, string> }>} ChoiceDefs
- * @typedef {{ path: string, module: string, source: string }} Source   one file a module ships
- * @typedef {Source & { bytes: Buffer }} Desired   that file rendered from the recorded choices
- * @typedef {"write" | "replace" | "unchanged" | "keep" | "left-alone" | "conflict"} Action
- * @typedef {Desired & { action: Action, from?: string }} Step   from: the name an earlier revision gave the file, when it is still there
- * @typedef {{ path: string, module: string, action: "remove" | "gone" | "edited" | "repo-owned" }} Removal
  */
 
-
 /** @param {Buffer} bytes */
-// A file Metastack manages that an earlier revision wrote under another name: the name now, then the name before.
-// The maintainer's copy is found under the old name, judged there, and moved only when Metastack's version replaces it.
-const RENAMED = /** @type {Record<string, string>} */ ({ "docs/agents/workflow.md": "docs/agents/WORKFLOW.md" });
-
 const fingerprint = (bytes) => "sha256:" + createHash("sha256").update(bytes).digest("hex");
-
-/** @param {string[]} args @param {string} cwd @param {string} [input] */
-function git(args, cwd, input, env = process.env) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8", input, env });
-  if (r.error) throw new Exit(1, `could not run git: ${r.error.message}`);
-  return r;
-}
 
 /** @param {string[]} argv */
 function parseArgs(argv) {
-  /** @type {{ take: Set<string>, keep: Set<string>, answers: string | null, answersFile: string | null, proof: string | null, proofFile: string | null, rules: boolean }} */
-  const opts = { take: new Set(), keep: new Set(), answers: null, answersFile: null, proof: null, proofFile: null, rules: false };
+  /** @type {{ answers: string | null, answersFile: string | null, proof: string | null, proofFile: string | null, rules: boolean }} */
+  const opts = { answers: null, answersFile: null, proof: null, proofFile: null, rules: false };
   let stdinUsed = false;
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
@@ -118,20 +114,15 @@ function parseArgs(argv) {
       opts[flag === "--answers" ? "answers" : "proof"] = fs.readFileSync(0, "utf8");
     } else if (flag === "--answers" && value && value !== "-" && opts.answers === null && opts.answersFile === null) {
       opts.answersFile = value;
-    } else if ((flag !== "--take" && flag !== "--keep") || !value) {
-      throw new Exit(1, `${USAGE}  (got ${JSON.stringify(flag)})`);
     } else {
-      opts[flag === "--take" ? "take" : "keep"].add(path.posix.normalize(value.replaceAll("\\", "/")));
+      throw new Exit(1, `${USAGE}  (got ${JSON.stringify(flag)})`);
     }
     i++;
   }
-  for (const p of opts.take) {
-    if (opts.keep.has(p)) throw new Exit(1, `${p} is named in both --take and --keep; choose one.`);
-  }
   const modes = [opts.proof !== null && "--proof", opts.rules && "--rules"].filter(Boolean);
-  const others = [(opts.answers !== null || opts.answersFile !== null) && "--answers", opts.take.size > 0 && "--take", opts.keep.size > 0 && "--keep"].filter(Boolean);
-  if (modes.length > 1 || (modes.length === 1 && others.length > 0)) {
-    throw new Exit(1, `${modes[0]} runs on its own; it can't be combined with ${[...modes.slice(1), ...others].join(", ")}.\n${USAGE}`);
+  const withAnswers = opts.answers !== null || opts.answersFile !== null;
+  if (modes.length > 1 || (modes.length === 1 && withAnswers)) {
+    throw new Exit(1, `${modes[0]} runs on its own; it can't be combined with ${[...modes.slice(1), ...(withAnswers ? ["--answers"] : [])].join(", ")}.\n${USAGE}`);
   }
   return opts;
 }
@@ -217,6 +208,44 @@ function validateTraits(traits) {
   return /** @type {Traits} */ (traits);
 }
 
+/**
+ * Checks what each git hook runs here, from the answers or the Manifest. A hook the machine's Hook Folder
+ * doesn't answer would never run its checks, so only those hooks are taken. Hooks come back in name
+ * order and each hook's checks in the order given, which is the order they run in.
+ * @param {unknown} raw @param {string} where the answers or the Manifest, for a message
+ * @returns {Checks}
+ */
+function validateChecks(raw, where) {
+  if (!isObject(raw)) throw new Exit(1, `checks in ${where} must map each git hook, such as "${COMMIT_HOOK}", to a list of { name, run, fix }.`);
+  /** @type {Checks} */
+  const out = {};
+  for (const hook of Object.keys(raw).sort()) {
+    const list = raw[hook];
+    if (!HOOKS.includes(hook)) throw new Exit(1, `checks in ${where} names ${JSON.stringify(hook)}, which isn't a git hook Metastack runs; it runs ${HOOKS.join(", ")}.`);
+    if (!Array.isArray(list)) throw new Exit(1, `checks[${JSON.stringify(hook)}] in ${where} must be a list of { name, run, fix }.`);
+    /** @type {Set<string>} */
+    const names = new Set();
+    const checks = list.map((c, i) => {
+      const at = `checks[${JSON.stringify(hook)}][${i}] in ${where}`;
+      if (!isObject(c)) throw new Exit(1, `${at} must be { name, run, fix }.`);
+      const extra = Object.keys(c).filter((k) => !["name", "run", "fix"].includes(k));
+      if (extra.length > 0) throw new Exit(1, `${at} may hold only name, run and fix; it also holds ${extra.join(", ")}.`);
+      if (typeof c.name !== "string" || !CHECK_NAME.test(c.name)) {
+        throw new Exit(1, `${at} needs a name of lowercase letters, digits and "-", such as "commit-gate"; got ${JSON.stringify(c.name)}.`);
+      }
+      if (names.has(c.name)) throw new Exit(1, `checks[${JSON.stringify(hook)}] in ${where} names "${c.name}" twice; each check of a hook has its own name.`);
+      names.add(c.name);
+      if (typeof c.run !== "string" || !c.run.trim()) throw new Exit(1, `${at} ("${c.name}") needs run: the command to run from the repository's root.`);
+      if (c.fix !== undefined && (typeof c.fix !== "string" || !c.fix.trim())) {
+        throw new Exit(1, `${at} ("${c.name}") has an empty fix; say what the committer does when the check fails, or leave fix out.`);
+      }
+      return { name: c.name, run: c.run, ...(c.fix === undefined ? {} : { fix: c.fix }) };
+    });
+    if (checks.length > 0) out[hook] = checks;
+  }
+  return out;
+}
+
 /** Parses the --answers JSON; choice names and Repo-owned paths are checked later, against the modules. */
 function parseAnswers(/** @type {string} */ raw) {
   let a;
@@ -242,9 +271,8 @@ function parseAnswers(/** @type {string} */ raw) {
   if (commands !== null && (!isObject(commands) || Object.values(commands).some((c) => typeof c !== "string"))) {
     throw new Exit(1, "commands must map each guardrail module to the command that runs it.");
   }
-  const skills = a.skills ?? null;
-  if (skills !== null && !isObject(skills)) throw new Exit(1, "skills must be one object: { packs, add, drop }.");
-  return /** @type {Answers} */ ({ traits: validateTraits(a.traits), choices, repoOwned, modules, commands, skills });
+  const checks = a.checks === undefined || a.checks === null ? null : validateChecks(a.checks, "the answers");
+  return /** @type {Answers} */ ({ traits: validateTraits(a.traits), choices, repoOwned, modules, commands, checks });
 }
 
 /** @param {Traits} traits */
@@ -257,7 +285,7 @@ function environmentOf(traits) {
   return tested ? "Tested Environment" : "Adapted Engineering System";
 }
 
-/** Every choice the enabled modules define, from each module's optional choices.json. */
+/** Every choice a repository makes for its enabled modules, from each module's optional choices.json. */
 function readChoiceDefs(/** @type {string} */ pkg, /** @type {string[]} */ modules) {
   /** @type {ChoiceDefs} */
   const defs = new Map();
@@ -265,6 +293,7 @@ function readChoiceDefs(/** @type {string} */ pkg, /** @type {string[]} */ modul
     const file = path.join(pkg, "modules", module, "choices.json");
     if (!fs.existsSync(file)) continue;
     for (const [name, def] of Object.entries(JSON.parse(fs.readFileSync(file, "utf8")))) {
+      if (MACHINE_CHOICES.includes(name)) continue;
       const other = defs.get(name);
       if (other) throw new Exit(1, `modules "${other.module}" and "${module}" both define the choice "${name}".`);
       defs.set(name, { module, default: def.default, values: def.values });
@@ -282,7 +311,7 @@ function readChoiceDefs(/** @type {string} */ pkg, /** @type {string[]} */ modul
 function resolveChoices(defs, stored, given) {
   for (const [name, value] of Object.entries(given)) {
     const def = defs.get(name);
-    if (!def) throw new Exit(1, `there is no choice named "${name}"; the choices are ${[...defs.keys()].join(", ")}.`);
+    if (!def) throw new Exit(1, `there is no choice named "${name}"${defs.size > 0 ? `; the choices are ${[...defs.keys()].join(", ")}` : " for the options turned on"}.`);
     if (!Object.hasOwn(def.values, value)) {
       throw new Exit(1, `the choice "${name}" has no value "${value}"; it offers ${Object.keys(def.values).join(", ")}.`);
     }
@@ -304,31 +333,10 @@ function resolveChoices(defs, stored, given) {
 }
 
 /**
- * A module source with each block line (`{{metastack:<block>}}` and a blank line) replaced by
- * that block's text, each other block marker by its text, then each {{metastack:<name>}} replaced by the recorded choice's text.
- * The blocks: "sections", the enabled modules' sections, and those of guide.mjs.
- * @param {Buffer} source @param {ChoiceDefs} defs @param {Record<string, string>} choices @param {Record<string, string>} blocks
+ * Checks each Repo-owned path the answers name and records it under the first enabled module that ships a starter for it.
+ * @param {string} repo @param {string} pkg @param {string[]} modules @param {string[]} paths @param {Record<string, string>} files
  */
-function render(source, defs, choices, blocks) {
-  const text = source.toString("utf8");
-  if (!text.includes("{{metastack:")) return source;
-  return Buffer.from(
-    text
-      .replace(/^\{\{metastack:([^}]*)\}\}\n\n/gm, (line, name) => (Object.hasOwn(blocks, name) ? blocks[name] : line))
-      .replace(/\{\{metastack:([^}]*)\}\}/g, (_, name) => {
-        if (Object.hasOwn(blocks, name)) return blocks[name];
-        const def = defs.get(name);
-        if (!def) throw new Exit(1, `a file Metastack manages names the choice "${name}", which no enabled module defines.`);
-        return def.values[choices[name]];
-      }),
-  );
-}
-
-/**
- * Checks each Repo-owned path the answers name and records it.
- * @param {string} repo @param {string} pkg @param {string[]} modules @param {string[]} paths @param {Desired[]} desired @param {Record<string, Entry>} files
- */
-function recordRepoOwned(repo, pkg, modules, paths, desired, files) {
+function recordRepoOwned(repo, pkg, modules, paths, files) {
   for (const raw of paths) {
     const p = raw.replaceAll("\\", "/");
     if (path.posix.isAbsolute(p) || path.win32.isAbsolute(raw) || p.split("/").includes("..")) {
@@ -336,65 +344,23 @@ function recordRepoOwned(repo, pkg, modules, paths, desired, files) {
     }
     const rel = path.posix.normalize(p);
     assertInside(repo, rel);
-    const shipped = desired.find((d) => d.path === rel);
-    if (shipped) throw new Exit(1, `${rel} can't be one of your own files: module "${shipped.module}" ships it.`);
-    if (files[rel]?.kind === "managed") throw new Exit(1, `${rel} can't be one of your own files: ${MANIFEST} records it as a file Metastack manages.`);
-    files[rel] ??= { kind: "repo-owned", module: modules.find((m) => fs.existsSync(path.join(pkg, "modules", m, "repo-owned", rel))) ?? "core" };
+    if (rel === MANIFEST) throw new Exit(1, `${rel} can't be one of your own files: the install script writes it.`);
+    files[rel] ??= modules.find((m) => fs.existsSync(path.join(pkg, "modules", m, "repo-owned", rel))) ?? "core";
   }
 }
 
-/** Dirty paths, minus the skills CLI's own install of this package. */
-function dirtyPaths(/** @type {string} */ repo, /** @type {string} */ pkgName) {
+function dirtyPaths(/** @type {string} */ repo) {
   const r = git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], repo);
   if (r.status !== 0) throw new Exit(1, `git status failed: ${r.stderr.trim()}`);
-  const ownInstall = new RegExp(`(^|/)skills/${pkgName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|$)`);
   const fields = r.stdout.split("\0");
   const dirty = [];
   for (let i = 0; i < fields.length; i++) {
     const entry = fields[i];
     if (!entry) continue;
-    const file = entry.slice(3);
     if (/^[RC]/.test(entry)) i++; // renames and copies carry the old path next
-    if (file !== "skills-lock.json" && !ownInstall.test(file)) dirty.push(file);
+    dirty.push(entry.slice(3));
   }
   return dirty;
-}
-
-/** Every file the enabled modules ship, by repo path. */
-function desiredFiles(/** @type {string} */ pkg, /** @type {string[]} */ modules) {
-  /** @type {Map<string, Source>} */
-  const out = new Map();
-  for (const module of modules) {
-    if (!isModule(pkg, module)) {
-      throw new Exit(
-        1,
-        `${MANIFEST} enables module ${JSON.stringify(module)}, which this Metastack revision doesn't ship; it offers ${offeredModules(pkg).join(", ")}.`,
-      );
-    }
-    const root = path.join(pkg, "modules", module, "files");
-    if (!fs.existsSync(root)) continue;
-    for (const rel of fs.readdirSync(root, { recursive: true, encoding: "utf8" })) {
-      const source = path.join(root, rel);
-      if (!fs.statSync(source).isFile()) continue;
-      const p = rel.split(path.sep).join("/");
-      const other = out.get(p);
-      if (other) throw new Exit(1, `modules "${other.module}" and "${module}" both ship ${p}.`);
-      out.set(p, { path: p, module, source });
-    }
-  }
-  // A shared file is written by its owner when the owner is on, else by the first module that shares it.
-  for (const module of modules) {
-    for (const [owner, paths] of Object.entries(readModuleDef(pkg, module)?.sharedFiles ?? {})) {
-      for (const p of paths) {
-        const source = path.join(pkg, "modules", owner, "files", p);
-        if (!isModule(pkg, owner) || !fs.existsSync(source)) throw new Exit(1, `module "${module}" shares ${p} from module "${owner}", which doesn't ship it.`);
-        const other = out.get(p);
-        if (other && other.source !== source) throw new Exit(1, `modules "${other.module}" and "${module}" both ship ${p}.`);
-        if (!other) out.set(p, { path: p, module, source });
-      }
-    }
-  }
-  return [...out.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
 /** @param {string} pkg */
@@ -405,15 +371,6 @@ const offeredModules = (pkg) =>
     .map((d) => d.name)
     .sort();
 
-/** The workflow guide sections of the enabled modules, in Manifest order, each ending in a blank line. */
-function moduleSections(/** @type {string} */ pkg, /** @type {string[]} */ modules) {
-  return modules
-    .map((m) => path.join(pkg, "modules", m, "workflow.md"))
-    .filter((file) => fs.existsSync(file))
-    .map((file) => fs.readFileSync(file, "utf8").trimEnd() + "\n\n")
-    .join("");
-}
-
 /** @param {string} pkg @param {string} name */
 const isModule = (pkg, name) =>
   /^[a-z0-9][a-z0-9-]*$/.test(name) &&
@@ -423,7 +380,15 @@ const isModule = (pkg, name) =>
  * @param {string} pkg @param {Manifest | null} manifest @param {Answers | null} answers
  */
 function resolveModules(pkg, manifest, answers) {
-  if (!answers?.modules) return manifest?.modules ?? DEFAULT_MODULES;
+  if (!answers?.modules) {
+    const modules = manifest?.modules ?? DEFAULT_MODULES;
+    for (const m of modules) {
+      if (!isModule(pkg, m)) {
+        throw new Exit(1, `${MANIFEST} enables module ${JSON.stringify(m)}, which this Metastack revision doesn't ship; it offers ${offeredModules(pkg).join(", ")}.`);
+      }
+    }
+    return modules;
+  }
   for (const m of answers.modules) {
     if (!isModule(pkg, m)) {
       throw new Exit(1, `there is no module named ${JSON.stringify(m)}; the modules on offer are ${offeredModules(pkg).join(", ")}.`);
@@ -463,6 +428,29 @@ function resolveCommands(pkg, modules, stored, given) {
   return out;
 }
 
+/** The check the Manifest names for a commit Guardrail: the one that carries its module's name. */
+const commitCheck = (/** @type {{ checks?: Checks } | null | undefined} */ manifest, /** @type {string} */ module) =>
+  manifest?.checks?.[COMMIT_HOOK]?.find((c) => c.name === module);
+
+/**
+ * What each git hook runs here: the answers' checks in place of the Manifest's. The check of a
+ * commit Guardrail that is off would go on refusing commits, so a recorded one is dropped and named,
+ * and the answers may not give one.
+ * @param {string} pkg @param {string[]} modules @param {Checks | undefined} stored @param {Checks | null | undefined} given
+ */
+function resolveChecks(pkg, modules, stored, given) {
+  const turnedOff = (/** @type {Check} */ c) => !modules.includes(c.name) && readGuardrail(pkg, c.name)?.trigger === "commit";
+  const stray = (given?.[COMMIT_HOOK] ?? []).find(turnedOff);
+  if (stray) {
+    throw new Exit(1, `checks names "${stray.name}" under ${COMMIT_HOOK}, the commit check of a guardrail that isn't turned on. Name it in modules, or leave the check out.`);
+  }
+  const from = given ?? stored ?? {};
+  const dropped = (from[COMMIT_HOOK] ?? []).filter(turnedOff).map((c) => c.name);
+  const kept = (from[COMMIT_HOOK] ?? []).filter((c) => !turnedOff(c));
+  const { [COMMIT_HOOK]: _, ...others } = from;
+  return { checks: validateChecks(kept.length > 0 ? { ...others, [COMMIT_HOOK]: kept } : others, MANIFEST), dropped };
+}
+
 /** @returns {GuardrailDef | null} */
 function readGuardrail(/** @type {string} */ pkg, /** @type {string} */ module) {
   const def = readModuleDef(pkg, module);
@@ -484,6 +472,14 @@ function checkRequires(pkg, modules, traits) {
   }
 }
 
+/** The enabled commit Guardrails the Manifest names no check for: a commit reaches none of them. */
+function unchecked(/** @type {string} */ pkg, /** @type {string[]} */ modules, /** @type {Checks | undefined} */ checks) {
+  return modules.flatMap((m) => {
+    const def = readGuardrail(pkg, m);
+    return def?.trigger === "commit" && !commitCheck({ checks }, m) ? [def.name] : [];
+  });
+}
+
 function unproven(/** @type {string} */ pkg, /** @type {string[]} */ modules, /** @type {unknown} */ proofs) {
   return modules.flatMap((m) => {
     const def = readGuardrail(pkg, m);
@@ -491,67 +487,38 @@ function unproven(/** @type {string} */ pkg, /** @type {string[]} */ modules, /*
   });
 }
 
-const modeFromShebang = (/** @type {Buffer} */ bytes) => (bytes.subarray(0, 2).toString("latin1") === "#!" ? 0o755 : 0o644);
-
-function fixMode(/** @type {string} */ dest, /** @type {Buffer} */ bytes) {
-  const want = modeFromShebang(bytes);
-  if ((fs.statSync(dest).mode & 0o111) !== (want & 0o111)) fs.chmodSync(dest, want);
-}
-
-/**
- * @param {string} repo @param {Record<string, Entry>} recorded @param {string[]} modules @param {Desired[]} desired
- * @returns {Removal[]}
- */
-function planRemovals(repo, recorded, modules, desired) {
-  /** @type {Removal[]} */
-  const out = [];
-  for (const [p, e] of Object.entries(recorded).sort(([a], [b]) => (a < b ? -1 : 1))) {
-    if (modules.includes(e.module) || desired.some((d) => d.path === p)) continue;
-    assertInside(repo, p);
-    const disk = path.join(repo, p);
-    if (e.kind === "repo-owned") {
-      if (fs.existsSync(disk)) out.push({ path: p, module: e.module, action: "repo-owned" });
-      else out.push({ path: p, module: e.module, action: "gone" });
-      continue;
-    }
-    const action = !fs.existsSync(disk) ? "gone" : fingerprint(fs.readFileSync(disk)) === e.fingerprint ? "remove" : "edited";
-    out.push({ path: p, module: e.module, action });
-  }
-  return out;
-}
-
-/**
- * Moves a file to its new name. git does it when git tracks the file: on a filesystem that ignores case,
- * a name that differs only in case is the same file, and only `git mv` changes the name git records.
- * That leaves the move staged.
- */
-function moveFile(/** @type {string} */ repo, /** @type {string} */ from, /** @type {string} */ to) {
-  if (!fs.existsSync(path.join(repo, from))) return;
-  fs.mkdirSync(path.dirname(path.join(repo, to)), { recursive: true });
-  const tracked = git(["ls-files", "--error-unmatch", "--", from], repo).status === 0;
-  if (tracked && git(["mv", "-f", "--", from, to], repo).status === 0) return;
-  fs.renameSync(path.join(repo, from), path.join(repo, to));
-}
-
 function removeEmptyParents(/** @type {string} */ repo, /** @type {string} */ rel) {
-  for (let d = path.dirname(path.join(repo, rel)); d !== repo && fs.readdirSync(d).length === 0; d = path.dirname(d)) {
+  for (let d = path.dirname(path.join(repo, rel)); d !== repo && fs.existsSync(d) && fs.readdirSync(d).length === 0; d = path.dirname(d)) {
     fs.rmdirSync(d);
   }
 }
 
 /**
- * What the Installer leaves for the Bootstrap Skill to clear after modules are turned off:
- * their files it kept, their package.json additions, and anything that still runs or names a file it removed.
- * The Managed Files this run writes are left out of that scan: they are about to be rewritten.
- * An addition a module still on also makes stays, unnamed.
- * @param {string} repo @param {string} pkg @param {string[]} turnedOff @param {Removal[]} removals @param {Desired[]} desired @param {string[]} modules
+ * Takes the files of modules now off out of the record, and returns those still in the repository:
+ * they are the maintainer's, so the Installer names them and removes none.
+ * @param {string} repo @param {Record<string, string>} files changed in place @param {string[]} modules
  */
-function leftoversOf(repo, pkg, turnedOff, removals, desired, modules) {
-  const out = [];
-  for (const r of removals) {
-    if (r.action === "edited") out.push(`  ${r.path}: edited since it was recorded, so Metastack kept it (module "${r.module}")`);
-    if (r.action === "repo-owned") out.push(`  ${r.path}: a file that is yours, from module "${r.module}"`);
+function forgetFilesOf(repo, files, modules) {
+  /** @type {{ path: string, module: string }[]} */
+  const left = [];
+  for (const p of Object.keys(files).sort()) {
+    const module = files[p];
+    if (modules.includes(module)) continue;
+    delete files[p];
+    assertInside(repo, p);
+    if (fs.existsSync(path.join(repo, p))) left.push({ path: p, module });
   }
+  return left;
+}
+
+/**
+ * What the Installer leaves for the Bootstrap Skill to clear after modules are turned off:
+ * their files, which are the maintainer's, and their package.json additions.
+ * An addition a module still on also makes stays, unnamed.
+ * @param {string} repo @param {string} pkg @param {string[]} turnedOff @param {{ path: string, module: string }[]} left @param {string[]} modules
+ */
+function leftoversOf(repo, pkg, turnedOff, left, modules) {
+  const out = left.map((f) => `  ${f.path}: a file that is yours, from module "${f.module}"`);
   const pkgJson = path.join(repo, "package.json");
   const manifestJson = fs.existsSync(pkgJson) ? JSON.parse(fs.readFileSync(pkgJson, "utf8")) : null;
   for (const m of turnedOff) {
@@ -577,86 +544,35 @@ function leftoversOf(repo, pkg, turnedOff, removals, desired, modules) {
     }
     if (found.length > 0) out.push(`  package.json: ${found.join(", ")}, as module "${m}" adds them; remove each one it added here`);
   }
-  const gone = removals.filter((r) => r.action === "remove" || r.action === "gone").map((r) => r.path);
-  const skillFolder = path.relative(repo, pkg).split(path.sep).join("/");
-  for (const p of gone) {
-    const managed = desired.map((d) => `:(exclude,literal)${d.path}`);
-    const r = git(["grep", "-n", "-I", "-F", "-e", p, "--", ".", `:(exclude)${skillFolder}`, `:(exclude)${MANIFEST}`, ...managed], repo);
-    for (const line of r.stdout.split("\n").filter(Boolean)) {
-      const [file, n] = line.split(":", 2);
-      out.push(`  ${file}:${n}: runs or names ${p}, which Metastack removed`);
-    }
-  }
-  const hooksPath = git(["config", "--get", "core.hooksPath"], repo).stdout.trim().replace(/^\.\//, "").replace(/\/+$/, "");
-  const hookGone = gone.find((p) => path.posix.dirname(p) === hooksPath && !desired.some((d) => path.posix.dirname(d.path) === hooksPath));
-  if (hookGone) {
-    out.push(`  git config core.hooksPath is ${hooksPath}, the folder of ${hookGone}, which Metastack removed: unset it with git config --unset core.hooksPath, and drop the script that sets it`);
-  }
   return out;
-}
-
-function applyRemovals(/** @type {string} */ repo, /** @type {Removal[]} */ removals, /** @type {Record<string, Entry>} */ files) {
-  for (const r of removals) {
-    delete files[r.path];
-    if (r.action !== "remove") continue;
-    fs.unlinkSync(path.join(repo, r.path));
-    removeEmptyParents(repo, r.path);
-  }
-}
-
-/**
- * Decides every action before anything is written.
- * @param {string} repo @param {Desired[]} desired @param {Record<string, Entry>} recorded
- * @param {{ take: Set<string>, keep: Set<string> }} opts
- */
-function plan(repo, desired, recorded, opts) {
-  /** @type {Set<string>} */
-  const resolved = new Set();
-  /** @type {Step[]} */
-  const steps = desired.map((d) => {
-    const before = RENAMED[d.path];
-    const from = before && !recorded[d.path] && recorded[before] ? { from: before } : {};
-    const at = from.from ?? d.path;
-    const e = recorded[at];
-    const disk = path.join(repo, at);
-    if (e?.kind === "repo-owned") return { ...d, ...from, action: "left-alone" };
-    if (!fs.existsSync(disk)) return { ...d, ...from, action: "write" };
-    const current = fs.readFileSync(disk);
-    // Under its old name even a file with the right bytes is replaced, which moves it.
-    if (current.equals(d.bytes)) return { ...d, ...from, action: from.from ? "replace" : "unchanged" };
-    if (e?.kind === "managed" && fingerprint(current) === e.fingerprint) return { ...d, ...from, action: "replace" };
-    // Edited since recorded, or a file Metastack never recorded.
-    const choice = opts.take.has(at) ? "replace" : opts.keep.has(at) ? "keep" : "conflict";
-    if (choice !== "conflict") resolved.add(at);
-    return { ...d, ...from, action: choice };
-  });
-  for (const p of [...opts.take, ...opts.keep]) {
-    if (!resolved.has(p)) throw new Exit(1, `${p} has no conflict to resolve, so --take/--keep doesn't apply to it. Check the path.`);
-  }
-  return steps;
 }
 
 /**
  * @param {Record<string, unknown>} m
  */
 function manifestText(m) {
-  const { schema, revision, modules, environment, traits, choices, commands, files, proofs, ...rest } = m;
-  const ours = isObject(proofs) && Object.keys(proofs).length > 0;
-  const written = ours ? { proofs: Object.fromEntries(Object.keys(proofs).sort().map((k) => [k, proofs[k]])) } : {};
+  const { schema, revision, modules, environment, traits, choices, commands, checks, files, proofs, ...rest } = m;
+  const some = (/** @type {unknown} */ v) => isObject(v) && Object.keys(v).length > 0;
+  const written = some(proofs) ? { proofs: Object.fromEntries(Object.keys(/** @type {object} */ (proofs)).sort().map((k) => [k, /** @type {Record<string, unknown>} */ (proofs)[k]])) } : {};
   const unknownKeys = isObject(proofs) ? rest : { ...rest, proofs };
-  const ownCommands = isObject(commands) && Object.keys(commands).length > 0 ? { commands } : {};
-  return JSON.stringify({ schema, revision, modules, environment, traits, choices, ...ownCommands, files, ...written, ...unknownKeys }, null, 2) + "\n";
+  return JSON.stringify({ schema, revision, modules, environment, traits, choices, ...(some(commands) ? { commands } : {}), ...(some(checks) ? { checks } : {}), files, ...written, ...unknownKeys }, null, 2) + "\n";
 }
 
 /**
- * @param {Manifest | null} old
- * @param {{ revision: string, modules: string[], environment: string, traits: Traits, choices: Record<string, string>, commands: Record<string, string>, files: Record<string, Entry> }} next
+ * The Manifest a run writes. A recorded Proof stays only while what it proved is as it was: its Guardrail
+ * is on, with the same command and, for a commit Guardrail, the same check.
+ * @param {string} pkg @param {Manifest | null} old
+ * @param {{ revision: string, modules: string[], environment: string, traits: Traits, choices: Record<string, string>, commands: Record<string, string>, checks: Checks, files: Record<string, string> }} next
  */
-function serializeManifest(old, next) {
+function serializeManifest(pkg, old, next) {
   const files = Object.fromEntries(Object.keys(next.files).sort().map((k) => [k, next.files[k]]));
-  const kept = (/** @type {string} */ g) => next.modules.includes(g) && old?.commands?.[g] === next.commands[g];
+  const sameCheck = (/** @type {string} */ g) => {
+    const now = commitCheck(next, g);
+    return readGuardrail(pkg, g)?.trigger !== "commit" || (now !== undefined && now.run === commitCheck(old, g)?.run);
+  };
+  const kept = (/** @type {string} */ g) => next.modules.includes(g) && old?.commands?.[g] === next.commands[g] && sameCheck(g);
   const proofs = isObject(old?.proofs) ? Object.fromEntries(Object.entries(old.proofs).filter(([g]) => kept(g))) : old?.proofs;
-  return manifestText({ ...old, ...next, schema: 1, files, proofs });
+  return manifestText({ ...old, ...next, schema: SCHEMA, files, proofs });
 }
 
 /** Text --rules prints into the root map's table: one line, no cell break. */
@@ -966,6 +882,30 @@ function checkPlan(repo, guardrail, p) {
   return { problems, toPlant, excused, baselines };
 }
 
+const noCheck = (/** @type {string} */ g) => `${MANIFEST} names no commit check for it: checks["${COMMIT_HOOK}"] has none named "${g}".`;
+
+/**
+ * Why a commit here doesn't reach the machine's Hook Folder, or null when it does. The Hook Folder is the
+ * only thing that runs a check the Manifest names, so a commit Guardrail is proven, and enforced, only through it.
+ * @param {string} repo
+ */
+function unwired(repo) {
+  const { hooks } = machinePaths();
+  const used = effectiveHooksPath(repo);
+  const setUp = "Run `metastack setup` to set Metastack up on this machine.";
+  if (!used) return `git runs no machine-wide hooks here, so nothing runs this repository's commit checks. ${setUp}`;
+  if (!samePath(used, hooks)) {
+    const at = checkout(repo);
+    const own = at ? ownHooks(at).configured : null;
+    if (own) return `git runs the hooks in ${used} here, which this repository's own git settings name, and not Metastack's in ${hooks}, so nothing runs this repository's commit checks. Run \`metastack doctor --fix\`, which puts git back on Metastack's hooks and keeps that folder's hooks running after them.`;
+    return `git runs the hooks in ${used} here and not Metastack's in ${hooks}, so nothing runs this repository's commit checks. ${setUp}`;
+  }
+  const hook = path.join(hooks, COMMIT_HOOK);
+  const st = fs.statSync(hook, { throwIfNoEntry: false });
+  if (!st?.isFile() || !(st.mode & 0o111)) return `${hook} is missing or can't be run, so nothing runs this repository's commit checks. ${setUp}`;
+  return null;
+}
+
 /** Why a Guardrail's command and Proof, as the Manifest records them, fail the checks fresh ones get. */
 function storedProblems(/** @type {string} */ repo, /** @type {GuardrailDef} */ guardrail, /** @type {Manifest} */ manifest, /** @type {string} */ g) {
   /** @type {string[]} */
@@ -974,7 +914,7 @@ function storedProblems(/** @type {string} */ repo, /** @type {GuardrailDef} */ 
     const c = manifest.commands?.[g];
     const problem = commandProblem(c);
     if (problem) problems.push(`its command, ${JSON.stringify(c)}, ${problem}.`);
-  }
+  } else if (!commitCheck(manifest, g)) problems.push(noCheck(g));
   const proof = isObject(manifest.proofs) ? manifest.proofs[g] : undefined;
   if (!isObject(proof)) problems.push("its Proof isn't a JSON object.");
   else problems.push(...checkPlan(repo, guardrail, proof).problems);
@@ -1090,7 +1030,7 @@ function dropOwnStashes(repo, planting, step, later) {
       const was = stashList(repo);
       const at = was.indexOf(id);
       if (at < 0) break;
-      const r = git(["stash", "drop", `stash@{${at}}`], repo, undefined, { ...process.env, LC_ALL: "C" });
+      const r = git(["stash", "drop", `stash@{${at}}`], repo, { env: { ...process.env, LC_ALL: "C" } });
       if (r.status !== 0) throw later(`git stash drop stash@{${at}} failed: ${(r.stderr || r.stdout).trim()}`);
       const left = new Set(stashList(repo));
       const dropped = r.stdout.match(/^Dropped \S+ \(([0-9a-f]{40,64})\)$/m)?.[1] ?? was.find((x) => !left.has(x));
@@ -1464,9 +1404,12 @@ async function proveGuardrail(repo, pkg, manifest, p) {
     const problem = command === null ? null : commandProblem(command);
     if (command === null) problems.push(`${MANIFEST} records no command for ${name}; give it in the answers' commands and run the install script.`);
     else if (problem) problems.push(`the command ${MANIFEST} records for ${name}, ${JSON.stringify(command)}, ${problem}.`);
-  }
+  } else if (!commitCheck(manifest, g)) problems.push(`${noCheck(g)} Give it in the answers' checks and run the install script.`);
   if (problems.length === 0) problems.push(...cannotPlant(repo, plantedFiles(guardrail, plan.toPlant)));
   if (problems.length > 0) refuse(problems);
+  // Not a refusal: it says nothing about the guardrail, so an earlier proof stays.
+  const unreached = guardrail.trigger === "commit" ? unwired(repo) : null;
+  if (unreached) throw new Exit(1, `${name} can't be proven on this machine: ${unreached} Nothing was planted.`);
 
   const run = await runPlanted(repo, guardrail, command, plan.toPlant, managersOf(manifest));
   if (run.problems.length > 0 || run.broken) refuse([...run.problems, ...(run.broken ? [run.broken] : [])]);
@@ -1513,6 +1456,12 @@ async function replayProofs(repo, pkg, manifest) {
       failed = true;
       continue;
     }
+    const unreached = guardrail.trigger === "commit" ? unwired(repo) : null;
+    if (unreached) {
+      lines.push(`Couldn't replay the proof for ${guardrail.name}: ${unreached} The recorded proof is kept.`);
+      failed = true;
+      continue;
+    }
     const run = await runPlanted(repo, guardrail, triggerOf(guardrail, manifest, g), toPlant, managersOf(manifest));
     if (run.problems.length > 0 && !run.broken && !run.judged) {
       // The check failed without judging any plant, as on a machine whose default runtime can't build the
@@ -1533,61 +1482,6 @@ async function replayProofs(repo, pkg, manifest) {
   }
   fs.writeFileSync(path.join(repo, MANIFEST), manifestText({ ...manifest, proofs }));
   return { lines, failed };
-}
-
-const MANAGED_HOOK = ".githooks/pre-commit";
-/**
- * Where each hook runner the commit gate's guide names keeps the step that runs MANAGED_HOOK, keyed by
- * how to recognise the hook git runs as that runner's: by its folder, or by its text.
- * @type {{ is: (hook: string, text: string) => boolean, config: string[] }[]}
- */
-const HOOK_RUNNERS = [
-  { is: (hook) => hook.split(path.sep).includes(".husky"), config: [".husky/pre-commit"] },
-  { is: (_, text) => /lefthook/.test(text), config: ["lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml"] },
-  { is: (_, text) => /simple-git-hooks/.test(text), config: ["package.json", ".simple-git-hooks.json", ".simple-git-hooks.js", "simple-git-hooks.json"] },
-  { is: (_, text) => /pre-commit\.com|generated by pre-commit/.test(text), config: [".pre-commit-config.yaml"] },
-];
-
-/** Whether the hook git runs is MANAGED_HOOK, names it, or is a hook runner's whose config names it. @param {string} repo @param {string} hook absolute */
-function runsManagedHook(repo, hook) {
-  if (resolvedPath(repo, MANAGED_HOOK) === fs.realpathSync(hook)) return true;
-  const text = fs.readFileSync(hook, "utf8");
-  if (text.includes(MANAGED_HOOK)) return true;
-  return HOOK_RUNNERS.some((r) => r.is(hook, text) && r.config.some((f) => fileHolds(repo, f, MANAGED_HOOK)));
-}
-
-/**
- * Why a proven Guardrail can't be working without a replay, or null: a Managed File it relies on,
- * its module's own or one it shares, is gone or no longer what Metastack wrote; or, for a commit
- * Guardrail, git runs no pre-commit hook. A cheap check: only a replay shows the Guardrail still refuses.
- * @param {string} repo @param {string} pkg @param {Manifest} manifest @param {string} module @param {GuardrailDef} def
- */
-function disarmedBy(repo, pkg, manifest, module, def) {
-  const shared = Object.values(readModuleDef(pkg, module)?.sharedFiles ?? {}).flat();
-  for (const [p, e] of Object.entries(manifest.files)) {
-    if (e.module !== module && !shared.includes(p)) continue;
-    const disk = path.join(repo, p);
-    if (!fs.existsSync(disk)) return `${p} is gone. Restore it`;
-    let bytes = null;
-    try {
-      assertInside(repo, p);
-      bytes = fs.readFileSync(disk);
-    } catch {}
-    if (e.kind === "managed" && (!bytes || fingerprint(bytes) !== e.fingerprint)) {
-      return `${p} changed since Metastack wrote it. Restore it with git checkout, or keep the change with an Update's --keep ${p}`;
-    }
-  }
-  if (def.trigger === "commit") {
-    const hook = git(["rev-parse", "--git-path", "hooks/pre-commit"], repo).stdout.trim();
-    const st = hook ? fs.statSync(path.resolve(repo, hook), { throwIfNoEntry: false }) : undefined;
-    if (!st?.isFile() || !(st.mode & 0o111)) {
-      return `git runs no pre-commit hook: ${hook || "hooks/pre-commit"} is missing or not executable. Point core.hooksPath at the hook's folder with the step that sets it, such as the prepare script`;
-    }
-    if (!runsManagedHook(repo, path.resolve(repo, hook))) {
-      return `the pre-commit hook git runs, ${hook}, doesn't run ${MANAGED_HOOK}, directly or through a hook runner the commit gate's guide names. Add the step its guide gives, or point core.hooksPath back at .githooks`;
-    }
-  }
-  return null;
 }
 
 /** Whether a repository file, read only inside the repository, holds the given text; with key, inside that top-level key of the JSON file. */
@@ -1640,26 +1534,31 @@ function unpinnedActions(repo) {
   return loose.length > 0 ? loose.join(", ") : null;
 }
 
-/** Prints the root map's rule rows for the enabled modules; a Guardrail's only while it is proven and disarmedBy finds nothing. */
+/**
+ * Prints the root map's rule rows for the enabled modules. A Guardrail's rows are printed only while it is
+ * proven and, for a commit Guardrail, the Manifest names its check and git here runs the Hook Folder.
+ * A cheap check: only a replay shows the Guardrail still refuses.
+ */
 function printRules(/** @type {string} */ repo, /** @type {string} */ pkg, /** @type {Manifest} */ manifest) {
   /** @type {string[]} */
   const lines = [];
   /** @type {string[]} */
   const notes = [];
   const proofs = isObject(manifest.proofs) ? manifest.proofs : {};
+  const noCheckYet = unchecked(pkg, manifest.modules, manifest.checks);
   for (const module of manifest.modules) {
     if (!isModule(pkg, module)) throw new Exit(1, `${MANIFEST} enables module ${JSON.stringify(module)}, which this Metastack revision doesn't ship.`);
     const def = readGuardrail(pkg, module);
     const proof = def && Object.hasOwn(proofs, module) ? /** @type {Proof} */ (proofs[module]) : null;
-    if (def && !proof) continue;
+    if (def && (!proof || noCheckYet.includes(def.name))) continue;
     const refused = def && proof ? storedProblems(repo, def, manifest, module) : [];
     if (def && refused.length > 0) {
       notes.push(`Not enforced: ${def.name}, because its record in ${MANIFEST} is refused: ${refused.join(" ")} Prove the guardrail again; leave its row out of the table in AGENTS.md and tell the maintainer.`);
       continue;
     }
-    const disarmed = def ? disarmedBy(repo, pkg, manifest, module, def) : null;
-    if (disarmed) {
-      notes.push(`Not enforced: ${def?.name}, because ${disarmed}, and prove the guardrail again; leave its row out of the table in AGENTS.md and tell the maintainer.`);
+    const unreached = def?.trigger === "commit" ? unwired(repo) : null;
+    if (unreached) {
+      notes.push(`Not enforced on this machine: ${def?.name}, because ${unreached} Then run --rules again; until then leave its row out of the table in AGENTS.md and tell the maintainer.`);
       continue;
     }
     const file = path.join(pkg, "modules", module, "rules.md");
@@ -1689,16 +1588,350 @@ function printRules(/** @type {string} */ repo, /** @type {string} */ pkg, /** @
     }
     for (const u of proof?.unavailable ?? []) notes.push(`${def?.name} does not check ${u.kind}: ${u.reason}.`);
   }
-  const missing = unproven(pkg, manifest.modules, proofs);
+  const missing = unproven(pkg, manifest.modules, proofs).filter((name) => !noCheckYet.includes(name));
   if (missing.length > 0) {
     notes.unshift(`Not enforced, no proof recorded: ${missing.join(", ")}. Leave its row out of the table in AGENTS.md and tell the maintainer.`);
   }
+  if (noCheckYet.length > 0) {
+    notes.unshift(`Not enforced, no commit check recorded: ${noCheckYet.join(", ")}. Leave its row out of the table in AGENTS.md and tell the maintainer.`);
+  }
   if (fs.existsSync(markerOf(repo))) {
-    notes.push(`A proof was interrupted and isn't cleaned up yet. Run install.mjs --proof, which finishes the cleanup, before trusting these rows.`);
+    notes.push(`A proof was interrupted and isn't cleaned up yet. Run metastack repo --proof, which finishes the cleanup, before trusting these rows.`);
   }
   if (notes.length > 0) lines.push("", ...notes);
   console.log(lines.join("\n"));
   return 0;
+}
+
+// Moving a repository off the layout of 0.1.0. That revision kept everything in the repository: the
+// workflow guide and the commit hook as files it managed, the skills it installed under .agents/skills,
+// and its own copy beside them. ADR 0016 says why that failed. A Manifest of schema 1 marks such a
+// repository. The move deletes what Metastack put there and is still as Metastack left it, keeps and
+// names whatever a person changed, and turns each script the old hook ran into a check the Manifest names.
+
+const OLD_HOOKS = ".githooks";
+const OLD_HOOK = `${OLD_HOOKS}/${COMMIT_HOOK}`;
+const OLD_CHECKS = `${OLD_HOOK}.d`;
+const OLD_SKILLS = ".agents/skills";
+const OLD_LOCK = "skills-lock.json";
+const IGNORE = ".gitignore";
+/** The line 0.1.0 wrote above the skill folders it added to .gitignore. */
+const OLD_IGNORE_NOTE = "# Skill folders Metastack installs; skills-lock.json records them";
+/** A skill's name as a folder name: one path segment, so a recorded name can't reach outside its skills folder. */
+const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * @typedef {{ manifest: Manifest, files: string[], entries: string[], lock: string | null | undefined, ignore: string | null | undefined, done: string[], left: string[], handOver: boolean }} Move
+ *   manifest: the schema 1 Manifest in the shape of schema 2. files: the files Metastack managed, to delete. entries: skill folders
+ *   and links, to delete. lock and ignore: the new text of skills-lock.json and .gitignore, null to delete the file, undefined to
+ *   leave it. done and left: lines for the output, what the move does and what stays for a person to clear.
+ */
+
+/** Whether a path the repository names stays inside it once resolved. @param {string} repo @param {string} rel */
+function staysInside(repo, rel) {
+  try {
+    assertInside(repo, rel);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The real path of a file or folder, or null when it, or what it links to, isn't there. @param {string} p */
+function realOf(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether two folders hold the same files with the same bytes. @param {string} a @param {string} b */
+function sameFolder(a, b) {
+  const list = (/** @type {string} */ dir) => fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => !fs.lstatSync(path.join(dir, f)).isDirectory()).sort();
+  const [left, right] = [list(a), list(b)];
+  const bytes = (/** @type {string} */ f) => {
+    const st = fs.lstatSync(f);
+    return st.isSymbolicLink() ? Buffer.from(fs.readlinkSync(f)) : fs.readFileSync(f);
+  };
+  return left.length === right.length && left.every((f, i) => f === right[i] && bytes(path.join(a, f)).equals(bytes(path.join(b, f))));
+}
+
+/** The sources this copy's Catalog installs skills from, in lowercase. @param {string} pkg @returns {Set<string>} */
+function catalogSources(pkg) {
+  try {
+    const catalog = JSON.parse(fs.readFileSync(path.join(pkg, "catalog.json"), "utf8"));
+    return new Set(catalog.sources.map((/** @type {{ source: string }} */ s) => s.source.toLowerCase()));
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * Works out the move and changes nothing, so a run that stops on uncommitted work or bad answers leaves the repository as it was.
+ * @param {string} repo @param {string} pkg @param {Record<string, any>} old the schema 1 Manifest
+ * @returns {Move}
+ */
+function planMove(repo, pkg, old) {
+  /** @type {string[]} */
+  const done = [];
+  /** @type {string[]} */
+  const left = [];
+
+  // The files 0.1.0 managed: one that still has the bytes Metastack wrote goes, an edited one is a person's now.
+  /** @type {Record<string, string>} */
+  const owned = {};
+  /** @type {string[]} */
+  const files = [];
+  let handOver = false;
+  for (const p of Object.keys(old.files).sort()) {
+    const e = old.files[p];
+    const rel = path.posix.normalize(p);
+    if (!isObject(e) || typeof e.module !== "string" || path.posix.isAbsolute(p) || rel.split("/").includes("..") || rel === MANIFEST) {
+      throw new Exit(1, `${MANIFEST} records the file ${JSON.stringify(p)} in a way this copy of Metastack can't read.`);
+    }
+    assertInside(repo, rel);
+    if (e.kind !== "managed") {
+      // A file that is gone, or that 0.1.0 recorded and never wrote, is no longer anyone's.
+      if (fs.lstatSync(path.join(repo, rel), { throwIfNoEntry: false })) owned[rel] = e.module;
+      continue;
+    }
+    const disk = path.join(repo, rel);
+    const st = fs.lstatSync(disk, { throwIfNoEntry: false });
+    if (!st) continue;
+    if (st.isFile() && fingerprint(fs.readFileSync(disk)) === e.fingerprint && rel === OLD_HOOK) {
+      // Not removed: a checkout whose git settings still name this folder would then commit with no checks, and say nothing.
+      handOver = true;
+      done.push(`  ${rel}: now hands a commit to Metastack on this machine, for a checkout whose git settings still point at ${OLD_HOOKS}`);
+    } else if (st.isFile() && fingerprint(fs.readFileSync(disk)) === e.fingerprint) {
+      files.push(rel);
+      done.push(`  ${rel}: removed`);
+    } else {
+      const twice = rel === OLD_HOOK ? ` Git runs it only in a checkout whose git settings still point at ${OLD_HOOKS}, and there it runs in place of Metastack's checks.` : "";
+      left.push(`  ${rel}: changed since Metastack wrote it, so it stays, as a file that is yours.${twice} Delete it once nothing needs it.`);
+    }
+  }
+
+  // The old hook ran every executable in its folder. Each one becomes a check the Manifest names, and the script stays.
+  /** @type {Check[]} */
+  const converted = [];
+  if (Object.hasOwn(old.files, OLD_HOOK) && staysInside(repo, OLD_CHECKS)) {
+    const dir = path.join(repo, OLD_CHECKS);
+    for (const f of fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? fs.readdirSync(dir).sort() : []) {
+      const rel = `${OLD_CHECKS}/${f}`;
+      const st = fs.statSync(path.join(dir, f), { throwIfNoEntry: false });
+      if (!st?.isFile()) continue;
+      if (!(st.mode & 0o111)) {
+        left.push(`  ${rel}: not executable, so the old hook never ran it. Add it to checks in ${MANIFEST}, or delete it.`);
+        continue;
+      }
+      let name = f.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+/, "") || "check";
+      while (converted.some((c) => c.name === name)) name += "-2";
+      converted.push({ name, run: /^[\w./-]+$/.test(rel) ? rel : `'${rel.replaceAll("'", `'\\''`)}'` });
+      done.push(`  ${rel}: now the commit check "${name}" in ${MANIFEST}; the script stays`);
+    }
+  }
+
+  // The skills 0.1.0 installed. One is still Metastack's only while skills-lock.json shows the source and commit
+  // Metastack recorded for it. A Manifest from before that record existed names no source: there, the source
+  // has to be one this copy's Catalog installs from. Anything else may be a person's, and stays.
+  const skills = isObject(old.skills) ? old.skills : {};
+  const marked = (Array.isArray(skills.installed) ? skills.installed : []).filter((n) => typeof n === "string" && SKILL_NAME.test(n) && n !== SELF);
+  assertInside(repo, OLD_LOCK);
+  assertInside(repo, IGNORE);
+  /** @type {any} */
+  let lock = null;
+  try {
+    lock = JSON.parse(fs.readFileSync(path.join(repo, OLD_LOCK), "utf8"));
+  } catch {} // no lock, or one nobody can read: then no skill is shown to be Metastack's
+  const locked = isObject(lock) && isObject(lock.skills) ? lock.skills : {};
+  const known = catalogSources(pkg);
+  const lower = (/** @type {unknown} */ s) => (typeof s === "string" ? s.toLowerCase() : "");
+  const ours = (/** @type {string} */ name) => {
+    const have = locked[name];
+    if (!isObject(have)) return false;
+    if (!isObject(skills.sources)) return known.has(lower(have.source));
+    const rec = skills.sources[name];
+    return isObject(rec) && lower(rec.source) === lower(have.source) && rec.commit === (have.commit ?? have.ref);
+  };
+  const reachable = staysInside(repo, OLD_SKILLS);
+  const at = (/** @type {string} */ name) => path.join(repo, OLD_SKILLS, name);
+  const going = reachable ? [SELF, ...marked.filter(ours)] : [];
+  const staying = marked.filter((n) => !going.includes(n) && (fs.existsSync(at(n)) || isObject(locked[n])));
+  // Every other agent's skills folder at the root, such as .claude/skills, may hold a link to, or a copy of, each skill.
+  const others = fs
+    .readdirSync(repo, { withFileTypes: true })
+    .filter((d) => d.name.startsWith(".") && ![".git", ".agents", path.dirname(MANIFEST)].includes(d.name))
+    .map((d) => `${d.name}/skills`)
+    .filter((rel) => fs.statSync(path.join(repo, rel), { throwIfNoEntry: false })?.isDirectory() && staysInside(repo, rel));
+  /** @type {string[]} */
+  const entries = [];
+  const ignored = new Set();
+  let removedSkills = 0;
+  let removedSelf = false;
+  for (const name of going) {
+    const canon = at(name);
+    const has = fs.lstatSync(canon, { throwIfNoEntry: false });
+    for (const folder of others) {
+      const rel = `${folder}/${name}`;
+      const link = path.join(repo, rel);
+      const st = fs.lstatSync(link, { throwIfNoEntry: false });
+      ignored.add(`/${rel}`);
+      if (!st) continue;
+      const same = st.isSymbolicLink() ? path.resolve(path.dirname(link), fs.readlinkSync(link)) === canon || (has && realOf(link) === realOf(canon)) : has && realOf(link) === realOf(canon);
+      // The same folder reached through a linked skills folder goes with the folder itself.
+      if (same && !st.isSymbolicLink()) continue;
+      if (same || (has && st.isDirectory() && sameFolder(link, canon))) entries.push(rel);
+      else left.push(`  ${rel}: not the copy of ${OLD_SKILLS}/${name} Metastack made, so it stays, yours. Delete it if you don't want it.`);
+    }
+    ignored.add(`/${OLD_SKILLS}/${name}`).add(`/.claude/skills/${name}`);
+    if (has) entries.push(`${OLD_SKILLS}/${name}`);
+    if (name === SELF) removedSelf = Boolean(has) || isObject(locked[SELF]);
+    else removedSkills += 1;
+  }
+  if (!reachable) left.push(`  ${OLD_SKILLS}: leads outside the repository, so Metastack left it alone. Remove it yourself if Metastack put it there.`);
+  if (removedSkills > 0) {
+    done.push(`  ${removedSkills} ${removedSkills === 1 ? "skill" : "skills"} Metastack installed: removed from ${OLD_SKILLS}, with ${removedSkills === 1 ? "its" : "their"} links and ${removedSkills === 1 ? "its line" : "their lines"} in ${OLD_LOCK} and ${IGNORE}`);
+  }
+  if (removedSelf) done.push(`  ${OLD_SKILLS}/${SELF}: removed; Metastack runs from the machine's one copy`);
+  if (staying.length > 0) {
+    const one = staying.length === 1;
+    left.push(`  ${OLD_SKILLS}: ${staying.join(", ")}: ${OLD_LOCK} no longer shows ${one ? "it" : "them"} as Metastack installed ${one ? "it" : "them"}, so ${one ? "it stays" : "they stay"}, yours. Delete each one you don't want.`);
+  }
+
+  const remaining = Object.fromEntries(Object.entries(locked).filter(([name]) => !going.includes(name)));
+  const lockChanged = Object.keys(remaining).length < Object.keys(locked).length;
+  const lockText = !lockChanged ? undefined : Object.keys(remaining).length === 0 ? null : JSON.stringify({ ...lock, skills: remaining }, null, 2) + "\n";
+  if (lockText === null) done.push(`  ${OLD_LOCK}: removed, since it lists no skill now`);
+
+  /** @type {string | null | undefined} */
+  let ignoreText;
+  const ignoreFile = path.join(repo, IGNORE);
+  if (ignored.size > 0 && fs.lstatSync(ignoreFile, { throwIfNoEntry: false })?.isFile()) {
+    const had = fs.readFileSync(ignoreFile, "utf8");
+    const lines = had.split("\n").filter((l) => !ignored.has(l.trimEnd()));
+    const headsSome = lines.some((l) => /^\/\.[^/]+\/skills\/[^/]+$/.test(l.trimEnd()));
+    const text = (headsSome ? lines : lines.filter((l) => l.trimEnd() !== OLD_IGNORE_NOTE)).join("\n");
+    if (text !== had) ignoreText = text.trim() === "" ? null : text;
+  }
+
+  // This run would delete the program running it. The machine's copy is the one to run.
+  const inTheWay = entries.find((rel) => !fs.lstatSync(path.join(repo, rel)).isSymbolicLink() && isUnder(pkg, fs.realpathSync(path.join(repo, rel))));
+  if (inTheWay) {
+    throw new Exit(
+      1,
+      `this copy of Metastack is in ${inTheWay}, where Metastack 0.1.0 kept it, and this run removes that folder.\n` +
+        "Install Metastack on this machine first, then run its install script from this repository:\n" +
+        "  npx skills add NathanAB/metastack -g\n" +
+        `  node ~/.agents/skills/${SELF}/scripts/metastack.mjs setup`,
+    );
+  }
+
+  const { schema: _schema, skills: _skills, files: _files, choices, checks: _checks, ...rest } = old;
+  const kept = Object.fromEntries(Object.entries(isObject(choices) ? choices : {}).filter(([name]) => !MACHINE_CHOICES.includes(name)));
+  const manifest = /** @type {Manifest} */ ({ ...rest, schema: SCHEMA, choices: kept, files: owned, ...(converted.length > 0 ? { checks: { [COMMIT_HOOK]: converted } } : {}) });
+  return { manifest, files, entries, lock: lockText, ignore: ignoreText, done, left, handOver };
+}
+
+/** The schema a Manifest's text records, or null when it can't be read. @param {string} text */
+function schemaOf(text) {
+  try {
+    return JSON.parse(text)?.schema ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keeps .worktrees/ out of git once the file that did so is gone, with a line in the shared git folder's own
+ * exclude list: worktrees made by 0.1.0 still live there, and would show up as untracked files.
+ * @param {string} repo
+ */
+function keepWorktreesOutOfGit(repo) {
+  if (!fs.existsSync(path.join(repo, ".worktrees")) || git(["check-ignore", "-q", "--", ".worktrees/probe"], repo).status === 0) return;
+  const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], repo);
+  if (common.status !== 0) return;
+  const file = path.join(common.stdout.trim(), "info", "exclude");
+  const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${text}${text && !text.endsWith("\n") ? "\n" : ""}.worktrees/\n`);
+}
+
+/** Deletes what planMove found to delete. @param {string} repo @param {Move} move */
+function applyMove(repo, move) {
+  for (const rel of move.files) fs.rmSync(path.join(repo, rel));
+  // rm never follows a link, so a link out of the repository loses only the link.
+  for (const rel of move.entries) fs.rmSync(path.join(repo, rel), { recursive: true, force: true });
+  for (const rel of [...move.files, ...move.entries]) removeEmptyParents(repo, rel);
+  for (const [rel, text] of /** @type {const} */ ([[OLD_LOCK, move.lock], [IGNORE, move.ignore]])) {
+    if (text === null) fs.rmSync(path.join(repo, rel));
+    else if (text !== undefined) fs.writeFileSync(path.join(repo, rel), text);
+  }
+  if (move.handOver) fs.writeFileSync(path.join(repo, OLD_HOOK), HAND_OVER, { mode: 0o755 });
+  keepWorktreesOutOfGit(repo);
+}
+
+/** How many lines naming one thing the output lists before it gives the command that finds the rest. */
+const SHOWN = 10;
+
+/**
+ * What still points at something the move took away, found by looking at the repository as the move left it:
+ * a hook runner's line that runs the old hook, a setup step or setting that points git at its folder,
+ * a line that sends a reader to a removed file, and a tool's ignore entry for a folder that is gone.
+ * @param {string} repo @param {Move} move
+ * @returns {string[]}
+ */
+function stillPointing(repo, move) {
+  /** @type {string[]} */
+  const out = [];
+  const gone = (/** @type {string} */ rel) => !fs.lstatSync(path.join(repo, rel), { throwIfNoEntry: false });
+  const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  /**
+   * The lines of the repository's files that hold the text, tracked or not, the Manifest's folder left out.
+   * @param {string} text @param {(line: string) => boolean} holds @param {string} says @param {string[]} [only] pathspecs
+   */
+  const look = (text, holds, says, only = ["."]) => {
+    const r = git(["grep", "--untracked", "-z", "-n", "-I", "-F", "-e", text, "--", ...only, `:(exclude)${path.dirname(MANIFEST)}`], repo);
+    const hits = r.stdout.split("\n").filter(Boolean).map((l) => l.split("\0")).filter(([, , line]) => holds(line ?? ""));
+    for (const [file, n] of hits.slice(0, SHOWN)) out.push(`  ${file}:${n}: ${says}`);
+    if (hits.length > SHOWN) out.push(`  and ${hits.length - SHOWN} more: git grep -n -F -e '${text}'`);
+  };
+  // A file is named when nothing that could be part of a longer path touches it: ".githooks/pre-commit.d/x" doesn't
+  // name the hook. A folder is named by anything under it too.
+  const names = (/** @type {string} */ p, folder = false) => {
+    const re = new RegExp(`(?<![\\w/-])(?:\\./)?${escaped(p)}(?!${folder ? "" : "\\.?"}[\\w${folder ? "" : "/"}-])`);
+    return (/** @type {string} */ line) => re.test(line);
+  };
+  for (const rel of move.files) {
+    if (gone(rel)) look(rel, names(rel), `names ${rel}, which Metastack removed`);
+  }
+  // A setting that points git at the old folder keeps git off Metastack's hooks: commits there still get their
+  // checks through the file that hands over, but no new worktree is set up. Without that file nothing runs at all.
+  const hookLeft = HOOKS.some((h) => !gone(`${OLD_HOOKS}/${h}`));
+  if (!hookLeft || move.handOver) {
+    const why = move.handOver ? "so git doesn't run Metastack's hooks there and new worktrees aren't set up" : "which holds no hook now";
+    look("core.hooksPath", (line) => line.includes(OLD_HOOKS), `points git at ${OLD_HOOKS}, ${why}`);
+    const here = checkout(repo);
+    const own = here ? ownHooks(here) : null;
+    if (own?.configured && samePath(own.dir, path.join(repo, OLD_HOOKS))) {
+      out.push(`  git config: this clone's own core.hooksPath is ${own.configured}, ${why}. Run: metastack doctor --fix`);
+    }
+  }
+  // A tool's ignore list, not prose: a document may go on naming a folder that is gone.
+  const settings = [".", ":(exclude,glob)**/*.md", ":(exclude,glob)**/*.mdx"];
+  if (move.entries.length > 0 && gone(".agents")) look(".agents", names(".agents", true), "names .agents, which is gone", settings);
+  if (move.lock === null) look(OLD_LOCK, names(OLD_LOCK), `names ${OLD_LOCK}, which is gone`, settings);
+  return out;
+}
+
+/**
+ * The Manifest of the current schema, or null before the first run.
+ * @param {string} repo @returns {Manifest | null}
+ */
+function readManifest(repo) {
+  const m = readTreeManifest(repo);
+  if (m !== null && m?.schema !== SCHEMA) throw new Exit(1, `${MANIFEST} has schema ${JSON.stringify(m?.schema)}, and this run needs schema ${SCHEMA}. Run the install script with no arguments first.`);
+  return m;
 }
 
 async function main() {
@@ -1710,29 +1943,28 @@ async function main() {
   if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile, (m) => new Exit(1, m));
 
   const pkg = fs.realpathSync(path.join(path.dirname(fileURLToPath(import.meta.url)), ".."));
-  if (!pkg.startsWith(repo + path.sep)) {
-    throw new Exit(
-      1,
-      `this copy of Metastack is at ${pkg}, outside the repository ${repo}.\n` +
-        "Metastack never reads a global agent folder. Install it into this repository from its root with\n" +
-        "  npx skills add NathanAB/metastack\n" +
-        "(without -g), then run the install script from that copy.",
-    );
-  }
-
   const changelog = readChangelog(pkg);
   const revision = changelog[0].revision;
   assertInside(repo, MANIFEST);
-  const manifest = readManifest(repo);
-  const applied = manifest?.revision;
-  const appliedAt = changelog.findIndex((s) => s.revision === applied);
-  if (manifest && appliedAt === -1) {
-    throw new Exit(
-      1,
-      `this copy of Metastack doesn't know revision ${applied}, which ${MANIFEST} records; ` +
-        "update the Metastack skill first: npx skills update metastack",
-    );
+  const found = readTreeManifest(repo);
+  if (found !== null && ![1, SCHEMA].includes(found?.schema)) {
+    throw new Exit(1, `${MANIFEST} has schema ${JSON.stringify(found?.schema)}, and this copy of Metastack reads schema 1 and ${SCHEMA}. Update Metastack on this machine, then run again.`);
   }
+  if (found !== null && (typeof found.revision !== "string" || !Array.isArray(found.modules) || found.modules.some((/** @type {unknown} */ m) => typeof m !== "string") || !isObject(found.files))) {
+    throw new Exit(1, `${MANIFEST} doesn't hold a revision, a list of modules and a list of files, so this copy of Metastack can't read it.`);
+  }
+  const old = found?.schema === 1;
+  if (old && (opts.rules || opts.proof !== null || opts.proofFile !== null)) {
+    throw new Exit(1, `${MANIFEST} is from Metastack 0.1.0, which kept its own files in the repository. Run the install script with no arguments first: it moves this repository to the machine's setup.`);
+  }
+  const applied = found?.revision;
+  const appliedAt = changelog.findIndex((s) => s.revision === applied);
+  if (found && appliedAt === -1) {
+    throw new Exit(1, `this copy of Metastack doesn't know revision ${applied}, which ${MANIFEST} records. Update Metastack on this machine, then run again.`);
+  }
+  const move = old ? planMove(repo, pkg, found) : null;
+  /** @type {Manifest | null} */
+  const manifest = move ? move.manifest : found;
   if (opts.rules) {
     if (!manifest) throw new Exit(1, `${MANIFEST} doesn't exist yet; run the install script with --answers first.`);
     return printRules(repo, pkg, manifest);
@@ -1761,21 +1993,27 @@ async function main() {
   const modules = resolveModules(pkg, manifest, answers);
   checkRequires(pkg, modules, traits);
   const commands = resolveCommands(pkg, modules, manifest?.commands, answers?.commands);
-  const files = { ...(manifest?.files ?? {}) };
-  const sources = desiredFiles(pkg, modules);
-  const defs = readChoiceDefs(pkg, modules);
-  const { choices, notes } = resolveChoices(defs, manifest?.choices ?? {}, answers?.choices ?? {});
-  const blocks = {
-    sections: moduleSections(pkg, modules),
-    ...guideBlocks({ pkg, traits, modules, skills: answers?.skills ? { given: answers.skills } : { recorded: manifest?.skills?.choice } }),
-  };
-  const desired = sources.map((d) => ({ ...d, bytes: render(fs.readFileSync(d.source), defs, choices, blocks) }));
-  recordRepoOwned(repo, pkg, modules, answers?.repoOwned ?? [], desired, files);
+  const { checks, dropped } = resolveChecks(pkg, modules, manifest?.checks, answers?.checks);
+  const machineWide = Object.keys(answers?.choices ?? {}).filter((name) => MACHINE_CHOICES.includes(name));
+  const given = Object.fromEntries(Object.entries(answers?.choices ?? {}).filter(([name]) => !machineWide.includes(name)));
+  const { choices, notes } = resolveChoices(readChoiceDefs(pkg, modules), manifest?.choices ?? {}, given);
+  if (machineWide.length > 0) {
+    notes.unshift(`Left out ${machineWide.join(" and ")} from the answers: who approves a commit and a merge is set once for the machine now, with \`metastack setup\`.`);
+  }
+  /** @type {Record<string, string>} */
+  const files = {};
+  for (const [p, module] of Object.entries(manifest?.files ?? {})) {
+    if (typeof module !== "string") throw new Exit(1, `${MANIFEST} records the file ${JSON.stringify(p)} in a way this copy of Metastack can't read.`);
+    files[p] = module;
+  }
+  recordRepoOwned(repo, pkg, modules, answers?.repoOwned ?? [], files);
 
   // A bootstrap whose Manifest no commit holds yet is still under way: its own uncommitted files are the
   // work in progress, and a run with corrected answers has to be able to follow the first.
-  const underWay = manifest !== null && git(["cat-file", "-e", `HEAD:${MANIFEST}`], repo).status !== 0;
-  const dirty = underWay ? [] : dirtyPaths(repo, path.basename(pkg));
+  // So is a move off the 0.1.0 layout that no commit holds yet: answers given after it have to be able to follow it.
+  const committed = git(["show", `HEAD:${MANIFEST}`], repo);
+  const underWay = manifest !== null && (committed.status !== 0 || (!move && schemaOf(committed.stdout) === 1));
+  const dirty = underWay ? [] : dirtyPaths(repo);
   if (dirty.length > 0) {
     throw new Exit(
       2,
@@ -1791,66 +2029,17 @@ async function main() {
     console.log(changes.map((s) => s.text).join("\n\n") + "\n");
   }
 
-  for (const d of desired) assertInside(repo, d.path);
-  const steps = plan(repo, desired, files, opts);
-  const removals = planRemovals(repo, files, modules, desired);
-
-  const conflicts = steps.filter((s) => s.action === "conflict");
-  if (conflicts.length > 0) {
-    console.log(
-      "Nothing was written. These files were edited since Metastack recorded them, or Metastack never recorded them.\n" +
-        "Each diff goes from your file to Metastack's version:\n",
-    );
-    for (const c of conflicts) {
-      const d = git(["diff", "--no-index", "--no-color", "--no-ext-diff", "--", c.from ?? c.path, "-"], repo, c.bytes.toString("utf8"));
-      console.log(d.stdout);
-    }
-    console.log("For each file, run the install script again with one of:");
-    for (const c of conflicts) {
-      console.log(`  --take ${c.from ?? c.path}   take Metastack's version${c.from ? `, which moves the file to ${c.path}` : ""}`);
-      console.log(`  --keep ${c.from ?? c.path}   keep yours; it becomes your own file and later updates leave it alone`);
-    }
-    return 3;
-  }
-
-  applyRemovals(repo, removals, files);
-  const leftovers = leftoversOf(repo, pkg, (manifest?.modules ?? []).filter((m) => !modules.includes(m)), removals, desired, modules);
-  for (const s of steps) {
-    const dest = path.join(repo, s.path);
-    // A file kept or left alone under its old name stays there, and stays recorded there.
-    const here = s.from && (s.action === "keep" || s.action === "left-alone") ? s.from : s.path;
-    if (s.from && here === s.path) {
-      moveFile(repo, s.from, s.path);
-      delete files[s.from];
-    }
-    if (s.action === "write" || s.action === "replace") {
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, s.bytes);
-      fs.chmodSync(dest, modeFromShebang(s.bytes));
-    }
-    if (s.action === "unchanged") fixMode(dest, s.bytes);
-    if (s.action === "keep") files[here] = { kind: "repo-owned", module: s.module };
-    else if (s.action !== "left-alone") {
-      files[s.path] = { kind: "managed", module: s.module, fingerprint: fingerprint(s.bytes) };
-    }
-  }
+  if (move) applyMove(repo, move);
+  const turnedOff = (manifest?.modules ?? []).filter((m) => !modules.includes(m));
+  const leftovers = leftoversOf(repo, pkg, turnedOff, forgetFilesOf(repo, files, modules), modules);
 
   const manifestPath = path.join(repo, MANIFEST);
-  const text = serializeManifest(manifest, { revision, modules, environment, traits, choices, commands, files });
+  const text = serializeManifest(pkg, manifest, { revision, modules, environment, traits, choices, commands, checks, files });
   if (!fs.existsSync(manifestPath) || fs.readFileSync(manifestPath, "utf8") !== text) {
     fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
     fs.writeFileSync(manifestPath, text);
   }
 
-  /** @type {Record<Action, string>} */
-  const labels = {
-    write: "written",
-    replace: "replaced",
-    unchanged: "unchanged",
-    keep: "kept as yours",
-    "left-alone": "left alone, yours",
-    conflict: "conflict",
-  };
   console.log(`Metastack ${revision} applied.`);
   console.log(`Setup: ${environment === "Tested Environment" ? "the stack Metastack is tested on" : "fitted to this repository's stack"}`);
   const turnedOn = modules.filter((m) => m !== "core" && !(manifest?.modules ?? []).includes(m));
@@ -1858,15 +2047,17 @@ async function main() {
     console.log(`Modules turned on: ${turnedOn.join(", ")}. Set each one up with its guide.md, then rebuild the table in AGENTS.md from --rules.`);
   }
   for (const note of notes) console.log(note);
-  for (const s of steps) {
-    const stays = s.from && (s.action === "keep" || s.action === "left-alone");
-    console.log(`  ${stays ? s.from : s.path}: ${labels[s.action]}${s.from && !stays ? `, and moved from ${s.from}` : ""}`);
+  if (move) {
+    console.log("Moved this repository off the layout of Metastack 0.1.0. Its skills, workflow guide and git hooks come from the machine's setup now:");
+    for (const line of move.done) console.log(line);
   }
-  const removed = { remove: "removed", gone: `removed from ${MANIFEST}; it was already gone` };
-  for (const r of removals) {
-    if (r.action === "remove" || r.action === "gone") console.log(`  ${r.path}: ${removed[r.action]} (module "${r.module}" is turned off)`);
+  if (dropped.length > 0) {
+    console.log(`Commit checks taken out of ${MANIFEST}, since their guardrail is turned off: ${dropped.join(", ")}`);
   }
-  const missing = unproven(pkg, modules, manifest?.proofs);
+  const noCheckYet = unchecked(pkg, modules, checks);
+  if (noCheckYet.length > 0) console.log(`Guardrails with no commit check yet: ${noCheckYet.join(", ")}`);
+  const written = readManifest(repo);
+  const missing = unproven(pkg, modules, written?.proofs).filter((name) => !noCheckYet.includes(name));
   if (missing.length > 0) console.log(`Guardrails with no proof yet: ${missing.join(", ")}`);
   const suggestions = changes.flatMap((s) => s.suggestions);
   if (leftovers.length > 0) {
@@ -1877,10 +2068,21 @@ async function main() {
     console.log("\nSuggestions for your own files (Metastack left these files as they are; apply any you want):");
     for (const line of suggestions) console.log(line);
   }
-  const written = readManifest(repo);
+  const toClear = move ? [...move.left, ...stillPointing(repo, move)] : [];
+  if (toClear.length > 0) {
+    console.log("\nLeft to clear in this repository. Each of these goes with the layout of Metastack 0.1.0; clear it, then commit:");
+    for (const line of toClear) console.log(line);
+  }
   if (written && isObject(written.proofs) && Object.keys(written.proofs).length > 0) {
-    console.log("\nReplaying the recorded proofs:");
-    for (const line of (await replayProofs(repo, pkg, written)).lines) console.log(`  ${line}`);
+    const count = Object.keys(written.proofs).length;
+    if (move) {
+      // The move changed how every check is reached, so each recorded proof is run again here.
+      console.log("\nReplaying the recorded proofs:");
+      for (const line of (await replayProofs(repo, pkg, written)).lines) console.log(`  ${line}`);
+    } else {
+      // A replay runs each guardrail once per planted violation: a quarter of an hour in a large repository.
+      console.log(`\n${count} recorded proof${count === 1 ? " was" : "s were"} kept and not run again. To run ${count === 1 ? "it" : "them"} again: metastack repo --proof`);
+    }
   }
   return 0;
 }

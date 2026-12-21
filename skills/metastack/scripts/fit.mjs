@@ -14,9 +14,10 @@
 // in memory: it writes nothing, so there is no trial run to undo.
 // baseline runs the repository's own oxlint or knip and prints its existing findings as the
 // config that lets them pass, with the count a Proof's `baselines` records.
-// hook writes a module's pre-commit check for the repository's package manager.
+// hook prints a module's example commit check in the repository's package manager's
+// commands, as the `checks` entry the Installer's answers take.
 //
-// Every command prints one JSON object on stdout. Nothing but `hook` writes a file.
+// Every command prints one JSON object on stdout, and none writes a file.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -239,8 +240,7 @@ function style(/** @type {string} */ repo) {
     install: plugins.map(([, p]) => p.plugin),
     ignore: [
       ".metastack/",
-      "skills-lock.json",
-      ...[".agents/", ".claude/", ".worktrees/"].filter(notIgnored),
+      ...["skills-lock.json", ".agents/", ".claude/", ".worktrees/"].filter(notIgnored),
       "*.md",
       "*.mdx",
       ...folders.map((f) => f.folder),
@@ -447,18 +447,17 @@ export function forManager(/** @type {string} */ text, /** @type {keyof typeof C
   return COMMANDS[manager].reduce((t, [from, to]) => t.replaceAll(from, to), text);
 }
 
-const HOOKS = { "commit-gate": ".githooks/pre-commit.d/commit-gate", "secret-safety": ".githooks/pre-commit.d/secret-safety" };
-
+/**
+ * The example check a commit Guardrail's module ships, in the repository's package manager's commands.
+ * It is printed and not written: the Bootstrap Skill fits it and hands it to the Installer in the answers' checks.
+ */
 function hook(/** @type {string} */ repo, /** @type {string | undefined} */ module) {
-  if (!module || !Object.hasOwn(HOOKS, module)) throw new Exit(1, USAGE);
-  const rel = HOOKS[/** @type {keyof typeof HOOKS} */ (module)];
-  const dest = path.join(repo, rel);
-  if (fs.lstatSync(dest, { throwIfNoEntry: false })) throw new Exit(1, `${rel} already exists, and it is yours: this writes only a new one.`);
+  const file = path.join(PACKAGE, "modules", /^[a-z0-9-]+$/.test(module ?? "") ? /** @type {string} */ (module) : "-", "module.json");
+  const example = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).check : undefined;
+  if (!example) throw new Exit(1, USAGE);
   const manager = packageManager(repo);
-  const text = forManager(fs.readFileSync(path.join(PACKAGE, "modules", module, "repo-owned", rel), "utf8"), manager);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.writeFileSync(dest, text, { mode: 0o755 });
-  return { wrote: rel, packageManager: manager };
+  const { hook: name, ...check } = example;
+  return { checks: { [name]: [JSON.parse(forManager(JSON.stringify({ name: module, ...check }), manager))] }, packageManager: manager };
 }
 
 async function main() {

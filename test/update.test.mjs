@@ -1,154 +1,130 @@
 // The no-agent Update: scripts/update.mjs fetches the newest Metastack into the
-// repository, runs the Installer and the skills step from that copy, and stops
-// short of a commit whenever a person or an agent has a choice to make.
+// machine's own copy, runs the Machine Setup from that copy, and says what
+// changed. The fetch and the setup are stand-ins here: one needs the network,
+// and the other is covered by machine.test.mjs.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { MANIFEST, WORKFLOW, sandbox } from "./helpers.mjs";
+import { machinePaths, readMachineRecord, writeMachineRecord } from "../skills/metastack/scripts/layout.mjs";
+import { revisionOf } from "../skills/metastack/scripts/machine.mjs";
 import { update } from "../skills/metastack/scripts/update.mjs";
+import { PACKAGE, sandboxRoot } from "./helpers.mjs";
 
-const FOLDER = ".agents/skills/metastack";
+const UPDATE = path.join(PACKAGE, "scripts", "update.mjs");
+const NOW = revisionOf(PACKAGE);
+
+/** Puts a newer revision on top of a copy's changelog, as a fetch does. @param {string} pkg @param {string} revision */
+function newRevision(pkg, revision) {
+  const file = path.join(pkg, "CHANGELOG.md");
+  const text = fs.readFileSync(file, "utf8");
+  const at = text.indexOf("\n## ") + 1;
+  fs.writeFileSync(file, `${text.slice(0, at)}## ${revision}\n\n- Notes for revision ${revision}.\n\n${text.slice(at)}`);
+}
 
 /**
- * A bootstrapped, committed repository, and an `update` wired to it: `fetch`
- * stands in for `npx skills update` and the skills step is a stub, since both
- * need the network. The Installer is the real one, run from the in-repo copy.
+ * A machine set up at this revision from its own copy of Metastack, which the
+ * skills CLI keeps in ~/.agents/skills behind a link, and an `update` wired to
+ * it. `fetch` stands in for `npx skills update`; `setup` for the new copy's
+ * Machine Setup, and records the revision that copy holds.
  * @param {import("node:test").TestContext} t
- * @param {{ fetch?: (sb: any) => void, skillsStep?: { status: number, output: string } }} [opts]
+ * @param {{ fetch?: (copy: string) => { status: number, output: string } | void, setup?: { status: number, output: string }, recorded?: string | null }} [opts]
  */
-function bootstrapped(t, { fetch = () => {}, skillsStep = { status: 0, output: "Done: the skills step finished.\n" } } = {}) {
-  const sb = sandbox(t);
-  assert.equal(sb.bootstrap().status, 0);
-  sb.commitAll("bootstrap");
+function machine(t, { fetch = () => {}, setup = { status: 0, output: "Skills: 2 installed, 0 changed in this run.\n" }, recorded = NOW } = {}) {
+  const { root, env } = sandboxRoot(t);
+  const paths = machinePaths(/** @type {NodeJS.ProcessEnv} */ (env));
+  const copy = path.join(root, "copy");
+  fs.cpSync(PACKAGE, copy, { recursive: true });
+  fs.mkdirSync(path.dirname(paths.pkg), { recursive: true });
+  fs.symlinkSync(copy, paths.pkg);
+  if (recorded) writeMachineRecord({ revision: recorded, pkg: paths.pkg }, /** @type {NodeJS.ProcessEnv} */ (env));
   /** @type {string[]} */ const lines = [];
-  /** @type {string[][]} */ const ran = [];
-  const run = (/** @type {{ commit?: boolean }} */ { commit = false } = {}) =>
+  /** @type {string[]} */ const ran = [];
+  const run = (/** @type {{ pkg?: string, local?: boolean }} */ { pkg = paths.pkg, local = false } = {}) =>
     update({
-      repo: sb.repo,
-      folder: FOLDER,
-      commit,
-      env: sb.env,
-      log: (/** @type {string} */ s) => lines.push(s),
-      fetch: () => (fetch(sb), { status: 0, output: "" }),
-      node: (/** @type {string} */ script, /** @type {string[]} */ args) => {
-        ran.push([script, ...args]);
-        if (script.endsWith("skills.mjs")) return skillsStep;
-        const r = spawnSync(process.execPath, [path.join(sb.repo, script), ...args], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
-        return { status: r.status ?? 1, output: r.stdout + r.stderr };
+      env: /** @type {NodeJS.ProcessEnv} */ (env),
+      pkg,
+      local,
+      log: (s) => lines.push(s),
+      fetch: () => (ran.push("fetch"), fetch(copy) ?? { status: 0, output: "" }),
+      setup: () => {
+        ran.push("setup");
+        if (setup.status === 0) writeMachineRecord({ ...readMachineRecord(/** @type {NodeJS.ProcessEnv} */ (env)), revision: revisionOf(pkg), pkg }, /** @type {NodeJS.ProcessEnv} */ (env));
+        return setup;
       },
     });
-  return { sb, run, lines, ran, text: () => lines.join("\n") };
+  return { env, paths, copy, run, ran, text: () => lines.join("\n"), revision: () => readMachineRecord(/** @type {NodeJS.ProcessEnv} */ (env))?.revision };
 }
 
-test("with nothing new it changes nothing and says the repository is up to date", (t) => {
-  const { sb, run, text } = bootstrapped(t);
-  assert.equal(run(), 0, text());
-  assert.match(text(), /up to date: revision 0\.1\.0/);
-  assert.equal(sb.git("status", "--porcelain"), "");
+test("with nothing newer it fetches, sets the machine up again and says it is up to date", (t) => {
+  const m = machine(t);
+  assert.equal(m.run(), 0, m.text());
+  assert.deepEqual(m.ran, ["fetch", "setup"]);
+  assert.match(m.text(), /^Skills: 2 installed/, "the setup's own summary is passed on");
+  assert.ok(m.text().endsWith(`Metastack is up to date: revision ${NOW}.`), m.text());
+  assert.doesNotMatch(m.text(), /What changed/);
 });
 
-test("a newer revision is applied from the fetched copy and left for review, uncommitted", (t) => {
-  const { sb, run, text, ran } = bootstrapped(t, { fetch: (sb) => sb.newRevision("0.2.0") });
-  const head = sb.git("rev-parse", "HEAD");
-  assert.equal(run(), 0, text());
-  assert.equal(sb.manifest().revision, "0.2.0");
-  assert.match(sb.read(WORKFLOW).toString(), /Added in 0\.2\.0\./);
-  assert.match(text(), /Notes for revision 0\.2\.0\./, "the Installer's own summary is passed on");
-  assert.deepEqual(ran, [[`${FOLDER}/scripts/install.mjs`], [`${FOLDER}/scripts/skills.mjs`, "apply"]]);
-  assert.equal(sb.git("rev-parse", "HEAD"), head, "no commit without --commit");
-  assert.match(text(), /git commit -m "chore: apply Metastack 0\.2\.0"/);
+test("a newer revision is applied from the fetched copy, with the changelog above the recorded revision and one closing line", (t) => {
+  const m = machine(t, { fetch: (copy) => (newRevision(copy, "0.8.0"), newRevision(copy, "0.9.0")) });
+  assert.equal(m.run(), 0, m.text());
+  assert.equal(m.revision(), "0.9.0");
+  assert.match(m.text(), new RegExp(`What changed since ${NOW.replaceAll(".", "\\.")}:\\n\\n## 0\\.9\\.0\\n\\n- Notes for revision 0\\.9\\.0\\.\\n\\n## 0\\.8\\.0\\n\\n- Notes for revision 0\\.8\\.0\\.\\n`));
+  assert.ok(!m.text().includes(`## ${NOW}`), "the section of the revision already applied is shown again");
+  assert.ok(m.text().endsWith(`Metastack moved from ${NOW} to 0.9.0.`), m.text());
 });
 
-test("--commit lands the Update as one commit named for the new revision", (t) => {
-  const { sb, run, text } = bootstrapped(t, { fetch: (sb) => sb.newRevision("0.2.0") });
-  assert.equal(run({ commit: true }), 0, text());
-  assert.equal(sb.git("log", "-1", "--format=%s").trim(), "chore: apply Metastack 0.2.0");
-  assert.equal(sb.git("status", "--porcelain"), "");
-  assert.equal(sb.git("rev-list", "--count", "HEAD").trim(), "3", "initial, bootstrap, and one commit for the Update");
+test("a recorded revision the changelog no longer has gets every section", (t) => {
+  const m = machine(t, { recorded: "0.0.1" });
+  assert.equal(m.run(), 0, m.text());
+  assert.match(m.text(), new RegExp(`What changed since 0\\.0\\.1:\\n\\n## ${NOW.replaceAll(".", "\\.")}\\n`));
+  assert.ok(m.text().endsWith(`Metastack moved from 0.0.1 to ${NOW}.`));
 });
 
-test("uncommitted work stops it before anything is fetched", (t) => {
-  let fetched = false;
-  const { sb, run, text } = bootstrapped(t, { fetch: () => (fetched = true) });
-  sb.write("notes.txt", "mine\n");
-  assert.equal(run({ commit: true }), 2, text());
-  assert.match(text(), /notes\.txt/);
-  assert.equal(fetched, false);
-  assert.equal(sb.read("notes.txt").toString(), "mine\n");
+test("a machine that was never set up is told how to set it up, and nothing is fetched", (t) => {
+  const m = machine(t, { recorded: null });
+  assert.equal(m.run(), 1);
+  assert.match(m.text(), /^metastack: Metastack isn't set up on this machine yet, so there is nothing to update\. Set it up with node .*machine\.mjs setup\.$/);
+  assert.deepEqual(m.ran, []);
 });
 
-test("an edited Managed File stops it with no commit, even with --commit, and says who settles it", (t) => {
-  const { sb, run, text } = bootstrapped(t, { fetch: (sb) => sb.newRevision("0.2.0") });
-  fs.appendFileSync(path.join(sb.repo, WORKFLOW), "\nMy own line.\n");
-  sb.commitAll("edit the guide");
-  const head = sb.git("rev-parse", "HEAD");
-  assert.equal(run({ commit: true }), 3, text());
-  assert.match(text(), /--take|--keep/);
-  assert.match(text(), /ask your agent to update Metastack/i);
-  assert.equal(sb.git("rev-parse", "HEAD"), head);
-  assert.match(sb.read(WORKFLOW).toString(), /My own line\./, "the edited file is untouched");
-  assert.equal(sb.manifest().revision, "0.1.0");
+test("a failed fetch is an error, and the machine is left as it was", (t) => {
+  const m = machine(t, { fetch: () => ({ status: 1, output: "npm error network\n" }) });
+  assert.equal(m.run(), 1);
+  assert.match(m.text(), /^metastack: fetching the newest Metastack failed, so nothing was changed:\nnpm error network$/);
+  assert.deepEqual(m.ran, ["fetch"]);
+  assert.equal(m.revision(), NOW);
 });
 
-for (const [label, output, reason] of [
-  ["setup skills to run", "Run these setup skills now: setup-pstack\nDone: the skills step finished.\n", /setup skills.*setup-pstack/],
-]) {
-  test(`${label} hold the commit and are named, since they need an agent`, (t) => {
-    const { sb, run, text } = bootstrapped(t, { fetch: (sb) => sb.newRevision("0.2.0"), skillsStep: { status: 0, output: /** @type {string} */ (output) } });
-    const head = sb.git("rev-parse", "HEAD");
-    assert.equal(run({ commit: true }), 3, text());
-    assert.match(text(), /** @type {RegExp} */ (reason));
-    assert.equal(sb.git("rev-parse", "HEAD"), head);
-    assert.equal(sb.manifest().revision, "0.2.0", "the applied files stay in the working tree for the agent to finish");
-  });
-}
-
-test("a Guardrail that stopped blocking holds the commit and is named", (t) => {
-  const sb = sandbox(t);
-  assert.equal(sb.bootstrap().status, 0);
-  sb.commitAll("bootstrap");
-  /** @type {string[]} */ const lines = [];
-  const code = update({
-    repo: sb.repo, folder: FOLDER, commit: true, env: sb.env, log: (s) => lines.push(s),
-    fetch: () => ({ status: 0, output: "" }),
-    node: (script) => {
-      if (script.endsWith("skills.mjs")) return { status: 0, output: "Done: the skills step finished.\n" };
-      sb.write(".metastack/manifest.json", JSON.stringify({ ...sb.manifest(), proofs: {} }, null, 2) + "\n");
-      return { status: 0, output: "Commit gate no longer blocks a staged file that fails lint\nCommit gate is not enforced.\n" };
-    },
-  });
-  assert.equal(code, 3, lines.join("\n"));
-  assert.match(lines.join("\n"), /stopped blocking[\s\S]*Commit gate no longer blocks a staged file that fails lint/);
-  assert.equal(sb.git("log", "-1", "--format=%s").trim(), "bootstrap");
+test("a setup that fails is an error that passes on what the setup said", (t) => {
+  const m = machine(t, { fetch: (copy) => newRevision(copy, "0.9.0"), setup: { status: 3, output: "metastack: Nothing was changed. These skills were edited since Metastack installed them:\n  retro\n" } });
+  assert.equal(m.run(), 1);
+  assert.match(m.text(), /These skills were edited[\s\S]*retro\nmetastack: setting the machine up from the fetched copy failed \(exit 3\), shown above\. Settle what it names, then run metastack setup\.$/);
+  assert.doesNotMatch(m.text(), /moved from|up to date/);
+  assert.equal(m.revision(), NOW);
 });
 
-test("a failed skills step is an error and nothing is committed", (t) => {
-  const { sb, run, text } = bootstrapped(t, { fetch: (sb) => sb.newRevision("0.2.0"), skillsStep: { status: 1, output: "metastack: npx failed: network\n" } });
-  const head = sb.git("rev-parse", "HEAD");
-  assert.equal(run({ commit: true }), 1, text());
-  assert.match(text(), /skills step failed/);
-  assert.match(text(), /network/);
-  assert.equal(sb.git("rev-parse", "HEAD"), head);
+test("a copy that isn't the machine's refuses to fetch, and --local sets the machine up from it with no fetch", (t) => {
+  const m = machine(t, { recorded: "0.0.1" });
+  assert.equal(m.run({ pkg: PACKAGE }), 1);
+  assert.match(m.text(), /isn't the one installed for this machine, which is in .*\.agents\/skills\/metastack\. Run metastack update to move that one, or pass --local/);
+  assert.deepEqual(m.ran, []);
+
+  assert.equal(m.run({ pkg: PACKAGE, local: true }), 0, m.text());
+  assert.deepEqual(m.ran, ["setup"]);
+  assert.equal(readMachineRecord(/** @type {NodeJS.ProcessEnv} */ (m.env)).pkg, PACKAGE);
+  assert.ok(m.text().endsWith(`Metastack moved from 0.0.1 to ${NOW}.`));
 });
 
-test("a repository that was never bootstrapped is told to bootstrap, and nothing is fetched", (t) => {
-  const sb = sandbox(t);
-  sb.commitAll("skill only");
-  let fetched = false;
-  /** @type {string[]} */ const lines = [];
-  const code = update({ repo: sb.repo, folder: FOLDER, commit: false, env: sb.env, log: (s) => lines.push(s), fetch: () => ((fetched = true), { status: 0, output: "" }), node: () => ({ status: 0, output: "" }) });
-  assert.equal(code, 1);
-  assert.match(lines.join("\n"), /bootstrap/i);
-  assert.equal(fetched, false);
-  assert.equal(sb.exists(MANIFEST), false);
-});
-
-test("run from a copy outside the repository, the command refuses and names the in-repo path", (t) => {
-  const sb = sandbox(t, { install: false });
-  const r = spawnSync(process.execPath, [path.resolve(import.meta.dirname, "..", "skills", "metastack", "scripts", "update.mjs")], { cwd: sb.repo, env: sb.env, encoding: "utf8" });
-  assert.equal(r.status, 1, r.stdout + r.stderr);
-  assert.match(r.stderr, /inside this repository/);
-  assert.match(r.stderr, /npx skills add NathanAB\/metastack/);
+test("the command takes only --local, and run from a development checkout it refuses before any fetch", (t) => {
+  const m = machine(t);
+  const run = (/** @type {string[]} */ ...args) => spawnSync(process.execPath, [UPDATE, ...args], { env: m.env, encoding: "utf8" });
+  const bad = run("--commit");
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stderr, "metastack: usage: update.mjs [--local]\n");
+  const refused = run();
+  assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+  assert.match(refused.stdout, /^metastack: this copy of Metastack, in .*, isn't the one installed for this machine/);
+  assert.equal(m.revision(), NOW);
 });

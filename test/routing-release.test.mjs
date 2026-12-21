@@ -30,8 +30,13 @@ function routingOf(changelog, content) {
   return { passed, total };
 }
 
-test("the newest revision publishes a routing pass rate at or above the minimum", () => {
+// As with the other release lines (test/release.test.mjs), the line is required
+// when RELEASING: a pull request to main, main itself, or METASTACK_RELEASE=1.
+// On any other branch a revision still being written may have no line yet,
+// since only the maintainer runs the eval; a line it does carry must be good.
+test("the newest revision publishes a routing pass rate at or above the minimum", (t) => {
   const r = routingOf(fs.readFileSync(path.join(PACKAGE, "CHANGELOG.md"), "utf8"), RELEASING ? skillContent() : undefined);
+  if (!RELEASING && typeof r === "string" && /has no routing line/.test(r)) return t.skip(`${r}. A release needs it.`);
   assert.equal(typeof r, "object", String(r));
 });
 

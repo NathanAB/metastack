@@ -2,14 +2,14 @@
 
 **Principle.** The UI takes every color, spacing step, radius and font from one token source, and every control from a folder of shared components. Outside those two places there is no styling escape hatch: no hardcoded color, no inline style, no arbitrary value, no one-off copy of a component. A fast check in the quality gate refuses each one, and its message names the token or component to use instead. When nothing fits, the fix is a new token or a component variant, made once in the system and used everywhere.
 
-**When it is offered.** Only when a package has a UI (`requires: ["ui"]`), and then on by default. In a monorepo, set it up in each package with a UI and nowhere else: the check's file globs name those packages only. Declined, nothing of it is written. Turned off later, the Installer drops its section from the workflow guide and names its leftovers: the check's config, the lines that load it, and the dev dependency it added.
+**When it is offered.** Only when a package has a UI (`requires: ["ui"]`), and then on by default. In a monorepo, set it up in each package with a UI and nowhere else: the check's file globs name those packages only. Declined, nothing of it is written. Turned off later, the Installer names its leftovers: the check's config, the lines that load it, and the dev dependency it added.
 
 **What it is made of.**
 
 - The token source and the component folder the repository already has. Name both in `AGENTS.md`.
 - The fitted check: lint rules the quality gate's linter runs. A Repo-owned File; the starter is `modules/design-system/repo-owned/eslint.design-system.js`, and the `package.json` lines are in `modules/design-system/package-fragment.json`.
-- A section of the workflow guide (`workflow.md`), a Metastack Managed File the Installer writes. It says the Closed Design System wins over any design skill's own taste, and names the UI skills from the Catalog, which the offer installs alongside it whenever a package has a UI.
-- The optional visual-restraint rules (each fact shown once, no decorative chrome), added to that section only when the maintainer turns on the `visual-restraint` choice. They are judgment calls, so no check enforces them; they take the choice's default, off, unless the maintainer asks for them.
+- A section of the machine's workflow guide, which the Machine Setup writes and no repository holds. It applies wherever a Manifest lists `design-system`, says the Closed Design System wins over any design skill's own taste, and sends the reader to the repository's `AGENTS.md` for the token source, the components and the visual-restraint rules. Nothing of it is written here.
+- The optional visual-restraint rules (each fact shown once, no decorative chrome). They are judgment calls, so no check enforces them; they take the `visual-restraint` choice's default, off, unless the maintainer asks for them. `AGENTS.md` says whether they are on, and states them when they are: [bootstrap.md](../../references/bootstrap.md) step 4.
 
 The check runs inside the quality gate's command, so the Guardrail's command is that same command, `bun run check` on the Tested Environment: pass it in the answers' `commands` as `{ "design-system": "bun run check" }`. With the quality gate declined, the command is the linter alone with warnings as errors (`bunx eslint . --max-warnings=0`), and CI runs it by name.
 

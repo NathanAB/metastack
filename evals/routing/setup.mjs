@@ -1,23 +1,27 @@
-// The bootstrapped fixture repository the routing tasks run in: built once per
-// eval run as a template (the fixture committed, Metastack installed as
-// `npx skills add` leaves it, the Installer and the Upstream Skills applied,
-// all committed), then copied into a fresh run root per run.
+// The fixture repository the routing tasks run in. The skills and the workflow
+// guide are not in it: they come from the machine, which the eval sets up once
+// and every run shares (evals/bootstrap/setup.mjs). The repository is built
+// once per eval run as a template (the fixture committed, then Metastack's
+// repository setup run in it and committed) and copied into a fresh run root
+// per run, beside a home folder copied from the machine's.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { GIT_ENV, linkKeychains } from "../bootstrap/setup.mjs";
+import { GIT_ENV, machineEnv, runRoot } from "../bootstrap/setup.mjs";
+
+/** @typedef {import("../bootstrap/setup.mjs").Machine} Machine */
 
 export const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixture", "repo");
 // The folder the agent works in. It reads like a real project and names no eval.
 export const REPO_NAME = "pricing";
 
 /**
- * What the Bootstrap Skill would hand the Installer and skills.mjs after its
- * interview of this fixture: core only, one plain Node package, skill folders
- * committed, every choice at its default.
+ * What the Bootstrap Skill would hand the repository setup after its look at
+ * this fixture: no optional part turned on, one plain Node package, and the two
+ * files of the repository's own, which the fixture already holds.
  */
 export const ANSWERS = Object.freeze({
   modules: [],
@@ -27,25 +31,21 @@ export const ANSWERS = Object.freeze({
   },
   choices: {},
   repoOwned: ["AGENTS.md", "docs/agents/coding-standards.md"],
-  skillFolders: "committed",
 });
 
 /** @param {string} repo */
 const gitIn = (repo) => (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: repo, env: GIT_ENV, encoding: "utf8" });
 
 /**
- * Builds the template under `tmp`: the fixture committed, Metastack from
- * `skillDir` installed and bootstrapped with ANSWERS, and the result committed.
- * skills.mjs installs the pinned Upstream Skills with `npx skills`, so this
- * needs the network. Its HOME is a throwaway folder; npm's cache is the real one.
- * @param {{ skillDir: string, tmp?: string, run?: (cmd: string, args: string[], opts: { cwd: string, input: string, env: Record<string, string | undefined> }) => void }} args
+ * Builds the template under `tmp`: the fixture committed, then the repository
+ * set up by the machine's Metastack with ANSWERS, and the result committed.
+ * Nothing is downloaded: the machine already has the skills.
+ * @param {{ machine: Machine, tmp?: string, run?: typeof runScript }} args
  * @returns {{ root: string, repo: string }}
  */
-export function buildTemplate({ skillDir, tmp = os.tmpdir(), run = runScript }) {
+export function buildTemplate({ machine, tmp = os.tmpdir(), run = runScript }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(tmp, "template-")));
   const repo = path.join(root, REPO_NAME);
-  const home = path.join(root, "home");
-  fs.mkdirSync(home);
   fs.cpSync(FIXTURE, repo, { recursive: true });
   const git = gitIn(repo);
   git("init", "-q", "-b", "main");
@@ -54,16 +54,13 @@ export function buildTemplate({ skillDir, tmp = os.tmpdir(), run = runScript }) 
   git("add", "-A");
   git("commit", "-q", "-m", "initial");
 
-  fs.cpSync(skillDir, path.join(repo, ".agents", "skills", "metastack"), { recursive: true });
-  fs.mkdirSync(path.join(repo, ".claude", "skills"), { recursive: true });
-  fs.symlinkSync("../../.agents/skills/metastack", path.join(repo, ".claude", "skills", "metastack"));
-  fs.writeFileSync(path.join(repo, "skills-lock.json"), '{ "version": 1, "skills": { "metastack": {} } }\n');
-
-  const env = { ...GIT_ENV, HOME: home, npm_config_cache: process.env.npm_config_cache ?? path.join(os.homedir(), ".npm") };
-  const input = JSON.stringify(ANSWERS);
-  const scripts = path.join(".agents", "skills", "metastack", "scripts");
-  run(process.execPath, [path.join(scripts, "install.mjs"), "--answers", "-"], { cwd: repo, input, env });
-  run(process.execPath, [path.join(scripts, "skills.mjs"), "apply", "--answers", "-"], { cwd: repo, input, env });
+  const scratch = fs.mkdtempSync(path.join(root, "setup-tmp-"));
+  try {
+    const env = { PATH: process.env.PATH ?? "", ...machineEnv(machine), TMPDIR: scratch };
+    run(process.execPath, [path.join(machine.pkg, "scripts", "metastack.mjs"), "repo", "--answers", "-"], { cwd: repo, input: JSON.stringify(ANSWERS), env });
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
   git("add", "-A");
   git("commit", "-q", "-m", "Set up metastack");
   return { root, repo };
@@ -75,23 +72,18 @@ function runScript(/** @type {string} */ cmd, /** @type {string[]} */ args, /** 
     execFileSync(cmd, args, { ...opts, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
   } catch (e) {
     const err = /** @type {{ stdout?: string, stderr?: string, message: string }} */ (e);
-    throw new Error(`${path.basename(args[0])} failed while preparing the template: ${err.stderr || err.stdout || err.message}`);
+    throw new Error(`setting the fixture repository up failed: ${err.stderr || err.stdout || err.message}`);
   }
 }
 
 /**
- * A fresh run root under `tmp` holding the agent's `home/` and `tmp/` and a
- * copy of the template repository, symlinks kept as symlinks.
- * @param {{ template: string, tmp?: string }} args
+ * A fresh run root under `tmp`: the agent's `home/`, copied from the machine's,
+ * its `tmp/`, and a copy of the template repository.
+ * @param {{ template: string, machine: Machine, tmp?: string }} args
  * @returns {{ root: string, repo: string, home: string, tmp: string }}
  */
-export function prepare({ template, tmp = os.tmpdir() }) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(tmp, "work-")));
-  const home = path.join(root, "home");
-  const agentTmp = path.join(root, "tmp");
-  fs.mkdirSync(home);
-  fs.mkdirSync(agentTmp);
-  linkKeychains(home);
+export function prepare({ template, machine, tmp = os.tmpdir() }) {
+  const { root, home, tmp: agentTmp } = runRoot({ machine, tmp });
   const repo = path.join(root, REPO_NAME);
   fs.cpSync(template, repo, { recursive: true, verbatimSymlinks: true });
   return { root, repo, home, tmp: agentTmp };

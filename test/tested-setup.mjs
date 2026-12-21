@@ -1,16 +1,34 @@
 // The known-good setup each module's guide gives "On the Tested Environment",
 // done by hand the way the Bootstrap Skill does it after the Installer runs,
-// on a copy of test/fixtures/tested-environment.
+// on a copy of test/fixtures/tested-environment, on a machine whose git runs
+// the Hook Folder.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CHECKOUT, PACKAGE, TESTED_PACKAGE, answers } from "./helpers.mjs";
+import { CHECKOUT, PACKAGE, TESTED_PACKAGE, answers, wireMachine } from "./helpers.mjs";
 
 const FIXTURE = path.join(CHECKOUT, "test", "fixtures", "tested-environment");
 const MODULES = path.join(PACKAGE, "modules");
-const HOOKS = { "commit-gate": ".githooks/pre-commit.d/commit-gate", "secret-safety": ".githooks/pre-commit.d/secret-safety" };
+const INSTALL = path.join(PACKAGE, "scripts", "install.mjs");
+
+/**
+ * The example commit check each of `modules` ships, as the answers' `checks`: what the Bootstrap Skill
+ * hands the Installer on the Tested Environment, where the starters fit as they are.
+ * @param {string[]} modules
+ */
+export function starterChecks(modules) {
+  /** @type {Record<string, object[]>} */
+  const checks = {};
+  for (const m of modules) {
+    const { check } = JSON.parse(fs.readFileSync(path.join(MODULES, m, "module.json"), "utf8"));
+    if (!check) continue;
+    const { hook, ...entry } = check;
+    (checks[hook] ??= []).push({ name: m, ...entry });
+  }
+  return checks;
+}
 
 /**
  * The shared Bun cache the CI workflow provides, else an isolated cache inside
@@ -88,12 +106,14 @@ export function canonicalPlanted() {
 }
 
 /**
- * Isolated environment for running git, bun and the Installer inside a Tested Environment sandbox.
+ * Isolated environment for running git, bun and the Installer inside a Tested Environment sandbox,
+ * with the part of a Machine Setup git needs.
  * @param {string} root
  */
 export function testedEnv(root) {
   for (const dir of ["home", "tmp"]) fs.mkdirSync(path.join(root, dir), { recursive: true });
-  return {
+  /** @type {Record<string, string | undefined>} */
+  const env = {
     PATH: process.env.PATH,
     HOME: path.join(root, "home"),
     TMPDIR: path.join(root, "tmp"),
@@ -106,6 +126,11 @@ export function testedEnv(root) {
     GIT_COMMITTER_EMAIL: "test@example.com",
     CI: "1",
   };
+  // Written once: tests share a root and run at the same time, and git must never read a half-written config.
+  const config = path.join(root, "gitconfig");
+  if (fs.existsSync(config)) env.GIT_CONFIG_GLOBAL = config;
+  else wireMachine({ root, env });
+  return env;
 }
 
 /**
@@ -124,19 +149,18 @@ export async function prepareTestedBase() {
     return r.output;
   };
   fs.cpSync(FIXTURE, repo, { recursive: true });
-  fs.appendFileSync(path.join(repo, ".gitignore"), "\n.agents/\n.claude/\n");
   await ok("git", ["init", "-q", "-b", "main"]);
   await ok("git", ["add", "-A"]);
   await ok("git", ["commit", "-q", "-m", "scaffold"]);
 
-  fs.cpSync(PACKAGE, path.join(repo, ".agents/skills/metastack"), { recursive: true });
-  fs.writeFileSync(path.join(repo, "skills-lock.json"), '{ "version": 1, "skills": { "metastack": {} } }\n');
+  const modules = ["commit-gate", "design-system", "quality-gate"];
   const a = answers({
     packages: { ".": TESTED_PACKAGE },
-    repoOwned: ["AGENTS.md", "docs/agents/coding-standards.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml", "eslint.design-system.js"],
+    checks: starterChecks(modules),
+    repoOwned: ["AGENTS.md", "docs/agents/coding-standards.md", "lint-staged.config.mjs", "knip.json", ".github/workflows/quality-gate.yml", "eslint.design-system.js"],
   });
-  await ok(process.execPath, [path.join(repo, ".agents/skills/metastack/scripts/install.mjs"), "--answers", "-"], [
-    JSON.stringify({ ...a, modules: ["commit-gate", "design-system", "quality-gate"], commands: { "quality-gate": "bun run check", "design-system": "bun run check" } }),
+  await ok(process.execPath, [INSTALL, "--answers", "-"], [
+    JSON.stringify({ ...a, modules, commands: { "quality-gate": "bun run check", "design-system": "bun run check" } }),
   ]);
 
   applyKnownGood(repo, ["commit-gate", "quality-gate", "design-system"]);
@@ -186,7 +210,7 @@ export async function cloneTestedRepo(base, t) {
     return r.output;
   };
   const installer = (/** @type {string[]} */ args, /** @type {object} */ [input] = []) =>
-    run(process.execPath, [path.join(repo, ".agents/skills/metastack/scripts/install.mjs"), ...args], input && JSON.stringify(input));
+    run(process.execPath, [INSTALL, ...args], input && JSON.stringify(input));
   const write = (/** @type {string} */ rel, /** @type {string} */ text) => {
     fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
     fs.writeFileSync(path.join(repo, rel), text);
@@ -228,15 +252,12 @@ export function applyKnownGood(repo, modules) {
     const owned = path.join(MODULES, m, "repo-owned");
     if (fs.existsSync(owned)) fs.cpSync(owned, repo, { recursive: true });
   }
-  for (const [m, hook] of Object.entries(HOOKS)) if (modules.includes(m)) fs.chmodSync(path.join(repo, hook), 0o755);
   const pkg = JSON.parse(read("package.json"));
   for (const m of modules) {
     const at = path.join(MODULES, m, "package-fragment.json");
     if (!fs.existsSync(at)) continue;
     const fragment = JSON.parse(fs.readFileSync(at, "utf8"));
-    // With the commit gate on, it owns the hook wiring: secret safety leaves out prepare.
-    const scripts = m !== "commit-gate" && modules.includes("commit-gate") ? { ...fragment.scripts, prepare: undefined } : fragment.scripts;
-    pkg.scripts = { ...pkg.scripts, ...JSON.parse(JSON.stringify(scripts ?? {})) };
+    pkg.scripts = { ...pkg.scripts, ...fragment.scripts };
     pkg.devDependencies = { ...pkg.devDependencies, ...fragment.devDependencies };
   }
   if (modules.includes("supply-chain")) pkg.trustedDependencies = [];
@@ -249,20 +270,17 @@ export function applyKnownGood(repo, modules) {
   const app = read("tsconfig.app.json");
   assert.ok(app.includes('"include": ["src"]'), "the template's tsconfig.app.json changed shape");
   write("tsconfig.app.json", app.replace('"include": ["src"]', '"include": ["src"],\n  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]'));
-  fs.appendFileSync(path.join(repo, ".prettierignore"), ".metastack/\n.agents/\n.claude/\nskills-lock.json\neslint-suppressions.json\n");
+  fs.appendFileSync(path.join(repo, ".prettierignore"), ".metastack/\neslint-suppressions.json\n");
   const eslint = read("eslint.config.js");
-  assert.ok(eslint.includes("globalIgnores(['dist'])"), "the template's eslint.config.js changed shape");
   assert.ok(eslint.endsWith("  },\n])\n"), "the template's eslint.config.js changed shape");
   const design = modules.includes("design-system");
   write(
     "eslint.config.js",
     eslint
-      .replace("globalIgnores(['dist'])", "globalIgnores(['dist', '.agents', '.claude'])")
       .replace("from 'eslint/config'\n", design ? "from 'eslint/config'\nimport designSystem from './eslint.design-system.js'\n" : "from 'eslint/config'\n")
       .replace(/\n\]\)\n$/, design ? "\n  ...designSystem,\n])\n" : "\n])\n"),
   );
-  let knip = JSON.parse(read("knip.json"));
-  knip = { ...knip, ignore: [...knip.ignore, ".agents/**", ".claude/**"] };
+  const knip = JSON.parse(read("knip.json"));
   for (const m of modules) {
     const at = path.join(MODULES, m, "knip-fragment.json");
     if (!fs.existsSync(at)) continue;

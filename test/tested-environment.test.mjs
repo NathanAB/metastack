@@ -39,16 +39,15 @@ describe("Tested Environment: commit gate, quality gate and Closed Design System
   after(() => base?.cleanup());
 
   // Fast and timing-sensitive checks run before the parallel heavy checks so CPU load never inflates commit time.
-  test("bun install points git at the hooks, with no symlink committed", async () => {
+  test("git runs the machine's hooks: the repository holds no hook, and its own git settings name no hooks folder", async () => {
     const env = testedEnv(base.root);
-    const git = async (/** @type {string[]} */ args) => {
-      const r = await runAsync("git", args, { cwd: base.repo, env });
-      assert.equal(r.status, 0, r.output);
-      return r.output;
-    };
-    assert.equal((await git(["config", "core.hooksPath"])).trim(), ".githooks");
-    assert.doesNotMatch(await git(["ls-files", "-s"]), /^120000 /m);
-    assert.match(await git(["ls-files", "-s", ".githooks"]), /^100755 \S+ 0\t\.githooks\/pre-commit$/m);
+    const git = (/** @type {string[]} */ args) => runAsync("git", args, { cwd: base.repo, env });
+    assert.equal((await git(["config", "--local", "--get", "core.hooksPath"])).status, 1, "bun install set no hooks folder");
+    assert.equal((await git(["config", "--get", "core.hooksPath"])).stdout.trim(), path.join(base.root, "home", ".metastack", "hooks"));
+    const tracked = (await git(["ls-files", "-s"])).stdout;
+    assert.doesNotMatch(tracked, /^120000 /m);
+    assert.doesNotMatch(tracked, /\t\.githooks\//);
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(base.repo, ".metastack/manifest.json"), "utf8")).checks), ["pre-commit"]);
   });
 
   test("CI runs the same command", () => {

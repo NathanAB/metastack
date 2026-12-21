@@ -1,7 +1,4 @@
 {
-  "scripts": {
-    "prepare": "git config core.hooksPath .githooks || true"
-  },
   "devDependencies": {
     "lint-staged": "^17.6.3",
     "varlock": "1.25.0",

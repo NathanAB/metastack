@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { MANIFEST, WORKFLOW, answers, sandbox } from "./helpers.mjs";
+import { MANIFEST, answers, sandbox } from "./helpers.mjs";
 
 const FILE = ".metastack/answers.json";
 
@@ -14,7 +14,6 @@ test("answers from a file bootstrap like answers on stdin, and the file is gone 
   const r = sb.install(["--answers", FILE]);
   assert.equal(r.status, 0, r.output);
   assert.deepEqual(sb.manifest().traits, answers().traits);
-  assert.equal(sb.exists(WORKFLOW), true);
   assert.equal(sb.exists(FILE), false, "the Installer deletes the answers file");
   assert.doesNotMatch(sb.git("status", "--porcelain"), /answers\.json/);
 });

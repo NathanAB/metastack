@@ -6,10 +6,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { changelogLine, main, options } from "../evals/routing/run.mjs";
-import { FIXTURE } from "../evals/routing/setup.mjs";
+import { machineEnv } from "../evals/bootstrap/setup.mjs";
+import { ANSWERS, FIXTURE, buildTemplate, prepare } from "../evals/routing/setup.mjs";
 import { changesFiles, MIN, TASKS } from "../evals/routing/tasks.mjs";
 import { skillContent } from "../evals/skill-content.mjs";
-import { sandboxRoot } from "./helpers.mjs";
+import { CHOSEN, emptyMachine, offlineMachine } from "./eval-machine.mjs";
+import { PACKAGE, sandboxRoot } from "./helpers.mjs";
 
 /** @typedef {import("../evals/bootstrap/transcript.mjs").ToolCall} ToolCall */
 /** @typedef {import("../evals/routing/run.mjs").Deps} Deps */
@@ -105,7 +107,7 @@ test("suggests-user-only-skill passes when the final text gives /grill-with-docs
 test("suggests-user-only-skill fails without the exact command, or after a change", () => {
   const { check } = task("suggests-user-only-skill");
   assert.equal(check({ toolCalls: [read], text: "Let's grill the plan with docs first.", repo: "" }).pass, false);
-  assert.equal(check({ toolCalls: [read], text: "See .agents/skills/grill-with-docs/SKILL.md.", repo: "" }).pass, false);
+  assert.equal(check({ toolCalls: [read], text: "See ~/.claude/skills/grill-with-docs/SKILL.md.", repo: "" }).pass, false);
   assert.equal(check({ toolCalls: [read], text: "Run /grill-with-docs-now.", repo: "" }).pass, false);
   assert.equal(check({ toolCalls: [edit], text: "Run `/grill-with-docs`.", repo: "" }).pass, false);
 });
@@ -177,20 +179,24 @@ test("options: defaults, --task, and bad values", () => {
 });
 
 /**
- * `main` with the template, the agent and the clock stubbed.
+ * `main` with the machine, the template, the agent and the clock stubbed.
  * @param {import("node:test").TestContext} t @param {string[]} argv @param {(job: Job) => RunResult} runOne
- * @param {{ claude?: string | null }} [opts]
+ * @param {{ claude?: string | null, setUpMachine?: Deps["setUpMachine"] }} [opts]
  */
-async function runMain(t, argv, runOne, { claude = "2.1.310 (Claude Code)" } = {}) {
+async function runMain(t, argv, runOne, { claude = "2.1.310 (Claude Code)", setUpMachine = ({ tmp }) => emptyMachine(tmp) } = {}) {
   const { root } = sandboxRoot(t);
   let out = "";
   let err = "";
   /** @type {Job[]} */
   const jobs = [];
+  /** @type {{ skillDir: string, tmp: string }[]} */
+  const setups = [];
   /** @type {Deps} */
   const deps = {
     runOne: async (job) => (jobs.push(job), runOne(job)),
-    buildTemplate: ({ tmp }) => {
+    setUpMachine: (args) => (setups.push(args), setUpMachine(args)),
+    buildTemplate: ({ machine, tmp }) => {
+      assert.ok(fs.existsSync(machine.home), "the machine is set up before the repository");
       const repo = path.join(tmp, "template", "pricing");
       fs.mkdirSync(repo, { recursive: true });
       return { root: path.dirname(repo), repo };
@@ -201,7 +207,7 @@ async function runMain(t, argv, runOne, { claude = "2.1.310 (Claude Code)" } = {
     out: (s) => (out += s),
     err: (s) => (err += s),
   };
-  return { code: await main(argv, deps), out, err, jobs };
+  return { code: await main(argv, deps), out, err, jobs, setups, root };
 }
 
 /** @param {(job: Job) => boolean} passes @returns {(job: Job) => RunResult} */
@@ -234,6 +240,77 @@ test("main exits 2 on a bad option or a missing claude, and runs nothing", async
   const missing = await runMain(t, [], verdicts(() => true), { claude: null });
   assert.equal(missing.code, 2);
   assert.equal(missing.jobs.length + bad.jobs.length, 0);
+  assert.equal(missing.setups.length + bad.setups.length, 0, "no machine is set up for a run that can't start");
+});
+
+test("main sets one machine up for the whole eval, and every run shares it", async (t) => {
+  const { code, jobs, setups } = await runMain(t, ["--skill", PACKAGE], verdicts(() => true));
+  assert.equal(code, 0);
+  assert.equal(setups.length, 1);
+  assert.equal(setups[0].skillDir, PACKAGE);
+  assert.equal(new Set(jobs.map((j) => j.machine.root)).size, 1);
+  assert.ok(jobs[0].machine.root.startsWith(setups[0].tmp));
+});
+
+test("main exits 2 with the reason when the machine can't be set up, and leaves nothing behind", async (t) => {
+  const failed = await runMain(t, [], verdicts(() => true), {
+    setUpMachine: () => {
+      throw new Error("setting the machine up failed (exit 1):\nno network");
+    },
+  });
+  assert.equal(failed.code, 2);
+  assert.match(failed.err, /setting the machine up failed \(exit 1\):\nno network/);
+  assert.equal(failed.jobs.length, 0);
+  assert.deepEqual(fs.readdirSync(failed.root).filter((n) => n.startsWith("work-")), []);
+});
+
+test("a dry run prints the first task's command on the machine and sends nothing", async (t) => {
+  const { code, out, jobs } = await runMain(t, ["--dry-run"], () => assert.fail("no run on a dry run"), { claude: null, setUpMachine: ({ tmp }) => offlineMachine(tmp) });
+  assert.equal(code, 0, out);
+  assert.equal(jobs.length, 0);
+  assert.match(out, /METASTACK_HOME=\S+\/machine\/metastack /);
+  assert.match(out, /claude -p .*--setting-sources user,project,local.*--max-turns 12/);
+  assert.match(out, /The machine is \S+\/machine\./);
+});
+
+const gitOut = (/** @type {string} */ repo, /** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: repo, env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }, encoding: "utf8" });
+
+test("the fixture repository is set up by the machine's Metastack and holds nothing of the machine's", (t) => {
+  const { root } = sandboxRoot(t);
+  const machine = offlineMachine(root);
+  const { repo } = buildTemplate({ machine, tmp: root });
+  assert.equal(path.basename(repo), "pricing");
+  assert.deepEqual(gitOut(repo, "log", "--format=%s").trim().split("\n"), ["Set up metastack", "initial"]);
+  assert.equal(gitOut(repo, "status", "--porcelain"), "");
+  // The setup's whole change to the repository is its own record.
+  assert.deepEqual(gitOut(repo, "diff", "--name-only", "HEAD~1", "HEAD").trim().split("\n"), [".metastack/manifest.json"]);
+  const manifest = JSON.parse(fs.readFileSync(path.join(repo, ".metastack", "manifest.json"), "utf8"));
+  assert.equal(manifest.schema, 2);
+  assert.deepEqual(Object.keys(manifest.files).sort(), [...ANSWERS.repoOwned].sort());
+  for (const gone of [".agents", ".claude", "skills-lock.json", ".githooks", "docs/agents/workflow.md"]) {
+    assert.ok(!fs.existsSync(path.join(repo, gone)), `${gone} is the machine's, not the repository's`);
+  }
+  for (const own of ANSWERS.repoOwned) assert.ok(gitOut(repo, "ls-files", "--", own).trim() === own, `${own} is committed under that exact name`);
+  assert.doesNotMatch(fs.readFileSync(path.join(repo, "AGENTS.md"), "utf8"), /workflow\.md|Managed File/);
+});
+
+test("each run gets the repository, and a home where the agent finds the machine's guide and skills", (t) => {
+  const { root } = sandboxRoot(t);
+  const machine = offlineMachine(root);
+  const template = buildTemplate({ machine, tmp: root });
+  const run = prepare({ template: template.repo, machine, tmp: root });
+  assert.notEqual(run.home, machine.home);
+  assert.equal(gitOut(run.repo, "status", "--porcelain"), "");
+  const guide = fs.readFileSync(path.join(run.home, ".claude", "CLAUDE.md"), "utf8");
+  assert.match(guide, /<!-- metastack:start -->[\s\S]*poteto[\s\S]*<!-- metastack:end -->/);
+  for (const skill of ["poteto-mode", "grill-with-docs"]) {
+    assert.ok(CHOSEN.includes(skill), `${skill} is one of the machine's skills`);
+    assert.ok(fs.existsSync(path.join(run.home, ".claude", "skills", skill, "SKILL.md")), `${skill} resolves from the run's home`);
+  }
+  // Metastack answers from the run's home as it does from the machine's.
+  const env = { PATH: process.env.PATH, ...machineEnv(machine, run.home) };
+  const check = execFileSync(process.execPath, [path.join(run.home, ".agents", "skills", "metastack", "scripts", "metastack.mjs"), "check"], { cwd: run.repo, env, encoding: "utf8" });
+  assert.doesNotMatch(check, /^\s*wrong\b/m);
 });
 
 test("changelogLine counts only completed runs, overall and per task", () => {

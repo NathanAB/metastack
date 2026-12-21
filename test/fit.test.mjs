@@ -150,7 +150,7 @@ test("style, run in a repository, leaves out what Metastack and the agents wrote
   assert.deepEqual(json.install, ["prettier-plugin-astro"]);
   assert.deepEqual(json.prettierrc.overrides, [{ files: "*.astro", options: { parser: "astro" } }]);
   assert.deepEqual(json.generated, ["src/manifest.json", "src/styles/tokens.css", "src/tokens.generated.ts"], "by name, by a comment at the top, and by a key");
-  assert.deepEqual(json.ignore, [".metastack/", "skills-lock.json", ".agents/", "*.md", "*.mdx", "data/", ...json.generated]);
+  assert.deepEqual(json.ignore, [".metastack/", ".agents/", "*.md", "*.mdx", "data/", ...json.generated], "a skills lockfile is listed only where there is one");
 });
 
 /** A stand-in for Prettier's Node API: it formats by splitting `;` onto lines, and ignores what .prettierignore names. */
@@ -211,18 +211,30 @@ test("baseline runs the repository's own tool and reads its report even when it 
   assert.deepEqual(json.overrides, [{ files: ["src/a.ts"], rules: { "eslint/no-debugger": "off" } }]);
 });
 
-test("hook writes a module's check for the package manager the lockfile shows, and never over an existing one", (t) => {
+test("hook prints a module's example commit check in the package manager the lockfile shows, and writes nothing", (t) => {
   const { repo, env } = repoWith(t, { "package-lock.json": "{}\n" });
+  const before = fs.readdirSync(repo).sort();
   const { json, stderr } = fit(repo, env, "hook", "commit-gate");
   assert.ok(json, stderr);
-  assert.deepEqual({ wrote: json.wrote, packageManager: json.packageManager }, { wrote: ".githooks/pre-commit.d/commit-gate", packageManager: "npm" });
-  const written = path.join(repo, ".githooks/pre-commit.d/commit-gate");
-  assert.match(fs.readFileSync(written, "utf8"), /^npm run check:staged && exit 0$/m);
-  assert.doesNotMatch(fs.readFileSync(written, "utf8"), /\bbun\b/);
-  assert.ok(fs.statSync(written).mode & 0o100, "the check is executable");
-  const again = fit(repo, env, "hook", "commit-gate");
-  assert.equal(again.status, 1);
-  assert.match(again.stderr, /already exists, and it is yours/);
+  assert.equal(json.packageManager, "npm");
+  assert.deepEqual(Object.keys(json.checks), ["pre-commit"]);
+  const [check] = json.checks["pre-commit"];
+  assert.deepEqual({ name: check.name, run: check.run }, { name: "commit-gate", run: "npm run check:staged" });
+  assert.match(check.fix, /`npm run format` fixes formatting.*run `npm install`/);
+  assert.deepEqual(fs.readdirSync(repo).sort(), before);
+  assert.equal(fit(repo, env, "hook", "quality-gate").status, 1, "a module with no commit check has none to print");
+});
+
+test("secret safety's example check tells missing tools from a found secret, in its own words", (t) => {
+  const { repo, env } = repoWith(t, { "bun.lock": "" });
+  const [check] = fit(repo, env, "hook", "secret-safety").json.checks["pre-commit"];
+  assert.equal(check.name, "secret-safety");
+  assert.equal(check.fix, undefined, "one closing sentence would be wrong for one of the two failures");
+  const run = () => spawnSync("sh", ["-c", check.run], { cwd: repo, env, encoding: "utf8" });
+  const missing = run();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /^Secret safety can't check this commit: its tools aren't installed\. Run `bun install`, then commit again\.$/m);
+  assert.doesNotMatch(missing.stderr, /holds a secret/);
 });
 
 test("hook stops when the lockfiles don't settle the package manager", (t) => {

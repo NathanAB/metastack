@@ -8,9 +8,10 @@
 Metastack is tested end to end on this repository's stack: TypeScript + Bun + Vite + shadcn.
 Metastack's setup here is fitted to <stack>. Each guardrail turned on was proven in this repository.
 
+The skills, the workflow guide and the commit checks come from Metastack on your machine. On a machine without it, run `npx skills add NathanAB/metastack -g`, then `node ~/.agents/skills/metastack/scripts/metastack.mjs setup`.
+
 ## Where things are
 
-- [Workflow guide](docs/agents/workflow.md): read it before you start any change. Building starts in poteto mode; the guide says how much ceremony a change gets, which skill wins where two overlap, when to suggest a skill only the maintainer can start, and who approves what. Metastack replaces it on each Update, so change this file or the coding standards instead.
 - [Coding standards](docs/agents/coding-standards.md): the judgment calls a reviewer checks on every change.
 <One line for each that exists: the glossary, the decision records, each package of a monorepo, the closed design system's token source and shared components, and each instruction file the repository keeps (not one reduced to an import line). Each line names the path and when to read it, never the rules it holds.>
 
