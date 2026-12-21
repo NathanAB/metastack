@@ -1,5 +1,5 @@
 // The fixed routing task set: one maintainer message each, sent once to a fresh
-// agent in the bootstrapped fixture, and a check of what the agent did with it,
+// agent in the fixture repository, and a check of what the agent did with it,
 // from its tool calls, its final text and the repository it left.
 
 import { spawnSync } from "node:child_process";

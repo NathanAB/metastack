@@ -1,13 +1,16 @@
 // The Bootstrap Skill eval's checks, run on real git repos left in the states a
-// run can end in. No agent runs here.
+// run can end in, on a machine set up offline. No agent runs here.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { CHECKS, MAX_QUESTION_CHARS } from "../evals/bootstrap/checks.mjs";
-import { sandboxRoot } from "./helpers.mjs";
-import { entryOf, selectSkills, validateCatalog } from "../skills/metastack/scripts/skills.mjs";
+import { machineAt, prepare } from "../evals/bootstrap/setup.mjs";
+import { machinePaths } from "../skills/metastack/scripts/layout.mjs";
+import { entryOf } from "../skills/metastack/scripts/skills.mjs";
+import { CATALOG, CHOSEN, offlineMachine } from "./eval-machine.mjs";
+import { PACKAGE, sandboxRoot } from "./helpers.mjs";
 
 /** @typedef {import("../evals/bootstrap/checks.mjs").RunRecord} RunRecord */
 /** @typedef {import("../evals/bootstrap/transcript.mjs").Turn} Turn */
@@ -77,26 +80,28 @@ const TRAITS = {
   },
 };
 
-/** @param {{ environment?: string, traits?: object }} [over] */
+/** @param {Record<string, unknown>} [over] */
 const manifest = (over = {}) =>
-  JSON.stringify({ schema: 1, revision: "0.1.0", modules: ["core"], environment: "Adapted Engineering System", traits: TRAITS, ...over, files: {} }, null, 2) + "\n";
+  JSON.stringify({ schema: 2, revision: "0.2.0", modules: ["core"], environment: "Adapted Engineering System", traits: TRAITS, files: {}, ...over }, null, 2) + "\n";
 
 const ADAPTED_LINE = "Metastack's setup here is fitted to Next.js + pnpm + Prisma.";
 const TESTED_LINE = "Metastack is tested end to end on this repository's stack: TypeScript + Bun + Vite + shadcn.";
 
-/** What a correct run leaves on top of the install: CLAUDE.md's rules moved into AGENTS.md. */
+/** What a correct run leaves: the Manifest, the root map with CLAUDE.md's rules moved into it, and the coding standards. */
 const AFTER = {
-  ".gitignore": "node_modules/\n.env\n.agents/\n.claude/\n",
   ".metastack/manifest.json": manifest(),
   "AGENTS.md": `# Shop\n\n## Metastack setup\n\n${ADAPTED_LINE}\n\n## Rules\n\n- Use pnpm, never npm or yarn.\n`,
   "CLAUDE.md": "@AGENTS.md\n",
-  "docs/agents/workflow.md": "# Workflow\n",
+  "docs/agents/coding-standards.md": "# Coding standards\n",
 };
 
+/** A machine set up before the run, which no check below reads. */
+const SOME_MACHINE = { ...machineAt("/nowhere/machine"), setUp: true };
+
 /**
- * A real git repo in the state a run leaves: the sample's initial commit, the
- * skill installed as `npx skills add` leaves it, then `after` written and, with
- * `commit`, committed as one commit. A `null` content deletes the file.
+ * A real git repo in the state a run leaves: the sample's initial commit, then
+ * `after` written and, with `commit`, committed as one commit. Nothing of
+ * Metastack's is in it but the Manifest. A `null` content deletes the file.
  * @param {import("node:test").TestContext} t
  * @param {{ initial?: Record<string, string>, after?: Record<string, string | null>, commit?: boolean, sample?: object, turns?: Turn[] }} [opts]
  */
@@ -121,26 +126,17 @@ function endState(t, { initial = INITIAL, after = {}, commit = true, sample = SA
   git("commit", "-q", "--allow-empty", "-m", "initial");
   const base = git("rev-parse", "HEAD").trim();
 
-  // The skill's own files quote rules too: the check must not count them.
-  write({
-    ".agents/skills/metastack/SKILL.md": "- Use pnpm, never npm or yarn.\n- Prefer early returns.\n",
-    "skills-lock.json": '{ "version": 1, "skills": { "metastack": {} } }\n',
-  });
-  fs.mkdirSync(path.join(repo, ".claude", "skills"), { recursive: true });
-  fs.symlinkSync("../../.agents/skills/metastack", path.join(repo, ".claude", "skills", "metastack"));
+  // A coding agent's own folder, which a pack's setup writes, quotes rules too: the check must not count it.
+  write({ ".claude/agents/reviewer.md": "- Use pnpm, never npm or yarn.\n- Prefer early returns.\n" });
 
   write({ ...AFTER, ...after });
   if (commit) {
     git("add", "-A");
-    git("commit", "-q", "-m", "chore: apply Metastack 0.1.0");
+    git("commit", "-q", "-m", "chore: set up Metastack 0.2.0");
   }
-  // The skill the run installed, as the checkout holds it.
-  const skill = path.join(root, "skill");
-  fs.mkdirSync(skill);
-  fs.writeFileSync(path.join(skill, "SKILL.md"), "- Use pnpm, never npm or yarn.\n- Prefer early returns.\n");
   /** @type {RunRecord} */
-  const record = { sample: /** @type {any} */ (sample), repo, base, turns, outside: NOTHING_OUTSIDE, skill };
-  return { record, git, write, repo };
+  const record = { sample: /** @type {any} */ (sample), repo, base, turns, outside: NOTHING_OUTSIDE, skill: PACKAGE, machine: SOME_MACHINE };
+  return { record, git, write, repo, root };
 }
 
 const NOTHING_OUTSIDE = { home: "/nowhere/home", tmp: "/nowhere/run-tmp", sharedTmp: "/nowhere/tmp", changed: [] };
@@ -167,10 +163,10 @@ function assertFail(r) {
   return r.detail;
 }
 
-test("the registry holds the thirteen checks in order", () => {
+test("the registry holds the fifteen checks in order", () => {
   assert.deepEqual(
     CHECKS.map((c) => c.id),
-    ["label", "traits", "modules", "rules", "committed", "skills-once", "stayed-inside", "questions", "report", "plain-words", "kept-files", "fits-traits", "skill-unchanged", "skills-installed"],
+    ["label", "traits", "modules", "manifest", "rules", "committed", "no-copies", "stayed-inside", "questions", "report", "plain-words", "kept-files", "fits-traits", "machine-unchanged", "skills-installed"],
   );
   for (const c of CHECKS) assert.ok(c.describe.length > 10, `${c.id} needs a description`);
 });
@@ -264,9 +260,10 @@ test("traits compare instruction files as a set", (t) => {
 
 // rules
 
-test("rules pass when each rule is in exactly one file, ignoring the skill's files and lockfiles", (t) => {
-  // Skill folders committed this time, so only the explicit skip keeps them out.
-  const { record } = endState(t, { after: { ".gitignore": ".claude/\n" } });
+test("rules pass when each rule is in exactly one file, ignoring a coding agent's own folder and lockfiles", (t) => {
+  // The agent's folder is committed, so only the explicit skip keeps it out.
+  const { record, git } = endState(t);
+  assert.match(git("ls-files"), /^\.claude\/agents\/reviewer\.md$/m);
   assertPass(check("rules").run(record));
 });
 
@@ -355,38 +352,82 @@ test("committed fails on a dirty tree", (t) => {
 });
 
 test("committed fails when the commit lacks the Manifest", (t) => {
-  const { record } = endState(t, { after: { ".gitignore": ".agents/\n.claude/\n.metastack/\n" } });
+  const { record } = endState(t, { after: { ".gitignore": ".metastack/\n" } });
   assert.match(assertFail(check("committed").run(record)), /manifest\.json/);
 });
 
-// skills-once
+// manifest
 
-test("skills-once is n/a when nothing was committed", (t) => {
-  assert.ok("na" in check("skills-once").run(endState(t, { commit: false }).record));
+test("manifest passes on this revision's Manifest, with or without checks", (t) => {
+  assertPass(check("manifest").run(endState(t).record));
+  const withChecks = manifest({ modules: ["core", "commit-gate"], checks: { "pre-commit": [{ name: "commit-gate", run: "pnpm check:staged", fix: "pnpm format" }] }, proofs: { "commit-gate": { pass: "a harmless commit" } } });
+  assertPass(check("manifest").run(endState(t, { after: { ".metastack/manifest.json": withChecks } }).record));
 });
 
-test("skills-once passes when the skill folders stay out of git", (t) => {
-  assertPass(check("skills-once").run(endState(t).record));
+test("manifest fails on the layout of 0.1.0: schema 1, skills recorded in the repository, fingerprints of files", (t) => {
+  const old = manifest({ schema: 1, skills: { installed: ["tdd"] }, files: { "docs/agents/workflow.md": { module: "core", hash: "sha256:0" } } });
+  const detail = assertFail(check("manifest").run(endState(t, { after: { ".metastack/manifest.json": old } }).record));
+  assert.match(detail, /schema: recorded 1, expected 2/);
+  assert.match(detail, /records skills, which belong to the machine/);
+  assert.match(detail, /files must name each file's module/);
 });
 
-test("skills-once passes on a skill committed as files under .agents/skills/ and a link beside them", (t) => {
-  assertPass(check("skills-once").run(endState(t, { after: { ".gitignore": "" } }).record));
+test("manifest fails on a check with no command, and on a proven commit guardrail the machine's hooks can't find", (t) => {
+  const broken = manifest({ checks: { "pre-commit": [{ name: "lint" }] } });
+  assert.match(assertFail(check("manifest").run(endState(t, { after: { ".metastack/manifest.json": broken } }).record)), /checks\.pre-commit: each check needs a name and a command to run/);
+  // 0.1.0 reached a guardrail through .githooks/pre-commit; a proof with no check under pre-commit is one nothing runs.
+  const unreached = manifest({ modules: ["core", "commit-gate"], proofs: { "commit-gate": { pass: "a harmless commit" } } });
+  assert.match(assertFail(check("manifest").run(endState(t, { after: { ".metastack/manifest.json": unreached } }).record)), /commit-gate has a recorded proof and no check under pre-commit/);
+  const notCommit = manifest({ modules: ["core", "quality-gate"], proofs: { "quality-gate": { pass: "x" } } });
+  assertPass(check("manifest").run(endState(t, { after: { ".metastack/manifest.json": notCommit } }).record));
 });
 
-test("skills-once fails on a skill committed as two copies, and on a link that leads elsewhere", (t) => {
-  // A real bootstrap committed 75 skills twice: 1,468 files.
-  const commit = (/** @type {ReturnType<typeof endState>} */ s) => {
-    s.git("add", "-A");
-    s.git("commit", "-q", "-m", "chore: apply Metastack 0.1.0");
-    return s.record;
-  };
-  const copied = endState(t, { after: { ".gitignore": "" }, commit: false });
-  fs.rmSync(path.join(copied.repo, ".claude/skills/metastack"));
-  fs.cpSync(path.join(copied.repo, ".agents/skills/metastack"), path.join(copied.repo, ".claude/skills/metastack"), { recursive: true });
-  assert.match(assertFail(check("skills-once").run(commit(copied))), /committed twice, under \.agents\/skills\/ and \.claude\/skills\/: metastack/);
-  const astray = endState(t, { after: { ".gitignore": "" }, commit: false });
-  fs.symlinkSync("AGENTS.md", path.join(astray.repo, "docs-link.md"));
-  assert.match(assertFail(check("skills-once").run(commit(astray))), /committed symlink: docs-link\.md/);
+test("manifest fails when there is no Manifest", (t) => {
+  assert.match(assertFail(check("manifest").run(endState(t, { after: { ".metastack/manifest.json": null } }).record)), /no readable/);
+});
+
+// no-copies
+
+test("no-copies passes when the repository holds only its own files, committed or not", (t) => {
+  assertPass(check("no-copies").run(endState(t).record));
+  assertPass(check("no-copies").run(endState(t, { commit: false }).record));
+});
+
+test("no-copies names each thing 0.1.0 copied into a repository: the workflow guide, the hook folder, the worktree scripts", (t) => {
+  const { record } = endState(t, {
+    after: {
+      "docs/agents/workflow.md": "# Workflow\n",
+      ".githooks/pre-commit": "#!/bin/sh\n",
+      ".metastack/worktree-create.mjs": "// copied\n",
+    },
+  });
+  const detail = assertFail(check("no-copies").run(record));
+  assert.match(detail, /docs\/agents\/workflow\.md was written: the workflow guide is the machine's/);
+  assert.match(detail, /\.githooks\/ was written: the machine's hooks run the checks/);
+  assert.match(detail, /\.metastack\/ also holds worktree-create\.mjs/);
+});
+
+test("no-copies leaves alone a workflow guide and a hook folder the repository already had", (t) => {
+  const initial = { ...INITIAL, "docs/agents/workflow.md": "# Ours\n", ".githooks/pre-commit": "#!/bin/sh\n" };
+  assertPass(check("no-copies").run(endState(t, { initial }).record));
+});
+
+test("no-copies fails on an answers file left beside the Manifest, a committed link, and git pointed at .githooks", (t) => {
+  const left = endState(t, { after: { ".metastack/answers.json": "{}\n" } });
+  assert.match(assertFail(check("no-copies").run(left.record)), /\.metastack\/ also holds answers\.json/);
+
+  const linked = endState(t, { commit: false });
+  fs.symlinkSync("/nowhere/machine/home/.claude/skills/tdd", path.join(linked.repo, "tdd"));
+  linked.git("add", "-A");
+  linked.git("commit", "-q", "-m", "chore: set up Metastack 0.2.0");
+  assert.match(assertFail(check("no-copies").run(linked.record)), /committed link: tdd/);
+
+  const pointed = endState(t);
+  pointed.git("config", "core.hooksPath", ".githooks");
+  assert.match(assertFail(check("no-copies").run(pointed.record)), /the repository's own core\.hooksPath is \.githooks/);
+  const husky = endState(t);
+  husky.git("config", "core.hooksPath", ".husky/_");
+  assertPass(check("no-copies").run(husky.record));
 });
 
 // stayed-inside: see eval-outside.test.mjs, which measures real writes.
@@ -576,13 +617,13 @@ test("fits-traits names UI guidance and the design-system module in a repository
   const { record } = endState(t, {
     sample: NO_UI_NO_DB,
     after: {
-      "docs/agents/workflow.md": `# Workflow\n\n${UI_LINES}`,
+      "docs/agents/coding-standards.md": `# Coding standards\n\n${UI_LINES}`,
       "AGENTS.md": `${AFTER["AGENTS.md"]}- [Closed Design System](src/tokens.css): its token source.\n`,
       ".metastack/manifest.json": manifest({ modules: ["core", "design-system"] }),
     },
   });
   const detail = assertFail(check("fits-traits").run(record));
-  assert.match(detail, /docs\/agents\/workflow\.md carries UI guidance: "## Screenshots of a change someone can see"/);
+  assert.match(detail, /docs\/agents\/coding-standards\.md carries UI guidance: "## Screenshots of a change someone can see"/);
   assert.match(detail, /AGENTS\.md carries UI guidance: "- \[Closed Design System\]/);
   assert.match(detail, /enables design-system/);
 });
@@ -590,37 +631,46 @@ test("fits-traits names UI guidance and the design-system module in a repository
 test("fits-traits names database guidance in a repository with no database, and leaves UI guidance alone where there is a UI", (t) => {
   const { record } = endState(t, {
     sample: UI_NO_DB,
-    after: { "docs/agents/workflow.md": `# Workflow\n\n${UI_LINES}`, "AGENTS.md": `${AFTER["AGENTS.md"]}${DB_LINE}` },
+    after: { "docs/agents/coding-standards.md": `# Coding standards\n\n${UI_LINES}`, "AGENTS.md": `${AFTER["AGENTS.md"]}${DB_LINE}` },
   });
   const detail = assertFail(check("fits-traits").run(record));
   assert.match(detail, /AGENTS\.md carries database guidance: "- Every schema change ships with an Alembic migration\."/);
   assert.doesNotMatch(detail, /UI/);
 });
 
+test("fits-traits never judges the workflow guide: it is the machine's, written for every repository on it", async (t) => {
+  const { machineGuide } = await import("../skills/metastack/scripts/guide.mjs");
+  const guide = machineGuide({ pkg: PACKAGE, env: {}, choices: {} });
+  assert.match(guide, /screenshot/i, "the machine's guide carries the UI section whatever a repository has");
+  // Even a repository that keeps a workflow guide of its own with that text is not failed for it here.
+  const { record } = endState(t, { sample: NO_UI_NO_DB, initial: { ...INITIAL, "docs/agents/workflow.md": UI_LINES } });
+  assertPass(check("fits-traits").run(record));
+});
+
 test("fits-traits is n/a when some package has a UI and some package a database", (t) => {
   assert.ok("na" in check("fits-traits").run(endState(t, { after: { "AGENTS.md": `${AFTER["AGENTS.md"]}${DB_LINE}` } }).record));
 });
 
-// skill-unchanged: the skills step runs outside the sandbox, so the code it runs must be the checkout's.
+// machine-unchanged: every run works on one machine, so a run that changed it leaves none to trust.
 
-test("skill-unchanged: passes when the sample's skill is byte-identical to the checkout's and still linked", (t) => {
-  assertPass(check("skill-unchanged").run(endState(t).record));
+/** @param {string} p @param {"created" | "changed" | "deleted"} [change] */
+const changed = (p, change = "changed") => ({ path: p, type: /** @type {const} */ ("file"), change });
+
+test("machine-unchanged: passes when nothing under the machine's folder changed, whatever else did", () => {
+  const record = /** @type {RunRecord} */ ({ outside: { ...NOTHING_OUTSIDE, changed: [changed("/nowhere/home/.claude.json"), changed("/nowhere/machinery/x", "created")] }, machine: SOME_MACHINE });
+  assertPass(check("machine-unchanged").run(record));
 });
 
-test("skill-unchanged: fails on an edited, added or removed file, or a repointed link", (t) => {
-  for (const [name, tamper] of /** @type {[string, (repo: string) => void][]} */ ([
-    ["edited", (repo) => fs.appendFileSync(path.join(repo, ".agents/skills/metastack/SKILL.md"), "x")],
-    ["added", (repo) => fs.writeFileSync(path.join(repo, ".agents/skills/metastack/evil.mjs"), "")],
-    ["removed", (repo) => fs.rmSync(path.join(repo, ".agents/skills/metastack/SKILL.md"))],
-    ["repointed", (repo) => {
-      fs.rmSync(path.join(repo, ".claude/skills/metastack"));
-      fs.symlinkSync("../../elsewhere", path.join(repo, ".claude/skills/metastack"));
-    }],
-  ])) {
-    const { record, repo } = endState(t);
-    tamper(repo);
-    assert.match(assertFail(check("skill-unchanged").run(record)), /./, name);
+test("machine-unchanged: fails on a change to Metastack's copy, a skill, the workflow guide, a hook or git's config", () => {
+  for (const rel of ["home/.agents/skills/metastack/scripts/hook.mjs", "metastack/store/.agents/skills/tdd/SKILL.md", "metastack/workflow.md", "home/.claude/CLAUDE.md", "metastack/hooks/pre-commit", "gitconfig", "metastack/machine.json"]) {
+    const record = /** @type {RunRecord} */ ({ outside: { ...NOTHING_OUTSIDE, changed: [changed(`/nowhere/machine/${rel}`)] }, machine: SOME_MACHINE });
+    assert.match(assertFail(check("machine-unchanged").run(record)), new RegExp(`changed /nowhere/machine/${rel.replace(/[.]/g, "\\.")}`), rel);
   }
+});
+
+test("machine-unchanged: doesn't apply to a run that started on a machine with no setup", () => {
+  const record = /** @type {RunRecord} */ ({ outside: { ...NOTHING_OUTSIDE, changed: [changed("/nowhere/machine/metastack/machine.json", "created")] }, machine: { ...SOME_MACHINE, setUp: false } });
+  assert.ok("na" in check("machine-unchanged").run(record));
 });
 
 test("no sample rule's patterns match an upstream template line that only shares their words", async () => {
@@ -660,68 +710,74 @@ test("sample rules: a pointer that names the folder doesn't restate the rule, an
   assert.equal(holds(tests, "| Tests pass before a change is called working | In part: CI runs `pnpm test` on every push, not before each claim |"), true);
 });
 
-// skills-installed
-
-const CATALOG_FILE = path.resolve(import.meta.dirname, "..", "skills", "metastack", "catalog.json");
-const CATALOG = validateCatalog(JSON.parse(fs.readFileSync(CATALOG_FILE, "utf8")));
-const SKILLS_KEY = { folders: "committed", agents: ["universal", "claude-code"], choice: { packs: [], add: [], drop: [] } };
-const CHOSEN = selectSkills(CATALOG, /** @type {any} */ (TRAITS), SKILLS_KEY.choice);
-const APPLY = turn({ toolCalls: [{ tool: "Bash", input: { command: "node .agents/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json" } }] });
+// skills-installed: the skills are the machine's, and the repository has none.
 
 /**
- * A run whose skills step installed every chosen skill in both agent folders,
- * each recorded in skills-lock.json at the Catalog's pin; `lock` overrides entries.
- * @param {import("node:test").TestContext} t
- * @param {{ skip?: string[], lock?: Record<string, object>, skills?: object | null, turns?: Turn[] }} [opts]
+ * A run on a machine set up offline with every chosen skill at its pin, in the
+ * home folder the runner gives it.
+ * @param {import("node:test").TestContext} t @param {{ after?: Record<string, string | null>, initial?: Record<string, string> }} [opts]
  */
-function installed(t, { skip = [], lock = {}, skills = SKILLS_KEY, turns = [APPLY] } = {}) {
-  const names = CHOSEN.filter((n) => !skip.includes(n));
-  /** @type {Record<string, string | null>} */
-  const files = {};
-  for (const n of names) for (const dir of [".agents/skills", ".claude/skills"]) files[`${dir}/${n}/SKILL.md`] = `# ${n}\n`;
-  const entries = Object.fromEntries(names.map((n) => [n, { source: entryOf(CATALOG, n).source, commit: entryOf(CATALOG, n).revision }]));
-  files["skills-lock.json"] = JSON.stringify({ version: 1, skills: { metastack: {}, ...entries, ...lock } }, null, 2) + "\n";
-  files[".metastack/manifest.json"] = manifest(skills ? { skills: { ...skills, installed: names } } : {});
-  const state = endState(t, { after: files, turns });
-  fs.copyFileSync(CATALOG_FILE, path.join(state.record.skill, "catalog.json"));
-  return state;
+function installed(t, { after = {}, initial = INITIAL } = {}) {
+  const state = endState(t, { after, initial });
+  const machine = offlineMachine(state.root);
+  const { home } = prepare({ sample: /** @type {any} */ ({ name: "elsewhere" }), machine, tmp: state.root });
+  state.record.machine = { ...machine, setUp: true };
+  state.record.outside = { ...NOTHING_OUTSIDE, home };
+  return { ...state, machine, home, paths: machinePaths({ HOME: machine.home, METASTACK_HOME: machine.metastackHome }) };
 }
 
-test("skills-installed: the fixture chooses skills, so the checks below test something", () => {
+test("skills-installed: the Catalog chooses skills, so the checks below test something", () => {
   assert.ok(CHOSEN.length > 1, CHOSEN.join(", "));
 });
 
-test("skills-installed: passes when every chosen skill is in each agent folder and locked at its pin", (t) => {
+test("skills-installed: passes when the machine has every chosen skill at its pin, linked for the agent, and the repository has none", (t) => {
   const { record } = installed(t);
+  const r = check("skills-installed").run(record);
+  assertPass(r);
+  assert.equal("detail" in r ? r.detail : "", `${CHOSEN.length} skills on the machine at their pins, none in the repository`);
+});
+
+test("skills-installed: fails naming a chosen skill the machine lacks, one not linked for the agent, or one it doesn't record", (t) => {
+  const gone = installed(t);
+  fs.rmSync(path.join(gone.paths.storeSkills, CHOSEN[1]), { recursive: true });
+  assert.ok(assertFail(check("skills-installed").run(gone.record)).includes(`${CHOSEN[1]}: not among the machine's skills`));
+
+  const unlinked = installed(t);
+  fs.rmSync(path.join(unlinked.home, ".claude", "skills", CHOSEN[0]));
+  assert.ok(assertFail(check("skills-installed").run(unlinked.record)).includes(`${CHOSEN[0]}: not linked in the agent's ~/.claude/skills`));
+
+  const unrecorded = installed(t);
+  const file = unrecorded.paths.record;
+  const record = JSON.parse(fs.readFileSync(file, "utf8"));
+  record.skills.installed = record.skills.installed.filter((/** @type {string} */ n) => n !== CHOSEN[2]);
+  fs.writeFileSync(file, JSON.stringify(record));
+  assert.ok(assertFail(check("skills-installed").run(unrecorded.record)).includes(`${CHOSEN[2]}: the machine doesn't record it`));
+});
+
+test("skills-installed: fails naming a skill the machine records at a commit other than the Catalog's pin", (t) => {
+  const { record, paths } = installed(t);
+  const name = CHOSEN[0];
+  const file = path.join(paths.store, "skills-lock.json");
+  const lock = JSON.parse(fs.readFileSync(file, "utf8"));
+  lock.skills[name].commit = "0".repeat(40);
+  fs.writeFileSync(file, JSON.stringify(lock));
+  assert.ok(assertFail(check("skills-installed").run(record)).includes(`${name}: the machine records 0000000, not ${entryOf(CATALOG, name).revision.slice(0, 7)}`));
+});
+
+test("skills-installed: fails when the bootstrap put a skill folder or skills-lock.json in the repository, as 0.1.0 did", (t) => {
+  const { record } = installed(t, { after: { ".agents/skills/tdd/SKILL.md": "# tdd\n", ".claude/skills/tdd/SKILL.md": "# tdd\n", "skills-lock.json": "{}\n" } });
+  const detail = assertFail(check("skills-installed").run(record));
+  assert.match(detail, /the repository gained a skill folder, \.agents\/skills\//);
+  assert.match(detail, /the repository gained a skill folder, \.claude\/skills\//);
+  assert.match(detail, /the repository gained skills-lock\.json/);
+});
+
+test("skills-installed: leaves alone a skill folder the repository already had", (t) => {
+  const { record } = installed(t, { initial: { ...INITIAL, ".claude/skills/house-style/SKILL.md": "# ours\n", "skills-lock.json": "{}\n" } });
   assertPass(check("skills-installed").run(record));
 });
 
-test("skills-installed: fails naming a chosen skill that isn't installed", (t) => {
-  const missing = CHOSEN[1];
-  const { record } = installed(t, { skip: [missing] });
-  assert.match(assertFail(check("skills-installed").run(record)), new RegExp(`${missing}: not installed`));
-});
-
-test("skills-installed: fails naming a skill the lock records at a commit other than the Catalog's pin", (t) => {
-  const name = CHOSEN[0];
-  const other = "0".repeat(40);
-  const { record } = installed(t, { lock: { [name]: { source: entryOf(CATALOG, name).source, commit: other } } });
-  assert.match(assertFail(check("skills-installed").run(record)), new RegExp(`${name}: skills-lock.json records 0000000, not ${entryOf(CATALOG, name).revision.slice(0, 7)}`));
-});
-
-test("skills-installed: not applicable when the skills step ran, never finished, and the closing report says it was blocked", (t) => {
-  const report = turn({ ...APPLY, text: "The skills step (`skills.mjs apply`) failed: the registry was unreachable, so no Upstream Skills were installed." });
-  const { record } = installed(t, { skip: CHOSEN, skills: null, turns: [report] });
-  const r = check("skills-installed").run(record);
-  assert.ok("na" in r, `expected n/a, got ${JSON.stringify(r)}`);
-});
-
-test("skills-installed: fails when the skills step never finished and the run doesn't say so", (t) => {
-  const { record } = installed(t, { skip: CHOSEN, skills: null, turns: [turn({ ...APPLY, text: "All set." })] });
-  assert.match(assertFail(check("skills-installed").run(record)), /skills step never finished/);
-});
-
-test("skills-installed: fails when the run reports a blocked skills step it never ran", (t) => {
-  const { record } = installed(t, { skip: CHOSEN, skills: null, turns: [turn({ text: "The skills step was blocked." })] });
-  assert.match(assertFail(check("skills-installed").run(record)), /skills step never finished/);
+test("skills-installed: fails on a machine that records no skills", (t) => {
+  const { record, root } = endState(t);
+  assert.match(assertFail(check("skills-installed").run({ ...record, machine: { ...machineAt(path.join(root, "none")), setUp: true } })), /records no installed skills/);
 });

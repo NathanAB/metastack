@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Runs the Metastack Bootstrap Skill with a real Claude Code agent on each
-// sample, answers its interview from the sample's script, checks each result
-// from the outside, and prints a pass rate per check. Exits 1 when a check's
+// Sets Metastack up on a machine of its own, once, then runs the Metastack
+// Bootstrap Skill with a real Claude Code agent on each sample on that machine,
+// answers its interview from the sample's script, checks each result from the
+// outside, and prints a pass rate per check. Exits 1 when a check's
 // rate, per sample or overall, is below --min, or when no run completed.
-// Costs tokens: run it on demand, never in CI.
+// Costs tokens, and needs the network once to set the machine up: run it on
+// demand, never in CI.
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -15,7 +17,7 @@ import { CHECKS, commitsSince, runChecks } from "./checks.mjs";
 import { attributeShared, outsideChanges, snapshotOutside, topEntry } from "./outside.mjs";
 import { MIN, belowMinimum, formatReport, releaseLine, summarize } from "./report.mjs";
 import { skillContent } from "../skill-content.mjs";
-import { agentEnv, claudeArgs, loadSamples, prepare } from "./setup.mjs";
+import { agentEnv, claudeArgs, loadSamples, prepare, setUpMachine } from "./setup.mjs";
 import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mjs";
 
 /**
@@ -24,9 +26,11 @@ import { FIRST_PROMPT, nextReply, parseStream, turnError } from "./transcript.mj
  * @typedef {import("./transcript.mjs").Turn} Turn
  * @typedef {import("./report.mjs").RunResult} RunResult
  * @typedef {{ runs: number, model: string, min: number, samples: string[], skill: string, concurrency: number | null, keep: boolean, dryRun: boolean }} Options
- * @typedef {{ sample: Sample, run: number, opts: Options, resultsDir: string, workDir: string }} Job
+ * @typedef {import("./setup.mjs").Machine} Machine
+ * @typedef {{ sample: Sample, run: number, opts: Options, resultsDir: string, workDir: string, machine: Machine }} Job
  * @typedef {{
  *   runOne: (job: Job) => Promise<RunResult>,   // one run of one sample, agent and all
+ *   setUpMachine: (args: { skillDir: string, tmp: string }) => Machine,   // once per eval run; every run shares it
  *   claudeVersion: () => string | null,          // null when the claude CLI is missing
  *   now: () => number,                           // ms, for the wall time
  *   tmp: string,                                 // where the results and run roots go
@@ -48,9 +52,9 @@ const USAGE = `Usage: node evals/bootstrap/run.mjs [options]   (or: npm run eval
   --min <rate>        minimum pass rate per check across all runs, 0 to 1; a check failing every run of a sample misses it too (default ${MIN})
   --sample <name>     run only this sample; repeat for more (default: all)
   --concurrency <n>   runs at once (default: every run at once)
-  --skill <dir>       the skill folder to install (default skills/metastack)
+  --skill <dir>       the skill folder to set the machine up from (default skills/metastack)
   --keep              keep the sample copies after checking
-  --dry-run           prepare one copy of each sample, print it and the first prompt, and stop
+  --dry-run           set the machine up, prepare one copy of each sample, print it and the first prompt, and stop
 `;
 
 /** @param {string[]} argv @returns {Options | "help"} */
@@ -97,16 +101,16 @@ function options(argv) {
 const log = (line) => process.stderr.write(line + "\n");
 
 /**
- * One `claude -p` turn in the sample copy, as the run's own HOME and TMPDIR.
- * Its raw stream-json goes to `transcript`.
- * @param {{ repo: string, home: string, tmp: string, reply: string, sessionId: string | null, model: string, transcript: string }} args
+ * One `claude -p` turn in the sample copy, as the run's own HOME and TMPDIR on
+ * the shared machine. Its raw stream-json goes to `transcript`.
+ * @param {{ repo: string, home: string, tmp: string, machine: Machine, reply: string, sessionId: string | null, model: string, transcript: string }} args
  * @returns {Promise<{ turn: Turn, sessionId: string | null, exit: string }>}
  */
-function runTurn({ repo, home, tmp, reply, sessionId, model, transcript }) {
+function runTurn({ repo, home, tmp, machine, reply, sessionId, model, transcript }) {
   return new Promise((resolve) => {
-    const child = spawn("claude", claudeArgs({ reply, sessionId, model, repo }), {
+    const child = spawn("claude", claudeArgs({ reply, sessionId, model, machine }), {
       cwd: repo,
-      env: agentEnv({ home, tmp }),
+      env: agentEnv({ home, tmp, machine }),
       stdio: ["ignore", "pipe", "pipe"],
       timeout: TURN_TIMEOUT_MS,
     });
@@ -140,17 +144,17 @@ function slim(/** @type {unknown} */ v) {
  * @param {Job} job
  * @returns {Promise<RunResult & { record?: unknown, kept?: string }>}
  */
-async function runOne({ sample, run, opts, resultsDir, workDir }) {
+async function runOne({ sample, run, opts, resultsDir, workDir, machine }) {
   const label = `${sample.name} #${run}`;
   const dir = path.join(resultsDir, `${sample.name}-${run}`);
   fs.mkdirSync(dir, { recursive: true });
-  const { root, repo, base, home, tmp } = prepare({ sample, skillDir: opts.skill, tmp: workDir });
+  const { root, repo, base, home, tmp } = prepare({ sample, machine, tmp: workDir });
   try {
     // The eval's own folders change during every run; when they sit in the
     // shared temp folder (Linux), its sweep leaves them out.
     const sharedTmp = fs.realpathSync(SHARED_TMP);
     const own = [workDir, resultsDir].flatMap((p) => topEntry(sharedTmp, fs.realpathSync(p)) ?? []);
-    const snapshot = () => snapshotOutside({ root, repo, sharedTmp, ignore: own });
+    const snapshot = () => snapshotOutside({ root, repo, sharedTmp, machine: machine.root, ignore: own });
     const before = snapshot();
 
     /** @type {Turn[]} */
@@ -164,7 +168,7 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
     while (reply !== null) {
       const n = turns.length + 1;
       log(`${label}: turn ${n}`);
-      const r = await runTurn({ repo, home, tmp, reply, sessionId, model: opts.model, transcript: path.join(dir, `turn-${n}.jsonl`) });
+      const r = await runTurn({ repo, home, tmp, machine, reply, sessionId, model: opts.model, transcript: path.join(dir, `turn-${n}.jsonl`) });
       turns.push(r.turn);
       sessionId = r.sessionId ?? sessionId;
       error = turnError({ turn: r.turn, sessionId, n, exit: r.exit });
@@ -181,6 +185,7 @@ async function runOne({ sample, run, opts, resultsDir, workDir }) {
       turns,
       outside: { home, tmp, sharedTmp, changed: outsideChanges(before, after) },
       skill: opts.skill,
+      machine: { ...machine, setUp: true },
     };
     const costUsd = turns.reduce((s, t) => s + t.costUsd, 0);
     const kept = opts.keep ? { kept: repo } : {};
@@ -241,6 +246,7 @@ async function pool(items, limit, fn) {
 /** @type {Deps} */
 const REAL = {
   runOne,
+  setUpMachine,
   claudeVersion: () => {
     const probe = spawnSync("claude", ["--version"], { encoding: "utf8" });
     return probe.status === 0 ? probe.stdout.trim() : null;
@@ -253,7 +259,8 @@ const REAL = {
 
 /**
  * The eval from its arguments to its exit code: 0 when every check met the
- * minimum, 1 when one did not or no run completed, 2 on a usage error.
+ * minimum, 1 when one did not or no run completed, 2 on a usage error, a
+ * missing `claude` or a machine that couldn't be set up.
  * @param {string[]} argv @param {Deps} [deps]
  * @returns {Promise<number>}
  */
@@ -275,29 +282,41 @@ export async function main(argv, deps = REAL) {
     return 2;
   }
 
-  if (opts.dryRun) {
-    for (const sample of samples) {
-      const { repo, home, tmp } = prepare({ sample, skillDir: opts.skill, tmp: deps.tmp });
-      const argv = claudeArgs({ reply: FIRST_PROMPT, sessionId: null, model: opts.model, repo });
-      const env = agentEnv({ home, tmp, parent: {} });
-      const shown = Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ");
-      deps.out(`${sample.name}: ${repo}\n  cd ${repo} && env -i ${shown} claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}\n`);
-    }
-    deps.out("\nThe copies are kept. Nothing was sent to an agent.\n");
-    return 0;
-  }
-
-  const claude = deps.claudeVersion();
+  const claude = opts.dryRun ? "" : deps.claudeVersion();
   if (claude === null) {
     deps.err("The claude CLI is not on PATH, or `claude --version` failed.\n");
     return 2;
   }
 
-  const resultsDir = fs.mkdtempSync(path.join(deps.tmp, "metastack-bootstrap-results-"));
-  // One folder holds every run root, so a run's sweep of the shared temp folder
-  // sees one entry for them all. Its name, like each run root's, names no eval.
+  // One folder holds the machine and every run root, so a run's sweep of the
+  // shared temp folder sees one entry for them all. Its name, like each run
+  // root's, names no eval.
   const workDir = fs.realpathSync(fs.mkdtempSync(path.join(deps.tmp, "work-")));
-  const jobs = samples.flatMap((sample) => Array.from({ length: opts.runs }, (_, i) => ({ sample, run: i + 1, opts, resultsDir, workDir })));
+  /** @type {Machine} */
+  let machine;
+  try {
+    deps.err("Setting Metastack up on a machine of its own, which every run shares. It downloads the skills once and can take a minute.\n");
+    machine = deps.setUpMachine({ skillDir: opts.skill, tmp: workDir });
+  } catch (e) {
+    deps.err(`${e instanceof Error ? e.message : String(e)}\n`);
+    fs.rmSync(workDir, { recursive: true, force: true });
+    return 2;
+  }
+
+  if (opts.dryRun) {
+    for (const sample of samples) {
+      const { repo, home, tmp } = prepare({ sample, machine, tmp: workDir });
+      const argv = claudeArgs({ reply: FIRST_PROMPT, sessionId: null, model: opts.model, machine });
+      const env = agentEnv({ home, tmp, machine, parent: {} });
+      const shown = Object.entries(env).map(([k, v]) => `${k}=${v}`).join(" ");
+      deps.out(`${sample.name}: ${repo}\n  cd ${repo} && env -i ${shown} claude ${argv.map((a) => (/^[\w./,=-]+$/.test(a) ? a : `'${a}'`)).join(" ")}\n`);
+    }
+    deps.out(`\nThe machine is ${machine.root}. It and the copies are kept. Nothing was sent to an agent.\n`);
+    return 0;
+  }
+
+  const resultsDir = fs.mkdtempSync(path.join(deps.tmp, "metastack-bootstrap-results-"));
+  const jobs = samples.flatMap((sample) => Array.from({ length: opts.runs }, (_, i) => ({ sample, run: i + 1, opts, resultsDir, workDir, machine })));
   deps.err(`${jobs.length} runs (${samples.map((s) => s.name).join(", ")} x ${opts.runs}) on ${opts.model}, ${opts.concurrency ?? jobs.length} at once. Transcripts: ${resultsDir}\n`);
 
   const content = skillContent(opts.skill);
@@ -322,7 +341,7 @@ export async function main(argv, deps = REAL) {
 
   deps.out(formatReport({ results, min: opts.min, wallMs }));
   const kept = results.flatMap((r) => ("kept" in r && typeof r.kept === "string" ? [`  ${r.sample} #${r.run}: ${r.kept}`] : []));
-  if (kept.length) deps.out(["\nSample copies kept:", ...kept].join("\n") + "\n");
+  if (kept.length) deps.out(["\nSample copies kept:", ...kept, `The machine they ran on: ${machine.root}`].join("\n") + "\n");
   deps.out(`\nResults: ${resultsFile}\n`);
   const completed = results.some((r) => r.status === "checked");
   if (!completed || belowMinimum(summary, opts.min).length) return 1;

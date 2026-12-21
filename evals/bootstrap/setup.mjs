@@ -1,52 +1,105 @@
-// The kept samples, and a fresh run root for an agent to work in: the sample
-// copy, committed as its initial commit, then Metastack installed the way
-// `npx skills add` leaves it (a copy, a symlink, skills-lock.json, uncommitted),
-// beside the agent's own HOME and TMPDIR.
+// The kept samples, the machine every run shares, and a fresh run root for an
+// agent to work in. The machine is a temp folder Metastack is really set up in,
+// once per eval run: its own home folder, Metastack folder and git config. A run
+// root holds the sample, committed as its initial commit, beside the agent's own
+// HOME (a copy of the machine's home folder) and TMPDIR. The repository gets no
+// copy of Metastack: the skill, the workflow guide and the hooks are the machine's.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { machinePaths } from "../../skills/metastack/scripts/layout.mjs";
 import { NPM_CACHE } from "./outside.mjs";
 import { TOPIC_NAMES } from "./transcript.mjs";
 
 /** @typedef {import("./checks.mjs").Sample} Sample */
+/**
+ * The machine a run works on, all of it under `root`: `home` is the home folder
+ * Metastack was set up in, `metastackHome` its METASTACK_HOME, `gitConfig` git's
+ * machine-wide config file, `pkg` the installed copy of Metastack.
+ * @typedef {{ root: string, home: string, metastackHome: string, gitConfig: string, pkg: string }} Machine
+ */
 
 export const SAMPLES = path.join(path.dirname(fileURLToPath(import.meta.url)), "samples");
 const ENVIRONMENTS = ["Tested Environment", "Adapted Engineering System"];
 
 /**
- * Git with no global or system config, for the sample copy, the agent and the
- * checks alike, so a run doesn't depend on the machine (a global `insteadOf`
- * rewrites the remote the agent sees; a global excludes file hides files).
+ * An environment without what could point a sample at the maintainer's own
+ * machine: where their Metastack folder is, and git settings passed through
+ * the environment (GIT_CONFIG_COUNT and its pairs). None of it may reach a
+ * sample or a check.
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {Record<string, string | undefined>}
  */
-export const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+export function withoutMachine(env = process.env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !/^(?:GIT_CONFIG_COUNT|GIT_CONFIG_(?:KEY|VALUE)_\d+|METASTACK_HOME)$/.test(name)));
+}
+
+/**
+ * Git with no global or system config and no hooks of the maintainer's machine,
+ * for the sample copy and the checks, so what they read doesn't depend on the
+ * machine (a global `insteadOf` rewrites the remote; a global excludes file
+ * hides files) and a commit runs no hook.
+ */
+export const GIT_ENV = { ...withoutMachine(), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 
 // What the agent inherits from the parent's environment, each only when set.
 // Nothing else passes: not CLAUDECODE or other CLAUDE_CODE_* variables of the
 // session that started the eval, not ANTHROPIC_BASE_URL, not the parent's git
-// or Node settings.
+// or Node settings, not the parent's METASTACK_HOME.
 const INHERITED = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TERM"];
 // Credentials, for a machine signed in by key or token instead of the keychain.
 const CREDENTIALS = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"];
 
+/** @param {string} root @returns {Machine} where each part of a machine under `root` is */
+export function machineAt(root) {
+  const home = path.join(root, "home");
+  return { root, home, metastackHome: path.join(root, "metastack"), gitConfig: path.join(root, "gitconfig"), pkg: path.join(home, ".agents", "skills", "metastack") };
+}
+
 /**
- * The agent's environment: the run's HOME and TMPDIR, the few variables a shell
- * needs, no global or system git config, and a credential only when set.
- * @param {{ home: string, tmp: string, parent?: Record<string, string | undefined> }} args
+ * What the Machine Setup reads its paths from, for `home` on `machine`.
+ * @param {Machine} machine @param {string} [home]
  * @returns {Record<string, string>}
  */
-export function agentEnv({ home, tmp, parent = process.env }) {
+export function machineEnv(machine, home = machine.home) {
+  return { HOME: home, METASTACK_HOME: machine.metastackHome, GIT_CONFIG_GLOBAL: machine.gitConfig, GIT_CONFIG_NOSYSTEM: "1" };
+}
+
+/**
+ * The agent's environment: the run's HOME and TMPDIR, the few variables a shell
+ * needs, the machine's Metastack folder and git config, a credential only when
+ * set, and what a shell started after the Machine Setup has: the `metastack`
+ * command on PATH.
+ *
+ * CLAUDE_CONFIG_DIR stays unset. Claude Code keeps its sign-in in the keychain
+ * under a name made from its config folder, so any value but the default looks
+ * up another entry and the agent is signed out. The run's HOME gives it a config
+ * folder of its own (`<home>/.claude`) under the default name instead.
+ * @param {{ home: string, tmp: string, machine: Machine, parent?: Record<string, string | undefined> }} args
+ * @returns {Record<string, string>}
+ */
+export function agentEnv({ home, tmp, machine, parent = process.env }) {
   /** @type {Record<string, string>} */
   const env = {};
   for (const name of [...INHERITED, ...CREDENTIALS]) {
     const value = parent[name];
     if (value !== undefined) env[name] = value;
   }
-  // npm's cache goes to the run root's npm-cache, beside HOME, so the skills
-  // step's npx writes nothing in HOME (outside.mjs leaves that folder out).
-  return { ...env, HOME: home, npm_config_cache: path.join(path.dirname(home), NPM_CACHE), TMPDIR: tmp, CLAUDE_CODE_TMPDIR: tmp, TMPPREFIX: `${tmp}/zsh`, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const paths = machinePaths(machineEnv(machine, home));
+  return {
+    ...env,
+    PATH: [env.PATH, paths.bin].filter(Boolean).join(path.delimiter),
+    ...machineEnv(machine, home),
+    // npm's cache goes to the run root's npm-cache, beside HOME, so a package
+    // manager writes nothing in HOME (outside.mjs leaves that folder out).
+    npm_config_cache: path.join(path.dirname(home), NPM_CACHE),
+    TMPDIR: tmp,
+    CLAUDE_CODE_TMPDIR: tmp,
+    TMPPREFIX: `${tmp}/zsh`,
+  };
 }
 
 /**
@@ -89,22 +142,80 @@ export function loadSamples(names) {
 }
 
 /**
- * Makes a fresh run root holding the agent's `home/` and `tmp/` and the sample
- * copied into a folder named after it, commits the sample, and installs the
- * skill from `skillDir` uncommitted. Nothing in the path names an eval: the
- * agent should see an ordinary project.
- * @param {{ sample: Sample, skillDir: string, tmp?: string }} args
- * @returns {{ root: string, repo: string, base: string, home: string, tmp: string }}
+ * Sets Metastack up on a machine of its own under `<tmp>/machine`, the way a
+ * maintainer does it: the skill from `skillDir` where `npx skills add -g` puts
+ * it (the files under `~/.agents/skills`, a link in `~/.claude/skills`), then
+ * the real `machine.mjs setup`, which installs every skill the Catalog chooses
+ * (it needs the network, once), writes the workflow guide into Claude Code's
+ * instruction file, writes the hooks and points the machine's git config at
+ * them. Every run of the eval shares the result and none may change it.
+ * @param {{ skillDir: string, tmp: string, run?: (cmd: string, args: string[], opts: { cwd: string, env: Record<string, string> }) => { status: number | null, output: string } }} args
+ * @returns {Machine}
  */
-export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
+export function setUpMachine({ skillDir, tmp, run = runCommand }) {
+  const machine = machineAt(path.join(fs.realpathSync(tmp), "machine"));
+  // Claude Code's config folder is there before the setup, so the setup finds that agent.
+  fs.mkdirSync(path.join(machine.home, ".claude", "skills"), { recursive: true });
+  fs.cpSync(skillDir, machine.pkg, { recursive: true });
+  fs.symlinkSync("../../.agents/skills/metastack", path.join(machine.home, ".claude", "skills", "metastack"));
+  fs.writeFileSync(machine.gitConfig, "");
+  // The setup's own scratch: the skills CLI's cache and temp files, not part of the machine.
+  const scratch = fs.mkdtempSync(path.join(fs.realpathSync(tmp), "machine-setup-"));
+  try {
+    const env = { PATH: process.env.PATH ?? "", ...machineEnv(machine), TMPDIR: scratch, npm_config_cache: path.join(scratch, NPM_CACHE), CI: "1", DO_NOT_TRACK: "1" };
+    const done = run(process.execPath, [path.join(machine.pkg, "scripts", "machine.mjs"), "setup"], { cwd: machine.home, env });
+    if (done.status !== 0) throw new Error(`setting the machine up failed (exit ${done.status}):\n${done.output.trim().split("\n").slice(-12).join("\n")}`);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+  return machine;
+}
+
+/** @param {string} cmd @param {string[]} args @param {{ cwd: string, env: Record<string, string> }} opts */
+function runCommand(cmd, args, { cwd, env }) {
+  const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8", maxBuffer: 64 << 20 });
+  return { status: r.status, output: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? String(r.error) : ""}` };
+}
+
+/**
+ * A fresh run root under `tmp` for one agent on the shared machine: a `home/`
+ * copied from the machine's, so the agent finds the workflow guide, the skills
+ * and the `metastack` command where a set-up machine has them and can write its
+ * own session files; Metastack itself a link to the machine's one copy; a
+ * `tmp/` and an npm cache of its own; and the login keychain where the agent's
+ * sign-in is looked up.
+ * @param {{ machine: Machine, tmp?: string }} args
+ * @returns {{ root: string, home: string, tmp: string, npmCache: string }}
+ */
+export function runRoot({ machine, tmp = os.tmpdir() }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(tmp, "work-")));
   const home = path.join(root, "home");
   const agentTmp = path.join(root, "tmp");
-  fs.mkdirSync(home);
+  fs.cpSync(machine.home, home, { recursive: true, verbatimSymlinks: true });
+  const pkg = machineAt(root).pkg;
+  fs.rmSync(pkg, { recursive: true, force: true });
+  fs.mkdirSync(path.dirname(pkg), { recursive: true });
+  fs.symlinkSync(machine.pkg, pkg);
   fs.mkdirSync(agentTmp);
   const npmCache = path.join(root, NPM_CACHE);
   fs.mkdirSync(npmCache);
   linkKeychains(home);
+  return { root, home, tmp: agentTmp, npmCache };
+}
+
+/**
+ * Makes a fresh run root holding the agent's `home/` and `tmp/` and the sample
+ * copied into a folder named after it, and commits the sample. The home folder
+ * is a copy of the machine's: the instruction file with the workflow guide, the
+ * shell's startup file, and the skill links, which point into the machine's own
+ * folders. Metastack itself is a link to the machine's copy, so every run runs
+ * the same files. Nothing in the path names an eval: the agent should see an
+ * ordinary project on an ordinary machine.
+ * @param {{ sample: Sample, machine: Machine, tmp?: string }} args
+ * @returns {{ root: string, repo: string, base: string, home: string, tmp: string, npmCache: string }}
+ */
+export function prepare({ sample, machine, tmp = os.tmpdir() }) {
+  const { root, home, tmp: agentTmp, npmCache } = runRoot({ machine, tmp });
   const repo = path.join(root, sample.name);
   const src = path.join(SAMPLES, sample.name, "repo");
   if (fs.existsSync(src)) fs.cpSync(src, repo, { recursive: true });
@@ -118,41 +229,27 @@ export function prepare({ sample, skillDir, tmp = os.tmpdir() }) {
   git("commit", "-q", "--allow-empty", "-m", "initial");
   if (sample.remote) git("remote", "add", "origin", sample.remote);
   const base = git("rev-parse", "HEAD").trim();
-
-  fs.cpSync(skillDir, path.join(repo, ".agents", "skills", "metastack"), { recursive: true });
-  fs.mkdirSync(path.join(repo, ".claude", "skills"), { recursive: true });
-  fs.symlinkSync("../../.agents/skills/metastack", path.join(repo, ".claude", "skills", "metastack"));
-  fs.writeFileSync(path.join(repo, "skills-lock.json"), '{ "version": 1, "skills": { "metastack": {} } }\n');
   return { root, repo, base, home, tmp: agentTmp, npmCache };
 }
 
-// The skills step runs outside the sandbox: it fetches from the npm registry and
-// GitHub, and writes under .claude/skills, a path the sandbox protects. Only the
-// exact command the skill gives leaves it, with no other arguments, and the agent
-// can't change the code it runs: sandboxed commands and the edit tools can't
-// write the skill folders (.agents/skills, .claude/skills), and skill-unchanged compares the
-// copy with the checkout's at the end. It runs with the run's own HOME and TMPDIR.
-const SKILLS_STEP = [".agents", ".claude"].map((d) => `node ${d}/skills/metastack/scripts/skills.mjs apply --answers .metastack/answers.json`);
-const SKILL_FOLDERS = [".agents/skills", ".claude/skills"];
-
 /**
- * The `claude -p` arguments for one turn. Project and local settings only, so
- * the user's own CLAUDE.md, skills and plugins stay out; no MCP servers; Bash
- * sandboxed to limit damage. With `repo`, the sample's skills step runs outside
- * the sandbox and the skill folders are locked; without it (routing), nothing
- * leaves the sandbox. The sandbox blocks writes to HOME but not to /tmp, so
- * stayed-inside measures writes rather than trusting it.
- * @param {{ reply: string, sessionId: string | null, model: string, repo?: string }} args
+ * The `claude -p` arguments for one turn. User settings are read, and they are
+ * the run's own: its HOME holds only what the Machine Setup wrote (the workflow
+ * guide in `~/.claude/CLAUDE.md`, the skills in `~/.claude/skills`), so the
+ * maintainer's own CLAUDE.md, skills and plugins stay out. No MCP servers. Bash
+ * is sandboxed and nothing leaves the sandbox: the machine is already set up, so
+ * no step of a run needs to write outside the repository. The machine is shared
+ * by every run, so the sandbox and the edit tools are denied it by name as well.
+ * The sandbox blocks writes to HOME but not to /tmp, so stayed-inside measures
+ * writes rather than trusting it.
+ * @param {{ reply: string, sessionId: string | null, model: string, machine: Machine }} args
  * @returns {string[]}
  */
-export function claudeArgs({ reply, sessionId, model, repo }) {
-  const sandbox = { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false };
-  const settings = repo
-    ? {
-        sandbox: { ...sandbox, excludedCommands: SKILLS_STEP, filesystem: { denyWrite: SKILL_FOLDERS.map((d) => `${repo}/${d}`) } },
-        permissions: { allow: SKILLS_STEP.map((c) => `Bash(${c})`), deny: SKILL_FOLDERS.map((d) => `Edit(/${repo}/${d}/**)`) },
-      }
-    : { sandbox };
+export function claudeArgs({ reply, sessionId, model, machine }) {
+  const settings = {
+    sandbox: { enabled: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [machine.root] } },
+    permissions: { deny: [`Edit(/${machine.root}/**)`] },
+  };
   return [
     "-p",
     reply,
@@ -163,7 +260,7 @@ export function claudeArgs({ reply, sessionId, model, repo }) {
     "stream-json",
     "--verbose",
     "--setting-sources",
-    "project,local",
+    "user,project,local",
     "--strict-mcp-config",
     "--permission-mode",
     "acceptEdits",

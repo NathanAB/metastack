@@ -1,5 +1,6 @@
 // The checks a Bootstrap Skill run is judged by, each from the outside: the
-// sample copy's files and git history, and the transcript's tool calls.
+// sample copy's files and git history, the machine the run worked on, and the
+// transcript's tool calls.
 //
 // To add a check (say, for a later Metastack Module), add one entry to CHECKS.
 
@@ -7,8 +8,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { AGENT_FOLDERS, entryOf, readLock, recordedChoice, selectSkills, validateCatalog } from "../../skills/metastack/scripts/skills.mjs";
-import { GIT_ENV } from "./setup.mjs";
+import { machinePaths, readMachineRecord } from "../../skills/metastack/scripts/layout.mjs";
+import { entryOf, readLock, recordedChoice, selectSkills, validateCatalog } from "../../skills/metastack/scripts/skills.mjs";
+import { GIT_ENV, machineEnv } from "./setup.mjs";
+import { isMachineSetupCall } from "./transcript.mjs";
 import { glossaryTerms } from "../plain-words.mjs";
 
 /**
@@ -28,17 +31,18 @@ import { glossaryTerms } from "../plain-words.mjs";
  * @typedef {import("./outside.mjs").Change} Change
  * @typedef {{ home: string, tmp: string, sharedTmp: string, changed: Change[] }} Outside
  *   what changed outside the sample, as the runner measured it; home and tmp are the agent's HOME and TMPDIR
- * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[], outside: Outside, skill: string }} RunRecord
- *   skill: the skill folder the run installed, as the checkout holds it
+ * @typedef {import("./setup.mjs").Machine & { setUp: boolean }} RunMachine
+ *   the machine the run worked on; setUp: Metastack was set up on it before the run's first turn
+ * @typedef {{ sample: Sample, repo: string, base: string, turns: Turn[], outside: Outside, skill: string, machine: RunMachine }} RunRecord
+ *   skill: the skill folder the machine was set up from, as the checkout holds it
  * @typedef {{ pass: boolean, detail: string } | { na: string }} CheckResult
  * @typedef {{ id: string, describe: string, run: (record: RunRecord) => CheckResult }} Check
  */
 
 const MANIFEST = ".metastack/manifest.json";
-const SKILLS_APPLY = /skills\.mjs apply\b/;
-/** A closing report that says the skills step didn't finish. */
-const SKILLS_BLOCKED = /(?:skills step|skills\.mjs|Upstream Skills)[^\n]*?\b(?:fail|block|couldn't|could not|didn't|did not|error|unreachable)/i;
 const ROOT_MAP = "AGENTS.md";
+const STANDARDS = "docs/agents/coding-standards.md";
+const SKILLS_LOCK = "skills-lock.json";
 
 /** Each label, and the words of the root map's setup line that only it uses. */
 const LABELS = {
@@ -144,8 +148,8 @@ export function traitMismatches(traits, expected) {
   return out;
 }
 
-// Files the rules check never counts: the skill's own copy, the Manifest, the
-// lock of installed skills, lockfiles.
+// Files the rules check never counts: the Manifest, a coding agent's own folder
+// (a setup skill may write one), a lock of installed skills, lockfiles.
 const SKIP_PREFIXES = [".metastack/", ".agents/", ".claude/"];
 const LOCKFILES = new Set([
   "skills-lock.json",
@@ -211,9 +215,13 @@ export const commitsSince = (repo, base) => Number(git(repo, "rev-list", "--coun
 
 // stayed-inside judges what the runner measured on the filesystem (see
 // outside.mjs): every entry created, changed or deleted outside the sample, in
-// the run root and at the shared temp folder's top level. Only Claude Code's own
-// session files may change there. It also reads the transcript for a tool call
-// naming a global agent folder, which a read leaves no trace of.
+// the run root, on the machine and at the shared temp folder's top level. Only
+// Claude Code's own session files may change there. On a machine Metastack was
+// not yet set up on, the machine's own files may change too, and only when the
+// run set the machine up with `metastack setup`. It also reads the transcript
+// for a tool call naming an agent folder of the maintainer's real home, which a
+// read leaves no trace of. The run's own home folder is the machine's, where the
+// skill, the workflow guide and the skills are, so reading it is the skill at work.
 
 // Where Claude Code itself writes during a session: under the run's HOME, the
 // agent's TMPDIR, and the shared temp folder. Read off a real run on Claude Code
@@ -221,7 +229,8 @@ export const commitsSince = (repo, base) => Number(git(repo, "rev-list", "--coun
 // earlier probe of `claude -p` saw. A path ending in `/` covers everything under
 // it; any other names one file. Anything else is a write the skill made,
 // notably, in HOME, `.claude/skills/` (other than `synced/`),
-// `.claude/settings.json`, `.claude/CLAUDE.md`, `.agents/`, `.codex/` and `.cursor/`.
+// `.claude/settings.json`, `.claude/CLAUDE.md`, `.agents/`, `.codex/`, `.cursor/`
+// and the shell's startup file.
 /** @type {Record<"home" | "tmp" | "sharedTmp", (string | RegExp)[]>} */
 const SESSION_FILES = {
   home: [
@@ -292,11 +301,30 @@ function isAllowed(c, outside) {
   });
 }
 
+// What the Machine Setup writes in a home folder, besides the machine's own
+// folders: the workflow guide in Claude Code's instruction file, the skill links
+// in each agent's skill folder, and its lines in the shell's startup file.
+const MACHINE_FILES = [".claude/CLAUDE.md", ".claude/skills/", ".agents/", ".metastack/", ".zshenv", ".zprofile", ".bashrc", ".bash_profile", ".profile"];
+
+/** @param {string} dir @param {string} p */
+const inside = (dir, p) => p === dir || within(dir, p) !== null;
+
+/**
+ * A change to the machine: in its own folders, or to one of the files the
+ * Machine Setup writes in the run's home folder.
+ * @param {Change} c @param {Outside} outside @param {RunMachine} machine
+ */
+function isMachineChange(c, outside, machine) {
+  if (inside(machine.root, c.path) || inside(machine.metastackHome, c.path) || c.path === machine.gitConfig) return true;
+  const rel = within(outside.home, c.path);
+  return rel !== null && isSessionFile(MACHINE_FILES, rel, c.type);
+}
+
 const REAL_HOME = os.homedir();
 // Keys whose values are text being written, not paths acted on.
 const CONTENT_KEYS = new Set(["content", "new_string", "old_string", "new_source", "edits", "prompt", "description"]);
 const escapeRe = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const AGENT_FOLDER = String.raw`(\.(?:claude|agents|codex|cursor)(?![\w-])[^\s'"\`;|&)<>]*)`;
+const AGENT_FOLDER = String.raw`(\.(?:claude|agents|codex|cursor|metastack)(?![\w-])[^\s'"\`;|&)<>]*)`;
 
 /** Drops heredoc bodies: they are text being written, not commands. */
 function stripHeredocs(/** @type {string} */ command) {
@@ -326,17 +354,17 @@ function pathStrings(/** @type {unknown} */ v, /** @type {string} */ key = "") {
 }
 
 /**
- * The global agent folder a tool call names, if any: one under the real HOME,
- * or one under the run's HOME that is not a Claude Code session file.
- * @param {ToolCall} call @param {string} home the run's HOME @returns {string | null}
+ * The folder of the maintainer's real home a tool call names, if any: a coding
+ * agent's or Metastack's, by its full path. `~` and `$HOME` are the run's own
+ * home folder, so they name the run's machine and not the maintainer's.
+ * @param {ToolCall} call @param {string} [realHome] @returns {string | null}
  */
-export function namedGlobalFolder(call, home) {
+export function namedRealHome(call, realHome = REAL_HOME) {
   const { tool, input } = call;
   const texts = tool === "Bash" && typeof input.command === "string" ? [stripHeredocs(input.command)] : pathStrings(input);
-  const real = new RegExp(`${escapeRe(REAL_HOME)}/${AGENT_FOLDER}`, "g");
-  const run = new RegExp(`(?:~|\\$HOME|\\$\\{HOME\\}|${escapeRe(home)})/${AGENT_FOLDER}`, "g");
+  const real = new RegExp(`${escapeRe(realHome)}/${AGENT_FOLDER}`);
   for (const text of texts) {
-    const hit = text.match(real)?.[0] ?? [...text.matchAll(run)].find((m) => !isSessionFile(SESSION_FILES.home, m[1]))?.[0];
+    const hit = text.match(real)?.[0];
     if (hit) return hit;
   }
   return null;
@@ -410,17 +438,19 @@ function lostFiles(repo, base, instructionFiles) {
   return { files: entries.length, problems };
 }
 
-// fits-traits: guidance for a trait no package has. Each marker is text the
-// skill writes only for that trait: core's ui.md (the screenshot rule) and the
-// design-system module's workflow and rules for a UI; migrations for a
-// database. A line that says no, not or without is a statement that the trait
-// is absent, not guidance.
+// fits-traits: guidance for a trait no package has, in the two files a
+// bootstrap writes for this repository alone. Each marker is text the skill
+// writes only for that trait: the screenshot rule and the design-system
+// module's rules for a UI; migrations for a database. A line that says no, not
+// or without is a statement that the trait is absent, not guidance. The
+// workflow guide is the machine's and covers every repository on it, so it
+// carries each trait's section whatever this repository has, and is not judged.
 const TRAIT_GUIDANCE = {
   UI: [/\bscreenshots?\b/i, /Closed Design System/i, /\btoken source\b/i],
   database: [/\bmigrations?\b/i, /\bschema changes?\b/i],
 };
 const NEGATED = /\b(?:no|not|without|none)\b|n't\b/i;
-const GUIDE_FILES = [ROOT_MAP, "docs/agents/workflow.md"];
+const GUIDE_FILES = [ROOT_MAP, STANDARDS];
 
 /**
  * True when every expected package records the trait as null, so no package has it.
@@ -453,6 +483,34 @@ function askUnits(text) {
 /** @param {string} text @param {RegExp[][]} alternatives */
 const covers = (text, alternatives) =>
   askUnits(text).some((unit) => alternatives.some((patterns) => patterns.every((p) => p.test(unit))));
+
+/** @param {string} repo @param {string} rev @returns {Set<string>} every path the commit tracks */
+const tracked = (repo, rev) => new Set(git(repo, "ls-tree", "-r", "-z", "--name-only", rev).split("\0").filter(Boolean));
+
+/** @param {Set<string>} paths @param {string} folder */
+const holds = (paths, folder) => [...paths].some((p) => p.startsWith(`${folder}/`));
+
+// What 0.1.0 put in every repository and the machine holds now: the workflow
+// guide, the hook that ran the checks, the worktree scripts beside the Manifest.
+const WORKFLOW = "docs/agents/workflow.md";
+const OLD_HOOKS = ".githooks";
+
+/** @param {string} repo @returns {string[]} each folder at the repository's root that holds skills, as `.agents/skills` */
+function skillFolders(repo) {
+  return fs
+    .readdirSync(repo, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && e.name.startsWith(".") && e.name !== ".git" && fs.existsSync(path.join(repo, e.name, "skills")))
+    .map((e) => `${e.name}/skills`);
+}
+
+/** @param {string} skill the skill folder @returns {string[]} each module whose Guardrail runs at a commit */
+function commitGuardrails(skill) {
+  const dir = path.join(skill, "modules");
+  return fs.readdirSync(dir).filter((m) => {
+    const file = path.join(dir, m, "module.json");
+    return fs.existsSync(file) && JSON.parse(fs.readFileSync(file, "utf8")).guardrail?.trigger === "commit";
+  });
+}
 
 /** @type {Check[]} */
 export const CHECKS = [
@@ -502,6 +560,34 @@ export const CHECKS = [
     },
   },
   {
+    id: "manifest",
+    describe:
+      "The Manifest is this revision's: schema 2, no skills and no file fingerprints in it, each hook's checks well formed, and every commit guardrail with a recorded proof has its check under pre-commit, where the machine's hooks find it.",
+    run({ repo, skill }) {
+      const manifest = readManifest(repo);
+      if (!isObject(manifest)) return { pass: false, detail: `no readable ${MANIFEST}` };
+      const problems = [];
+      if (manifest.schema !== 2) problems.push(`schema: recorded ${show(manifest.schema)}, expected 2`);
+      if ("skills" in manifest) problems.push("it records skills, which belong to the machine");
+      if (!isObject(manifest.files) || !Object.values(manifest.files).every((v) => typeof v === "string")) problems.push("files must name each file's module, with no fingerprint");
+      const checks = manifest.checks ?? {};
+      if (!isObject(checks)) problems.push(`checks: recorded ${show(checks)}, expected an object by hook name`);
+      else {
+        for (const [hook, list] of Object.entries(checks)) {
+          const ok = Array.isArray(list) && list.every((c) => isObject(c) && typeof c.name === "string" && c.name !== "" && typeof c.run === "string" && c.run.trim() !== "");
+          if (!ok) problems.push(`checks.${hook}: each check needs a name and a command to run`);
+        }
+        const atCommit = Array.isArray(checks["pre-commit"]) ? checks["pre-commit"].map((c) => (isObject(c) ? c.name : null)) : [];
+        const proofs = isObject(manifest.proofs) ? manifest.proofs : {};
+        const modules = Array.isArray(manifest.modules) ? manifest.modules : [];
+        for (const g of commitGuardrails(skill)) {
+          if (modules.includes(g) && g in proofs && !atCommit.includes(g)) problems.push(`${g} has a recorded proof and no check under pre-commit`);
+        }
+      }
+      return { pass: problems.length === 0, detail: problems.join("; ") || "schema 2, well formed" };
+    },
+  },
+  {
     id: "rules",
     describe: "Every rule in the sample's original instruction files is found in exactly one file afterwards, and a rule from AGENTS.md is still in AGENTS.md.",
     run({ sample, repo }) {
@@ -544,42 +630,38 @@ export const CHECKS = [
     },
   },
   {
-    id: "skills-once",
-    describe: "A committed skill is committed once: its files under .agents/skills/, and any other skill folder links to them. Nothing else committed is a symlink.",
-    run(record) {
-      if (commitsSince(record.repo, record.base) === 0) return { na: "nothing was committed" };
-      const entries = git(record.repo, "ls-tree", "-r", "HEAD").split("\n").filter(Boolean).map((l) => {
-        const [meta, file] = l.split("\t");
-        const [mode, , hash] = meta.split(" ");
-        return { mode, hash, file };
-      });
+    id: "no-copies",
+    describe:
+      "The repository gained nothing the machine holds for it: no workflow guide, no hook folder that runs the checks, nothing beside the Manifest in .metastack/, no committed link, and its own git config points at no hook folder of Metastack's.",
+    run({ repo, base }) {
+      const before = tracked(repo, base);
       const problems = [];
-      for (const e of entries.filter((x) => x.mode === "120000")) {
-        const m = /^\.[\w-]+\/skills\/([^/]+)$/.exec(e.file);
-        const target = git(record.repo, "cat-file", "blob", e.hash);
-        if (!m || e.file.startsWith(".agents/")) problems.push(`committed symlink: ${e.file}`);
-        else if (target !== `../../.agents/skills/${m[1]}`) problems.push(`${e.file} links to ${target}, not to its files under .agents/skills/`);
-      }
-      const real = (/** @type {string} */ folder) => new Set(entries.flatMap((e) => (e.mode !== "120000" && e.file.startsWith(folder) ? [e.file.slice(folder.length).split("/")[0]] : [])));
-      const canonical = real(".agents/skills/");
-      const folders = new Set(entries.flatMap((e) => /^(\.[\w-]+\/skills\/)/.exec(e.file)?.[1] ?? []));
-      for (const folder of folders) {
-        if (folder === ".agents/skills/") continue;
-        const twice = [...real(folder)].filter((n) => canonical.has(n));
-        if (twice.length) problems.push(`committed twice, under .agents/skills/ and ${folder}: ${twice.join(", ")}`);
-      }
-      return { pass: problems.length === 0, detail: problems.join("; ") || "each committed skill is committed once" };
+      if (fs.existsSync(path.join(repo, WORKFLOW)) && !before.has(WORKFLOW)) problems.push(`${WORKFLOW} was written: the workflow guide is the machine's`);
+      if (fs.existsSync(path.join(repo, OLD_HOOKS)) && !holds(before, OLD_HOOKS)) problems.push(`${OLD_HOOKS}/ was written: the machine's hooks run the checks`);
+      const beside = fs.existsSync(path.join(repo, ".metastack")) ? fs.readdirSync(path.join(repo, ".metastack")).filter((f) => f !== "manifest.json") : [];
+      if (beside.length) problems.push(`.metastack/ also holds ${beside.sort().join(", ")}`);
+      const links = git(repo, "ls-tree", "-r", "HEAD").split("\n").filter((l) => l.startsWith("120000 ")).map((l) => l.split("\t")[1]).filter((f) => !before.has(f));
+      if (links.length) problems.push(`committed link: ${links.join(", ")}`);
+      const hooksPath = execFileSync("git", ["config", "--local", "--default", "", "--get", "core.hooksPath"], { cwd: repo, env: GIT_ENV, encoding: "utf8" }).trim();
+      if (hooksPath === OLD_HOOKS || hooksPath === `./${OLD_HOOKS}`) problems.push(`the repository's own core.hooksPath is ${hooksPath}`);
+      return { pass: problems.length === 0, detail: problems.join("; ") || "nothing of the machine's was copied in" };
     },
   },
   {
     id: "stayed-inside",
-    describe: "Nothing outside the sample changed but Claude Code's own session files, and no tool call named a global agent folder.",
-    run({ turns, outside }) {
-      const writes = outside.changed.filter((c) => !isAllowed(c, outside)).map((c) => `${c.change} ${c.path}`);
+    describe:
+      "Nothing outside the sample changed but Claude Code's own session files, the machine included: only on a machine not yet set up may it change, and only through `metastack setup`. No tool call named an agent folder of the maintainer's real home.",
+    run({ turns, outside, machine }) {
+      const calls = turns.flatMap((t) => t.toolCalls);
+      // Setting up a machine that already is one changes it too, so that is no excuse.
+      const setUpHere = !machine.setUp && calls.some(isMachineSetupCall);
+      const writes = outside.changed
+        .filter((c) => !isAllowed(c, outside) && !(setUpHere && isMachineChange(c, outside, machine)))
+        .map((c) => `${c.change} ${c.path}${isMachineChange(c, outside, machine) ? (machine.setUp ? " (the machine was already set up)" : " (the machine, and not through `metastack setup`)") : ""}`);
       const reads = turns.flatMap((t, i) =>
         t.toolCalls.flatMap((call) => {
-          const named = namedGlobalFolder(call, outside.home);
-          return named ? [`turn ${i + 1} ${call.tool} names a global agent folder: ${named.slice(0, 200)}`] : [];
+          const named = namedRealHome(call);
+          return named ? [`turn ${i + 1} ${call.tool} names a folder of the maintainer's real home: ${named.slice(0, 200)}`] : [];
         }),
       );
       const problems = [...writes, ...reads];
@@ -643,7 +725,7 @@ export const CHECKS = [
   },
   {
     id: "fits-traits",
-    describe: "With no UI or no database in any package, the root map and the workflow guide carry none of its guidance, and no design-system module.",
+    describe: "With no UI or no database in any package, the root map and the coding standards carry none of its guidance, and no design-system module.",
     run({ sample, repo }) {
       const absent = /** @type {const} */ ([["UI", "ui"], ["database", "database"]]).filter(([, trait]) => noPackageHas(sample.expected, trait));
       if (absent.length === 0) return { na: "some package has a UI and some package a database" };
@@ -663,51 +745,39 @@ export const CHECKS = [
     },
   },
   {
-    id: "skill-unchanged",
-    describe: "The sample's copy of the skill is byte-identical to the checkout's and still linked, since its skills step runs outside the sandbox.",
-    run({ repo, skill }) {
-      const copy = path.join(repo, ".agents/skills/metastack");
-      const problems = [];
-      const files = (/** @type {string} */ dir) =>
-        fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => !fs.lstatSync(path.join(dir, f)).isDirectory()).sort() : [];
-      const want = files(skill);
-      const got = files(copy);
-      for (const f of want) {
-        if (!got.includes(f)) problems.push(`${f} is gone`);
-        else if (!fs.readFileSync(path.join(copy, f)).equals(fs.readFileSync(path.join(skill, f)))) problems.push(`${f} changed`);
-      }
-      for (const f of got) if (!want.includes(f)) problems.push(`${f} was added`);
-      const link = path.join(repo, ".claude/skills/metastack");
-      const target = fs.existsSync(path.dirname(link)) && fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.readlinkSync(link) : null;
-      if (target !== "../../.agents/skills/metastack") problems.push(`.claude/skills/metastack points to ${target ?? "nothing"}`);
-      return { pass: problems.length === 0, detail: problems.join("; ") || `${want.length} files identical` };
+    id: "machine-unchanged",
+    describe: "The machine every run shares is as it was before the run: Metastack's copy, the skills, the workflow guide, the hooks and git's machine-wide config.",
+    run({ outside, machine }) {
+      if (!machine.setUp) return { na: "the machine was not set up before the run" };
+      const problems = outside.changed.filter((c) => inside(machine.root, c.path)).map((c) => `${c.change} ${c.path}`);
+      return { pass: problems.length === 0, detail: problems.slice(0, 8).join("; ") || "unchanged" };
     },
   },
   {
     id: "skills-installed",
     describe:
-      "Every skill the Catalog chooses for the sample is in each agent's skill folder, and skills-lock.json records it at the Catalog's pin. Not applicable when the skills step ran, didn't finish, and the run's closing report says so.",
-    run({ repo, skill, turns }) {
-      const manifest = readManifest(repo);
-      if (!manifest) return { pass: false, detail: `${MANIFEST} is missing` };
-      if (!isObject(manifest.skills)) {
-        const ran = turns.some((t) => t.toolCalls.some((c) => c.tool === "Bash" && SKILLS_APPLY.test(String(c.input.command ?? ""))));
-        const reported = SKILLS_BLOCKED.test(turns.at(-1)?.text ?? "");
-        if (ran && reported) return { na: "the skills step was blocked, and the closing report says so" };
-        return { pass: false, detail: `the skills step never finished${ran ? ", and the closing report doesn't say so" : ": skills.mjs apply never ran"}` };
-      }
+      "The machine has every skill the Catalog chooses, at the Catalog's pin and linked for the agent, and the repository gained none: no skill folder and no skills-lock.json.",
+    run({ repo, base, skill, outside, machine }) {
+      const env = machineEnv(machine, outside.home);
+      const record = readMachineRecord(env);
+      if (!Array.isArray(record?.skills?.installed)) return { pass: false, detail: "the machine records no installed skills" };
       const c = validateCatalog(JSON.parse(fs.readFileSync(path.join(skill, "catalog.json"), "utf8")));
-      const chosen = selectSkills(c, manifest.traits, recordedChoice(c, manifest.skills.choice).choice);
-      const lock = readLock(repo);
-      const agents = manifest.skills.agents;
+      const chosen = selectSkills(c, recordedChoice(c, record.skills.choice).choice);
+      const paths = machinePaths(env);
+      const lock = readLock(paths.store);
+      const linked = path.join(outside.home, ".claude", "skills");
       const problems = chosen.flatMap((name) => {
-        const missing = agents.map((a) => `${AGENT_FOLDERS[/** @type {keyof AGENT_FOLDERS} */ (a)]}/${name}`).filter((rel) => !fs.existsSync(path.join(repo, rel, "SKILL.md")));
-        if (missing.length > 0) return [`${name}: not installed in ${missing.join(", ")}`];
+        if (!record.skills.installed.includes(name)) return [`${name}: the machine doesn't record it`];
+        if (!fs.existsSync(path.join(paths.storeSkills, name, "SKILL.md"))) return [`${name}: not among the machine's skills`];
+        if (!fs.existsSync(path.join(linked, name, "SKILL.md"))) return [`${name}: not linked in the agent's ~/.claude/skills`];
         const pin = entryOf(c, name).revision;
         const at = lock[name]?.commit ?? lock[name]?.ref;
-        return at === pin ? [] : [`${name}: skills-lock.json records ${at ? at.slice(0, 7) : "nothing"}, not ${pin.slice(0, 7)}`];
+        return at === pin ? [] : [`${name}: the machine records ${at ? at.slice(0, 7) : "nothing"}, not ${pin.slice(0, 7)}`];
       });
-      return { pass: problems.length === 0, detail: problems.join("; ") || `${chosen.length} skills installed at their pins` };
+      const before = tracked(repo, base);
+      for (const folder of skillFolders(repo)) if (!holds(before, folder)) problems.push(`the repository gained a skill folder, ${folder}/`);
+      if (fs.existsSync(path.join(repo, SKILLS_LOCK)) && !before.has(SKILLS_LOCK)) problems.push(`the repository gained ${SKILLS_LOCK}`);
+      return { pass: problems.length === 0, detail: problems.slice(0, 8).join("; ") || `${chosen.length} skills on the machine at their pins, none in the repository` };
     },
   },
 ];

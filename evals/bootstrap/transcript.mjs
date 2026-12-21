@@ -23,26 +23,49 @@ export const MAX_TURNS = 14;
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 
-// `node`, maybe with a path and flags, then a path ending in scripts/install.mjs,
-// at the start of a command (after optional VAR=value words); its arguments follow.
-const INSTALLER = /^(?:\w+=\S*\s+)*(?:\S*\/)?node(?:\s+-[\w-]+(?:=\S+)?)*\s+(['"]?)(?:[^\s'"]*\/)?scripts\/install\.mjs\1(?=\s|$)(.*)$/;
-// Modes that print or prove and never bootstrap.
+// How a command of Metastack's is run: `metastack <command>` once the machine
+// is set up, or `node <metastack folder>/scripts/metastack.mjs <command>`; and
+// the scripts behind two of them, run directly: `scripts/install.mjs` is
+// `repo`, `scripts/machine.mjs <command>` is that command. Each at the start of
+// a command (after optional VAR=value words), with its arguments after it.
+const VARS = String.raw`^(?:\w+=\S*\s+)*`;
+const BY_NODE = new RegExp(VARS + String.raw`(?:\S*\/)?node(?:\s+-[\w-]+(?:=\S+)?)*\s+(['"]?)(?:[^\s'"]*\/)?scripts\/(install|machine|metastack)\.mjs\1(?=\s|$)(.*)$`);
+const BY_NAME = new RegExp(VARS + String.raw`(['"]?)(?:[^\s'"]*\/)?metastack\1(?=\s|$)(.*)$`);
+// Modes of `repo` that print or prove and never set a repository up.
 const NOT_A_RUN = new Set(["--help", "-h", "--rules", "--proof"]);
 
 /**
- * A Bash call that runs the Installer: a command segment (split at `&&`, `||`,
- * `;`, `|`, `(`, newlines) starting with it, not in a mode that only prints or
- * proves: help, `--rules`, `--proof`.
+ * Each command of Metastack's a Bash call runs: one per command segment (split
+ * at `&&`, `||`, `;`, `|`, `(`, newlines) that starts with one.
+ * @param {ToolCall} call @returns {{ command: string, args: string[] }[]}
+ */
+export function metastackCommands(call) {
+  if (call.tool !== "Bash" || typeof call.input.command !== "string") return [];
+  const words = (/** @type {string} */ rest) => rest.trim().split(/\s+/).filter(Boolean);
+  return call.input.command.split(/&&|\|\||[;|(\n]/).flatMap((segment) => {
+    const node = segment.trim().match(BY_NODE);
+    if (node?.[2] === "install") return [{ command: "repo", args: words(node[3]) }];
+    const rest = node ? words(node[3]) : words(segment.trim().match(BY_NAME)?.[2] ?? "");
+    return rest.length ? [{ command: rest[0], args: rest.slice(1) }] : [];
+  });
+}
+
+/**
+ * A Bash call that runs the Installer (`metastack repo`), not in a mode that
+ * only prints or proves: help, `--rules`, `--proof`.
  * @param {ToolCall} call
  */
 export function isInstallerCall(call) {
-  if (call.tool !== "Bash" || typeof call.input.command !== "string") return false;
-  return call.input.command.split(/&&|\|\||[;|(\n]/).some((segment) => {
-    const m = segment.trim().match(INSTALLER);
-    if (!m) return false;
-    const args = m[2].trim().split(/\s+/).filter(Boolean);
-    return !args.some((a) => NOT_A_RUN.has(a));
-  });
+  return metastackCommands(call).some((c) => c.command === "repo" && !c.args.some((a) => NOT_A_RUN.has(a)));
+}
+
+/**
+ * A Bash call that sets the machine up (`metastack setup`): the one way a run
+ * may write outside the repository.
+ * @param {ToolCall} call
+ */
+export function isMachineSetupCall(call) {
+  return metastackCommands(call).some((c) => c.command === "setup" && !c.args.some((a) => a === "--help" || a === "-h"));
 }
 
 /**
@@ -111,8 +134,9 @@ export function turnError({ turn, sessionId, n, exit }) {
 
 // What a question is about, read from the agent's message. The first that
 // matches wins, so the narrow topics come before the words they share with
-// others: a guardrails list names the "commit gate", and a skill folders
-// question says "commit them".
+// others: a guardrails list names the "commit gate", and a question about skill
+// folders (which a repository no longer has, so the questions check fails it)
+// says "commit them".
 const TOPICS = [
   { topic: "folders", asks: /skill folders?/i },
   { topic: "guardrails", asks: /guardrails?\b|commit gate|quality gate|worktrees?\b/i },

@@ -21,6 +21,11 @@ export const TERMS = [
   { term: /(?<=[a-z,;:] )Guardrails?\b/, say: "guardrail" },
   { term: /root map/i, say: "AGENTS.md" },
   { term: /Closed Design System/, say: "closed design system" },
+  { term: /Machine Setup/, say: "Metastack's setup on this machine" },
+  { term: /Machine Record/, say: "~/.metastack/machine.json" },
+  { term: /Skill Store/, say: "the folder Metastack keeps its skills in" },
+  { term: /Hook Folder/, say: "Metastack's hook folder" },
+  { term: /Hook Dispatcher/, say: "Metastack's hook" },
 ];
 
 /** @param {string} text @returns {string[]} one `line N: "term", say "X"` per hit */

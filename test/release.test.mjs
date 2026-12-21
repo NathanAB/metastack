@@ -187,16 +187,16 @@ const readRepo = (/** @type {string} */ rel) => {
 const SPEC_RISKS = JSON.parse(readRepo("test/fixtures/spec-risks.json") ?? "{}").risks;
 
 test("every risk the spec names has a row in RELEASING.md, covered by a release check that exists", () => {
-  assert.equal(SPEC_RISKS.length, 12);
+  assert.equal(SPEC_RISKS.length, 14);
   assert.deepEqual(riskProblems(readRepo("RELEASING.md") ?? "", readRepo, SPEC_RISKS), []);
 });
 
 test("a spec risk whose row was dropped, or a row for no spec risk, is refused", () => {
   const doc = readRepo("RELEASING.md") ?? "";
-  const dropped = doc.split("\n").filter((l) => !l.startsWith("| A staged secret") && !l.startsWith("| Worktree teardown")).join("\n");
+  const dropped = doc.split("\n").filter((l) => !l.startsWith("| A staged secret") && !l.startsWith("| Worktree cleanup")).join("\n");
   const problems = riskProblems(dropped, readRepo, SPEC_RISKS).join("\n");
   assert.match(problems, /no row for the spec's risk: A staged secret/);
-  assert.match(problems, /no row for the spec's risk: Worktree teardown/);
+  assert.match(problems, /no row for the spec's risk: Worktree cleanup/);
   assert.match(riskProblems(doc, readRepo, [...SPEC_RISKS, "A new risk."]).join(), /no row for the spec's risk: A new risk\./);
   assert.match(riskProblems(doc, readRepo, SPEC_RISKS.slice(1)).join(), /isn't a risk the spec names/);
 });

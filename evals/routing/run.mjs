@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Sends each routing task to a real Claude Code agent in a copy of the
-// bootstrapped fixture, one turn each, checks what the agent did, and prints the
+// Sets Metastack up on a machine of its own, once, then sends each routing task
+// to a real Claude Code agent in a copy of the fixture repository on that
+// machine, one turn each, checks what the agent did, and prints the
 // pass rate per task and overall, then the line a release pastes into the
 // CHANGELOG. Exits 1 when a rate is below --min or no run completed.
 // Uses the signed-in Claude Code account's usage: run it on demand, never in CI.
@@ -12,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { belowMinimum, formatReport, summarize } from "../bootstrap/report.mjs";
-import { agentEnv, claudeArgs } from "../bootstrap/setup.mjs";
+import { agentEnv, claudeArgs, setUpMachine } from "../bootstrap/setup.mjs";
 import { parseStream } from "../bootstrap/transcript.mjs";
 import { buildTemplate, prepare } from "./setup.mjs";
 import { MIN, TASKS } from "./tasks.mjs";
@@ -23,10 +24,12 @@ import { skillContent } from "../skill-content.mjs";
  * @typedef {import("../bootstrap/transcript.mjs").Turn} Turn
  * @typedef {import("../bootstrap/report.mjs").RunResult} RunResult
  * @typedef {{ runs: number, model: string, min: number, tasks: Task[], skill: string, concurrency: number, keep: boolean, dryRun: boolean }} Options
- * @typedef {{ task: Task, run: number, opts: Options, template: string, resultsDir: string, workDir: string }} Job
+ * @typedef {import("../bootstrap/setup.mjs").Machine} Machine
+ * @typedef {{ task: Task, run: number, opts: Options, template: string, machine: Machine, resultsDir: string, workDir: string }} Job
  * @typedef {{
  *   runOne: (job: Job) => Promise<RunResult>,
- *   buildTemplate: (args: { skillDir: string, tmp: string }) => { root: string, repo: string },
+ *   setUpMachine: (args: { skillDir: string, tmp: string }) => Machine,   // once per eval run; every run shares it
+ *   buildTemplate: (args: { machine: Machine, tmp: string }) => { root: string, repo: string },
  *   claudeVersion: () => string | null,
  *   now: () => number,
  *   tmp: string,
@@ -46,10 +49,10 @@ const USAGE = `Usage: node evals/routing/run.mjs [options]   (or: npm run eval:r
   --model <name>      model for the agent (default sonnet)
   --min <rate>        minimum pass rate, per task and overall, 0 to 1 (default ${MIN})
   --task <id>         run only this task; repeat for more (default: all)
-  --skill <dir>       the skill folder to install (default skills/metastack)
+  --skill <dir>       the skill folder to set the machine up from (default skills/metastack)
   --concurrency <n>   runs at once (default 3)
   --keep              keep the repository copies after checking
-  --dry-run           prepare the template and one copy, print the first claude command, and stop
+  --dry-run           set the machine up, prepare the repository and one copy, print the first claude command, and stop
 
 Tasks: ${TASKS.map((t) => t.id).join(", ")}
 `;
@@ -96,8 +99,8 @@ export function options(argv) {
   };
 }
 
-/** The `claude -p` arguments for a task's one turn. @param {Task} task @param {string} model */
-export const taskArgs = (task, model) => [...claudeArgs({ reply: task.prompt, sessionId: null, model }), "--max-turns", String(task.maxTurns)];
+/** The `claude -p` arguments for a task's one turn. @param {Task} task @param {string} model @param {Machine} machine */
+export const taskArgs = (task, model, machine) => [...claudeArgs({ reply: task.prompt, sessionId: null, model, machine }), "--max-turns", String(task.maxTurns)];
 
 /** The rate cut to one decimal, never rounded up, as the report shows it. @param {number} passed @param {number} total */
 const rate = (passed, total) => (Math.floor((passed * 1000) / total) / 10).toFixed(1);
@@ -125,14 +128,14 @@ const log = (line) => process.stderr.write(line + "\n");
 /**
  * The task's one turn in the repository copy. Stopping at --max-turns is a
  * verdict, not an error: the check judges what the agent did by then.
- * @param {{ task: Task, repo: string, home: string, tmp: string, model: string, transcript: string }} args
+ * @param {{ task: Task, repo: string, home: string, tmp: string, machine: Machine, model: string, transcript: string }} args
  * @returns {Promise<{ turn: Turn, exit: string, maxTurns: boolean }>}
  */
-function runTurn({ task, repo, home, tmp, model, transcript }) {
+function runTurn({ task, repo, home, tmp, machine, model, transcript }) {
   return new Promise((resolve) => {
-    const child = spawn("claude", taskArgs(task, model), {
+    const child = spawn("claude", taskArgs(task, model, machine), {
       cwd: repo,
-      env: agentEnv({ home, tmp }),
+      env: agentEnv({ home, tmp, machine }),
       stdio: ["ignore", "pipe", "pipe"],
       timeout: TURN_TIMEOUT_MS,
     });
@@ -160,12 +163,12 @@ function runTurn({ task, repo, home, tmp, model, transcript }) {
  * One run of one task with the real agent.
  * @param {Job} job @returns {Promise<RunResult & { kept?: string }>}
  */
-async function runOne({ task, run, opts, template, resultsDir, workDir }) {
+async function runOne({ task, run, opts, template, machine, resultsDir, workDir }) {
   const label = `${task.id} #${run}`;
-  const { root, repo, home, tmp } = prepare({ template, tmp: workDir });
+  const { root, repo, home, tmp } = prepare({ template, machine, tmp: workDir });
   try {
     log(`${label}: started`);
-    const r = await runTurn({ task, repo, home, tmp, model: opts.model, transcript: path.join(resultsDir, `${task.id}-${run}.jsonl`) });
+    const r = await runTurn({ task, repo, home, tmp, machine, model: opts.model, transcript: path.join(resultsDir, `${task.id}-${run}.jsonl`) });
     const costUsd = r.turn.costUsd;
     const kept = opts.keep ? { kept: repo } : {};
     if (r.turn.error !== null) {
@@ -204,6 +207,7 @@ async function pool(items, limit, fn) {
 /** @type {Deps} */
 const REAL = {
   runOne,
+  setUpMachine,
   buildTemplate,
   claudeVersion: () => {
     const probe = spawnSync("claude", ["--version"], { encoding: "utf8" });
@@ -246,20 +250,32 @@ export async function main(argv, deps = REAL) {
   }
 
   const workDir = fs.realpathSync(fs.mkdtempSync(path.join(deps.tmp, "work-")));
-  deps.err("Preparing the bootstrapped fixture (installs the Upstream Skills; needs the network)...\n");
   const content = skillContent(opts.skill);
-  const template = deps.buildTemplate({ skillDir: opts.skill, tmp: workDir });
+  /** @type {Machine} */
+  let machine;
+  /** @type {{ root: string, repo: string }} */
+  let template;
+  try {
+    deps.err("Setting Metastack up on a machine of its own, which every run shares. It downloads the skills once and can take a minute.\n");
+    machine = deps.setUpMachine({ skillDir: opts.skill, tmp: workDir });
+    template = deps.buildTemplate({ machine, tmp: workDir });
+  } catch (e) {
+    fs.rmSync(workDir, { recursive: true, force: true });
+    deps.err(`${e instanceof Error ? e.message : String(e)}\n`);
+    return 2;
+  }
 
   if (opts.dryRun) {
-    const { repo } = prepare({ template: template.repo, tmp: workDir });
+    const { repo, home, tmp } = prepare({ template: template.repo, machine, tmp: workDir });
     const task = opts.tasks[0];
-    deps.out(`Template: ${template.repo}\n${task.id}: ${repo}\n  cd ${repo} && claude ${taskArgs(task, opts.model).map(quote).join(" ")}\n`);
-    deps.out("\nThe copies are kept. Nothing was sent to an agent.\n");
+    const env = agentEnv({ home, tmp, machine, parent: {} });
+    deps.out(`Template: ${template.repo}\n${task.id}: ${repo}\n  cd ${repo} && env -i ${Object.entries(env).map(([k, v]) => `${k}=${quote(String(v))}`).join(" ")} claude ${taskArgs(task, opts.model, machine).map(quote).join(" ")}\n`);
+    deps.out(`\nThe machine is ${machine.root}. It and the copies are kept. Nothing was sent to an agent.\n`);
     return 0;
   }
 
   const resultsDir = fs.mkdtempSync(path.join(deps.tmp, "metastack-routing-results-"));
-  const jobs = opts.tasks.flatMap((task) => Array.from({ length: opts.runs }, (_, i) => ({ task, run: i + 1, opts, template: template.repo, resultsDir, workDir })));
+  const jobs = opts.tasks.flatMap((task) => Array.from({ length: opts.runs }, (_, i) => ({ task, run: i + 1, opts, template: template.repo, machine, resultsDir, workDir })));
   deps.err(`${jobs.length} runs (${opts.tasks.map((t) => t.id).join(", ")} x ${opts.runs}) on ${opts.model}, ${opts.concurrency} at once. Transcripts: ${resultsDir}\n`);
 
   const started = deps.now();

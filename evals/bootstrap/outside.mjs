@@ -1,7 +1,8 @@
 // What changed outside the sample during a run, measured on the filesystem:
-// the run root (the agent's HOME and TMPDIR) walked whole, and the shared temp
-// folder's top level, each before the first turn and after the last. The
-// stayed-inside check judges the changes; this file only measures them.
+// the run root (the agent's HOME and TMPDIR) and the machine every run shares,
+// each walked whole, and the shared temp folder's top level, each before the
+// first turn and after the last. The stayed-inside and machine-unchanged checks
+// judge the changes; this file only measures them.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -118,28 +119,36 @@ export function topEntry(dir, p) {
 const OTHER_SESSIONS = [/^\.bunx-\d+$/, /^s$/, /^-/, /^cache-break-state-[\w-]+\.json$/, /^bash-edit-diff$/, /^bundled-skills$/];
 
 /**
- * @typedef {{ root: Snapshot, shared: Snapshot, claude: Snapshot }} OutsideSnapshot
+ * @typedef {{ root: Snapshot, machine: Snapshot, shared: Snapshot, claude: Snapshot }} OutsideSnapshot
  */
 
 /**
  * What a run could change outside its sample: the run root walked whole (the
- * sample left out), the shared temp folder's top level, and the top level of
- * Claude Code's shared `claude-<uid>/` in it, other sessions' entries left out.
- * @param {{ root: string, repo: string, sharedTmp: string, ignore?: string[], uid?: number }} args
+ * sample left out), the machine's folder walked whole, the shared temp folder's
+ * top level, and the top level of Claude Code's shared `claude-<uid>/` in it,
+ * other sessions' entries left out. Runs going at once share the machine, so
+ * each of them sees a change one of them made to it.
+ * @param {{ root: string, repo: string, sharedTmp: string, machine?: string, ignore?: string[], uid?: number }} args
+ *   `machine`: the folder holding the machine the run works on, when it is outside the run root;
  *   `ignore`: top-level names in `sharedTmp` the eval itself writes to
  * @returns {OutsideSnapshot}
  */
-export function snapshotOutside({ root, repo, sharedTmp, ignore = [], uid = process.getuid?.() ?? 0 }) {
+export function snapshotOutside({ root, repo, sharedTmp, machine, ignore = [], uid = process.getuid?.() ?? 0 }) {
   const name = `claude-${uid}`;
   const dir = path.join(sharedTmp, name);
   const claude = fs.existsSync(dir) ? snapshotTop(dir) : new Map();
   for (const p of claude.keys()) if (OTHER_SESSIONS.some((re) => re.test(path.basename(p)))) claude.delete(p);
-  return { root: snapshotTree(root, [repo, path.join(root, NPM_CACHE)]), shared: snapshotTop(sharedTmp, [...ignore, name]), claude };
+  return {
+    root: snapshotTree(root, [repo, path.join(root, NPM_CACHE)]),
+    machine: machine ? snapshotTree(machine) : new Map(),
+    shared: snapshotTop(sharedTmp, [...ignore, name]),
+    claude,
+  };
 }
 
 /** @param {OutsideSnapshot} before @param {OutsideSnapshot} after @returns {Change[]} */
 export function outsideChanges(before, after) {
-  return [...changes(before.root, after.root), ...changes(before.shared, after.shared), ...changes(before.claude, after.claude)];
+  return [...changes(before.root, after.root), ...changes(before.machine, after.machine), ...changes(before.shared, after.shared), ...changes(before.claude, after.claude)];
 }
 
 /**
