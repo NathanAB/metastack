@@ -237,6 +237,31 @@ test("a checkout whose git settings still point at the old hooks folder gets its
   assert.equal(s.log(), "check\n");
 });
 
+test("on a machine without Metastack, the file that hands over runs the checks its folder still holds, and says so when there are none", (t) => {
+  const s = setup(t);
+  s.manifest({ "pre-commit": [{ name: "lint", run: ".githooks/pre-commit.d/lint" }] });
+  s.script(path.join(s.repo, ".githooks", "pre-commit"), HAND_OVER.replace(/^#!\/bin\/sh\n/, ""));
+  s.script(path.join(s.repo, ".githooks", "pre-commit.d", "lint"), 'echo check >> "$LOG"; test ! -e forbidden.txt');
+  s.git(s.repo, ["config", "core.hooksPath", ".githooks"]);
+  const without = { ...s.env, METASTACK_HOME: path.join(s.repo, "..", "no-metastack") };
+
+  let r = s.commit(s.repo, without);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(s.log(), "check\n", "the folder's own check ran");
+  assert.doesNotMatch(r.stderr, /isn't set up/);
+
+  s.clear();
+  s.write("forbidden.txt", "x\n");
+  r = s.commit(s.repo, without);
+  assert.notEqual(r.status, 0, "and it still refuses");
+
+  fs.rmSync(path.join(s.repo, "forbidden.txt"));
+  fs.rmSync(path.join(s.repo, ".githooks", "pre-commit.d"), { recursive: true });
+  r = s.commit(s.repo, without);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Metastack isn't set up on this machine, so this repository's checks didn't run\. Install it: npx skills add NathanAB\/metastack -g/);
+});
+
 test("a hooks folder doctor moved out of git's setting still runs, after the checks, and a hand-over in it doesn't run them twice", (t) => {
   const s = setup(t);
   s.manifest({ "pre-commit": [{ name: "lint", run: 'echo check >> "$LOG"' }] });

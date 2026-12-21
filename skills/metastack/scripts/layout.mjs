@@ -345,12 +345,18 @@ export const HAND_OVER = `#!/bin/sh
 # Git reaches it only in a checkout whose git settings still point at this folder, or through a line a hook
 # runner kept. It hands the commit to Metastack on this machine, which runs the checks in .metastack/manifest.json.
 # Delete it once \`metastack doctor\` reports no checkout that still needs it.
-hook="\${METASTACK_HOME:-$HOME/.metastack}/hooks/pre-commit"
-if [ ! -x "$hook" ]; then
-  echo "metastack: Metastack isn't set up on this machine, so this repository's commit checks didn't run. Install it: npx skills add NathanAB/metastack -g" >&2
-  exit 0
-fi
-METASTACK_FROM_OWN_HOOK=1 exec "$hook" "$@"
+name=$(basename "$0")
+hook="\${METASTACK_HOME:-$HOME/.metastack}/hooks/$name"
+[ -x "$hook" ] && METASTACK_FROM_OWN_HOOK=1 exec "$hook" "$@"
+# No Metastack on this machine: run the checks this folder holds, as Metastack 0.1.0 did.
+ran=
+for check in "$(dirname "$0")/$name.d"/*; do
+  [ -x "$check" ] || continue
+  ran=1
+  "$check" "$@" || exit 1
+done
+[ -n "$ran" ] || echo "metastack: Metastack isn't set up on this machine, so this repository's checks didn't run. Install it: npx skills add NathanAB/metastack -g" >&2
+exit 0
 `;
 
 /**
