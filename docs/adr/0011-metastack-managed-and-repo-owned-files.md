@@ -1,5 +1,7 @@
 # Two kinds of files: Metastack Managed and Repo-owned
 
+Changed by [ADR 0016](0016-installed-once-per-machine.md): a repository holds no **Metastack Managed File** any more. What Metastack owns and replaces is on the machine, and every file it leaves in a repository is **Repo-owned**.
+
 Every file Metastack leaves in a repository is one of two kinds, and the **Manifest** says which.
 
 - A **Metastack Managed File** depends only on the Metastack revision and the choices in the **Manifest**. The **Manifest** records its fingerprint. An **Update** replaces it.

@@ -1,5 +1,7 @@
 # Project-scoped only (never touch global agent config)
 
+Superseded by [ADR 0016](0016-installed-once-per-machine.md). Kept for the reasoning it records.
+
 Metastack puts everything inside the target repository and never reads or changes a user's global agent settings. Teammates, cloud agents and CI see only what is committed, and a tool that edits someone's personal agent config won't be adopted.
 
 ## Considered Options
