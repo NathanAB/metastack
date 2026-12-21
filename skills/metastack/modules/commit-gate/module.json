@@ -3,6 +3,11 @@
   "question": "Turn on the commit gate? Once a clone's dependencies are installed, every commit is refused when a staged file fails format or lint; the quality gate in CI catches what a clone without them lets through. A type check runs at commit time too when the whole project checks in under 5 seconds.",
   "summary": "blocks a commit whose staged files fail format or lint",
   "default": "on",
+  "check": {
+    "hook": "pre-commit",
+    "run": "bun run check:staged",
+    "fix": "`bun run format` fixes formatting; fix each lint error where it points, then stage the fixes and commit again. If a tool is missing, run `bun install`."
+  },
   "guardrail": {
     "trigger": "commit",
     "kinds": ["format", "lint"],

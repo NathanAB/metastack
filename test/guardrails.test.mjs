@@ -5,14 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
-import { MANIFEST, PACKAGE, answers, fingerprint, sandbox, sandboxRoot } from "./helpers.mjs";
+import { MANIFEST, PACKAGE, answers, fingerprint, sandbox, sandboxRoot, wireMachine } from "./helpers.mjs";
 import { runAsync } from "./tested-setup.mjs";
 
 const execFileAsync = promisify(execFile);
 const CONCURRENCY = Math.max(2, Math.min(4, os.availableParallelism()));
 
-const HOOK = ".githooks/pre-commit";
-const CHECK = ".githooks/pre-commit.d/commit-gate";
+/** The commit gate's fitted check: a script of the repository's, which the Manifest's check of the gate's name runs. */
+const CHECK = "scripts/commit-gate";
+const GATE_CHECK = { name: "commit-gate", run: CHECK };
 const NOT_ENFORCED = (/** @type {string} */ name) => `${name} is not enforced. Leave its row out of the table in AGENTS.md and tell the maintainer.`;
 const rows = (/** @type {string} */ module) =>
   fs.readFileSync(path.join(PACKAGE, "modules", module, "rules.md"), "utf8").split("\n").filter((l) => l.trim());
@@ -22,7 +23,12 @@ const COMMIT_ROWS = rows("commit-gate").filter((row) => !row.startsWith("{{kind:
 const QUALITY_ROWS = rows("quality-gate");
 
 /** @param {string[]} modules @param {object} [over] */
-const withModules = (modules, over) => ({ ...answers(over), modules, ...(modules.includes("quality-gate") ? { commands: { "quality-gate": QUALITY } } : {}) });
+const withModules = (modules, over) => ({
+  ...answers(over),
+  modules,
+  ...(modules.includes("commit-gate") ? { checks: { "pre-commit": [GATE_CHECK] } } : {}),
+  ...(modules.includes("quality-gate") ? { commands: { "quality-gate": QUALITY } } : {}),
+});
 
 /**
  * @param {{ repo: string, pkg: string, env: NodeJS.ProcessEnv }} sb @param {string[]} args @param {string} [input] @param {NodeJS.ProcessEnv} [env]
@@ -93,16 +99,21 @@ function qualityProof() {
   };
 }
 
-/** Clones a pre-bootstrapped template repository into a fresh isolated sandbox (~2ms). */
-function cloneSandbox(/** @type {import("node:test").TestContext} */ t, /** @type {string} */ templateRepo) {
+/**
+ * Clones a pre-bootstrapped template repository into a fresh isolated sandbox (~2ms), on a machine whose git
+ * runs the Hook Folder unless `hooks` is false.
+ * @param {import("node:test").TestContext} t @param {string} templateRepo @param {{ hooks?: boolean }} [o]
+ */
+function cloneSandbox(t, templateRepo, { hooks = true } = {}) {
   const { root, env } = sandboxRoot(t);
   const repo = path.join(root, "repo");
   fs.cpSync(templateRepo, repo, { recursive: true, verbatimSymlinks: true });
+  if (hooks) wireMachine({ root, env });
   return {
     root,
     repo,
     env,
-    pkg: path.join(repo, ".agents", "skills", "metastack"),
+    pkg: PACKAGE,
     git: (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: repo, env, encoding: "utf8" }),
     read: (/** @type {string} */ rel) => fs.readFileSync(path.join(repo, rel)),
     exists: (/** @type {string} */ rel) => fs.existsSync(path.join(repo, rel)),
@@ -132,7 +143,7 @@ const commit = (/** @type {any} */ sb) => runAsync("git", ["commit", "-q", "-m",
 const killInstaller = (/** @type {string} */ release) => `#!/bin/sh
 p=$PPID
 while [ "$p" -gt 1 ]; do
-  case "$(ps -o comm= -p "$p")" in *node*) kill -KILL "$p"; break ;; esac
+  case "$(ps -o args= -p "$p")" in *install.mjs*) kill -KILL "$p"; break ;; esac
   p=$(ps -o ppid= -p "$p" | tr -d ' ')
 done
 i=0
@@ -145,7 +156,7 @@ const backupThenSignal = (/** @type {string} */ signal) => `#!/bin/sh
 git stash store -m "lint-staged automatic backup" "$(git stash create)"
 p=$PPID
 while [ "$p" -gt 1 ]; do
-  case "$(ps -o comm= -p "$p")" in *node*) kill -${signal} "$p"; break ;; esac
+  case "$(ps -o args= -p "$p")" in *install.mjs*) kill -${signal} "$p"; break ;; esac
   p=$(ps -o ppid= -p "$p" | tr -d ' ')
 done
 i=0
@@ -158,7 +169,7 @@ const HIDE_ALL_THEN_INT = `#!/bin/sh
 git stash push -q --keep-index --include-untracked -m "lint-staged automatic backup"
 p=$PPID
 while [ "$p" -gt 1 ]; do
-  case "$(ps -o comm= -p "$p")" in *node*) kill -INT "$p"; break ;; esac
+  case "$(ps -o args= -p "$p")" in *install.mjs*) kill -INT "$p"; break ;; esac
   p=$(ps -o ppid= -p "$p" | tr -d ' ')
 done
 i=0
@@ -181,7 +192,6 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     await commitAllAsync(armedBase, "setup");
     const r = await bootstrapAsync(armedBase, { ...withModules(["commit-gate", "quality-gate"], { repoOwned: ["AGENTS.md", CHECK] }), commands: { "quality-gate": QUALITY } });
     assert.equal(r.status, 0, r.output);
-    await gitAsync(armedBase, "config", "core.hooksPath", ".githooks");
     await commitAllAsync(armedBase, "bootstrap");
 
     refusalBase = sandbox(noop);
@@ -197,13 +207,12 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
   });
 
   /**
-   * Both gates on, each refusing any file that holds BAD: the commit gate through git's
-   * hook and a fitted check, the quality gate through its recorded command. All committed.
-   * @param {import("node:test").TestContext} t @param {{ quality?: string, hooks?: boolean }} [o]
+   * Both gates on, each refusing any file that holds BAD: the commit gate through the machine's
+   * Hook Folder and a fitted check, the quality gate through its recorded command. All committed.
+   * @param {import("node:test").TestContext} t @param {{ quality?: string, hooks?: boolean }} [o] `hooks: false` is a machine Metastack isn't set up on
    */
   async function armed(t, { quality = QUALITY, hooks = true } = {}) {
-    const sb = cloneSandbox(t, armedBase.repo);
-    if (!hooks) await gitAsync(sb, "config", "--unset", "core.hooksPath");
+    const sb = cloneSandbox(t, armedBase.repo, { hooks });
     if (quality !== QUALITY) {
       const m = sb.manifest();
       m.commands["quality-gate"] = quality;
@@ -214,15 +223,16 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     return sb;
   }
 
-  /** A repository with the commit gate on, its check, its package.json additions, and the given hooks path, all committed. */
-  async function gatedRepo(/** @type {import("node:test").TestContext} */ t, /** @type {string} */ hooksPath) {
+  /** A repository with the commit gate on, its check and its package.json additions, all committed, on a machine whose git runs the Hook Folder. */
+  async function gatedRepo(/** @type {import("node:test").TestContext} */ t) {
     const sb = sandbox(t);
+    wireMachine(sb);
     sb.write("package.json", JSON.stringify({ name: "x", scripts: { test: "true", "check:staged": "lint-staged" }, devDependencies: { "lint-staged": "^17.7.0" } }, null, 2) + "\n");
     sb.write(CHECK, "#!/bin/sh\nexit 0\n");
     fs.chmodSync(path.join(sb.repo, CHECK), 0o755);
+    sb.write("lint-staged.config.mjs", "export default {};\n");
     await commitAllAsync(sb, "setup");
-    assert.equal((await bootstrapAsync(sb, withModules(["commit-gate"], { repoOwned: ["AGENTS.md", CHECK] }))).status, 0);
-    await gitAsync(sb, "config", "core.hooksPath", hooksPath);
+    assert.equal((await bootstrapAsync(sb, withModules(["commit-gate"], { repoOwned: ["AGENTS.md", CHECK, "lint-staged.config.mjs"] }))).status, 0);
     await commitAllAsync(sb, "bootstrap");
     return sb;
   }
@@ -240,18 +250,15 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
 
   const withStash = async (/** @type {any} */ sb) => ({ ...(await state(sb)), stash: await gitAsync(sb, "stash", "list", "--format=%H %gs") });
 
-  test("bootstrap with the commit gate writes its hook as an executable Managed File", async (t) => {
+  test("bootstrap with the commit gate records its check and writes no hook into the repository", async (t) => {
     const sb = sandbox(t);
     const r = await bootstrapAsync(sb, withModules(["commit-gate"]));
     assert.equal(r.status, 0, r.output);
     const m = sb.manifest();
     assert.deepEqual(m.modules, ["core", "commit-gate"]);
-    assert.deepEqual(m.files[HOOK], { kind: "managed", module: "commit-gate", fingerprint: fingerprint(sb.read(HOOK)) });
-    assert.deepEqual(sb.read(HOOK), fs.readFileSync(path.join(PACKAGE, "modules", "commit-gate", "files", HOOK)));
-    assert.equal(await stagedMode(sb, HOOK), "100755");
-    assert.equal(await stagedMode(sb, "docs/agents/workflow.md"), "100644");
+    assert.deepEqual(m.checks, { "pre-commit": [GATE_CHECK] });
     assert.equal("proofs" in m, false);
-    assert.match(r.stdout, /\.githooks\/pre-commit: written/);
+    assert.equal(await gitAsync(sb, "status", "--porcelain", "--untracked-files=all"), `?? ${MANIFEST}\n`);
     assert.match(r.stdout, /Guardrails with no proof yet: Commit gate\n/);
   });
 
@@ -263,23 +270,13 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.match(r.stdout, /Guardrails with no proof yet: Commit gate, Quality gate\n/);
   });
 
-  test("a hook that lost its executable bit gets it back on a run that changes nothing else", async (t) => {
-    const sb = sandbox(t);
-    assert.equal((await bootstrapAsync(sb, withModules(["commit-gate"]))).status, 0);
-    fs.chmodSync(path.join(sb.repo, HOOK), 0o644);
-    await commitAllAsync(sb);
-    const r = await installAsync(sb);
-    assert.equal(r.status, 0, r.output);
-    assert.equal(await stagedMode(sb, HOOK), "100755");
-  });
-
-  test("a bootstrap that declines both gates leaves no hook, no proofs, and core's rules only", async (t) => {
+  test("a bootstrap that declines both gates leaves no check, no proofs, and core's rules only", async (t) => {
     const sb = sandbox(t);
     const r = await bootstrapAsync(sb, withModules([]));
     assert.equal(r.status, 0, r.output);
-    assert.equal(sb.exists(".githooks"), false);
     const m = sb.manifest();
     assert.deepEqual(m.modules, ["core"]);
+    assert.equal("checks" in m, false);
     assert.equal("proofs" in m, false);
     assert.doesNotMatch(r.stdout, /Guardrail/);
     const listed = await rules(sb);
@@ -298,7 +295,6 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
       assert.match(r.output, /** @type {RegExp} */ (mention));
       assert.match(r.output, /commit-gate, core, design-system, quality-gate/);
       assert.equal(sb.exists(MANIFEST), false);
-      assert.equal(sb.exists(HOOK), false);
     });
   }
 
@@ -309,78 +305,45 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     for (const r of [await installAsync(sb), await bootstrapAsync(sb, answers())]) {
       assert.equal(r.status, 0, r.output);
       assert.deepEqual(sb.manifest().modules, ["core", "commit-gate"]);
-      assert.equal(sb.exists(HOOK), true);
+      assert.deepEqual(sb.manifest().checks, { "pre-commit": [GATE_CHECK] });
     }
   });
 
-  test("turning the commit gate off deletes its unedited hook and its proof", async (t) => {
+  test("turning the commit gate off takes its check and its proof out of the Manifest", async (t) => {
     const sb = await armed(t);
     assert.equal((await prove(sb, commitProof())).status, 0);
     await commitAllAsync(sb);
 
     const r = await bootstrapAsync(sb, withModules([]));
     assert.equal(r.status, 0, r.output);
-    assert.equal(sb.exists(HOOK), false);
     const m = sb.manifest();
     assert.deepEqual(m.modules, ["core"]);
-    assert.equal(HOOK in m.files, false);
+    assert.equal("checks" in m, false);
     assert.equal("proofs" in m, false);
-    assert.match(r.stdout, /\.githooks\/pre-commit: removed/);
+    assert.match(r.stdout, /^Commit checks taken out of \.metastack\/manifest\.json, since their guardrail is turned off: commit-gate$/m);
     assert.equal((await rules(sb)).stdout, CORE_ROWS.join("\n") + "\n");
   });
 
-  test("turning the commit gate off keeps an edited hook, out of the Manifest, and names it as a leftover", async (t) => {
-    const sb = sandbox(t);
-    assert.equal((await bootstrapAsync(sb, withModules(["commit-gate"]))).status, 0);
-    const edited = sb.read(HOOK).toString() + "echo ours\n";
-    sb.write(HOOK, edited);
-    await commitAllAsync(sb);
-
-    const r = await bootstrapAsync(sb, withModules([]));
-    assert.equal(r.status, 0, r.output);
-    assert.equal(sb.read(HOOK).toString(), edited);
-    assert.equal(HOOK in sb.manifest().files, false);
-    assert.match(leftovers(r.stdout), /^  \.githooks\/pre-commit: edited since it was recorded/m);
-  });
-
-  test("turning the commit gate off with no hook runner: the next commit works, and every leftover is named", async (t) => {
-    const sb = await gatedRepo(t, ".githooks");
+  test("turning the commit gate off: the next commit works without its check, and every leftover is named", async (t) => {
+    const sb = await gatedRepo(t);
+    sb.write(CHECK, "#!/bin/sh\necho 'the gate refuses everything' >&2\nexit 1\n");
+    await gitAsync(sb, "add", "-A");
+    await gitAsync(sb, "commit", "-q", "--no-verify", "-m", "a gate that refuses every commit");
     const r = await bootstrapAsync(sb, withModules([]));
     assert.equal(r.status, 0, r.output);
     const m = sb.manifest();
-    assert.deepEqual(Object.values(m.files).filter((e) => e.module === "commit-gate"), []);
+    assert.deepEqual(Object.values(m.files).filter((module) => module === "commit-gate"), []);
     const named = leftovers(r.stdout);
-    assert.match(named, /^  \.githooks\/pre-commit\.d\/commit-gate: /m);
+    assert.match(named, /^  lint-staged\.config\.mjs: a file that is yours, from module "commit-gate"$/m);
     assert.match(named, /^  package\.json: [^\n]*check:staged[^\n]*lint-staged/m);
-    assert.match(named, /^  git config core\.hooksPath is \.githooks/m);
 
-    await gitAsync(sb, "add", "-A");
-    const c = await commit(sb);
-    assert.equal(c.status, 0, c.stderr);
-  });
-
-  test("turning the commit gate off under a hook runner names the runner's line, and commits work once the leftovers go", async (t) => {
-    const sb = await gatedRepo(t, ".runner");
-    sb.write(".runner/pre-commit", "#!/bin/sh\necho runner ran\n.githooks/pre-commit || exit 1\n");
-    fs.chmodSync(path.join(sb.repo, ".runner/pre-commit"), 0o755);
-    await commitAllAsync(sb, "runner");
-
-    const r = await bootstrapAsync(sb, withModules([]));
-    assert.equal(r.status, 0, r.output);
-    const named = leftovers(r.stdout);
-    assert.match(named, /^  \.runner\/pre-commit:3: /m);
-    assert.doesNotMatch(named, /core\.hooksPath/);
-
-    sb.write(".runner/pre-commit", "#!/bin/sh\necho runner ran\n");
-    fs.rmSync(path.join(sb.repo, CHECK));
-    sb.write("package.json", JSON.stringify({ name: "x", scripts: { test: "true" } }, null, 2) + "\n");
     await gitAsync(sb, "add", "-A");
     const c = await commit(sb);
     assert.equal(c.status, 0, c.stderr);
   });
 
   test("an opt-in module is laid out by its module.json, and a module that isn't a Guardrail always lists its rows", async (t) => {
-    const sb = sandbox(t);
+    const sb = sandbox(t, { copy: true });
     const dir = path.join(sb.pkg, "modules", "needs-remote");
     fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, "module.json"), JSON.stringify({ name: "Needs remote", question: "Q?", default: "off", requires: ["remote"] }));
@@ -570,8 +533,10 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.equal(sb.manifest().proofs["commit-gate"].pass.file, "planted-pass.txt");
   });
 
-  test("a made-up Proof is refused: with no hook the planted commit goes through, and the Installer undoes it", async (t) => {
-    const sb = await armed(t, { hooks: false });
+  test("a made-up Proof is refused: a check that lets the planted commit through, and the Installer undoes the commit", async (t) => {
+    const sb = await armed(t);
+    sb.write(CHECK, "#!/bin/sh\nexit 0\n");
+    await commitAllAsync(sb, "a check that refuses nothing");
     const before = await state(sb);
     const r = await prove(sb, { guardrail: "commit-gate", violations: [
       { kind: "format", file: "src/never.ts", planted: "m", fix: "made-up fix words" },
@@ -582,6 +547,39 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.ok(r.stderr.trimEnd().endsWith(NOT_ENFORCED("Commit gate")), r.stderr);
     assert.deepEqual(await state(sb), before);
     assert.equal("proofs" in sb.manifest(), false);
+  });
+
+  test("on a machine Metastack isn't set up on, a commit gate's Proof stops before planting and names the command that sets it up", async (t) => {
+    const sb = await armed(t, { hooks: false });
+    const before = await state(sb);
+    const r = await prove(sb, commitProof());
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.stderr, /^metastack: Commit gate can't be proven on this machine: git runs no machine-wide hooks here, so nothing runs this repository's commit checks\. Run `metastack setup` to set Metastack up on this machine\. Nothing was planted\.$/m);
+    assert.deepEqual(await state(sb), before);
+    assert.equal("proofs" in sb.manifest(), false);
+    assert.equal((await prove(sb, qualityProof())).status, 0, "a guardrail that runs a command needs no hook");
+  });
+
+  test("a Proof recorded on a set-up machine is kept, not replayed, on one that isn't, and --rules leaves its row out there", async (t) => {
+    const sb = await armed(t);
+    assert.equal((await prove(sb, commitProof())).status, 0);
+    await commitAllAsync(sb, "proof");
+    const proofs = sb.manifest().proofs;
+    assert.match((await rules(sb)).stdout, /The commit gate/);
+
+    const elsewhere = { GIT_CONFIG_GLOBAL: "/dev/null" };
+    const r = await run(sb, ["--proof"], "", elsewhere);
+    assert.equal(r.status, 1, r.output);
+    assert.match(r.stdout, /^Couldn't replay the proof for Commit gate: git runs no machine-wide hooks here[^\n]*Run `metastack setup`[^\n]*The recorded proof is kept\.$/m);
+    assert.deepEqual(sb.manifest().proofs, proofs);
+    const again = await run(sb, ["--proof", "-"], JSON.stringify(commitProof()), elsewhere);
+    assert.equal(again.status, 1, again.output);
+    assert.deepEqual(sb.manifest().proofs, proofs, "a fresh Proof that can't start leaves the earlier one");
+
+    const listed = await run(sb, ["--rules"], "", elsewhere);
+    assert.equal(listed.status, 0, listed.output);
+    assert.doesNotMatch(listed.stdout, /The commit gate/);
+    assert.match(listed.stdout, /^Not enforced on this machine: Commit gate, because git runs no machine-wide hooks here/m);
   });
 
   test("a check that exits 0 is refused", async (t) => {
@@ -642,79 +640,77 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.match(listed.stdout, /Not enforced, no proof recorded: Commit gate, Quality gate\./);
   });
 
-  test("a check deleted after proving: --rules stops listing the gate, and replaying drops its Proof", async (t) => {
+  test("a check taken out of the Manifest by hand after proving: --rules stops listing the gate, and replaying drops its Proof", async (t) => {
     const sb = await armed(t);
     assert.equal((await prove(sb, commitProof())).status, 0);
-    await commitAllAsync(sb, "proof");
-    fs.rmSync(path.join(sb.repo, CHECK));
+    const m = sb.manifest();
+    delete m.checks;
+    sb.write(MANIFEST, JSON.stringify(m, null, 2) + "\n");
+    await commitAllAsync(sb, "proof, and no check");
 
     const listed = await rules(sb);
     assert.equal(listed.status, 0, listed.output);
     assert.doesNotMatch(listed.stdout, /The commit gate/);
-    assert.match(listed.stdout, /Not enforced[^\n]*Commit gate[^\n]*\.githooks\/pre-commit\.d\/commit-gate is gone/);
+    assert.match(listed.stdout, /^Not enforced, no commit check recorded: Commit gate\./m);
 
-    await gitAsync(sb, "add", "-A");
-    await gitAsync(sb, "commit", "-q", "--no-verify", "-m", "drop the check");
     const before = await state(sb);
     const r = await run(sb, ["--proof"]);
     assert.equal(r.status, 1, r.output);
-    assert.match(r.output, /Commit gate no longer blocks format/);
+    assert.match(r.output, /Commit gate: the proof \.metastack\/manifest\.json records is refused, so it wasn't replayed: \.metastack\/manifest\.json names no commit check for it/);
     assert.equal("proofs" in sb.manifest(), false);
     assert.deepEqual({ ...(await state(sb)), status: "" }, { ...before, status: "" });
   });
 
-  for (const [label, disarm, why] of /** @type {const} */ ([
-    ["its hook emptied", (sb) => sb.write(HOOK, ""), /\.githooks\/pre-commit changed since Metastack wrote it/],
-    ["core.hooksPath unset", (sb) => sb.git("config", "--unset", "core.hooksPath"), /git runs no pre-commit hook/],
-  ])) {
-    test(`a commit gate with ${label} after proving: --rules stops listing it at once`, async (t) => {
-      const sb = await armed(t);
-      assert.equal((await prove(sb, commitProof())).status, 0);
-      await commitAllAsync(sb, "proof");
-      assert.match((await rules(sb)).stdout, /The commit gate/);
-      disarm(/** @type {any} */ (sb));
+  test("a Proof stands only for the check it ran: answers that change the gate's check drop it, and other checks don't", async (t) => {
+    const sb = await armed(t);
+    assert.equal((await prove(sb, commitProof())).status, 0);
+    await commitAllAsync(sb, "proof");
 
-      const listed = await rules(sb);
-      assert.equal(listed.status, 0, listed.output);
-      assert.doesNotMatch(listed.stdout, /The commit gate/);
-      assert.match(listed.stdout, /Not enforced: Commit gate, because /);
-      assert.match(listed.stdout, why);
-    });
-  }
+    const beside = await bootstrapAsync(sb, { ...withModules(["commit-gate", "quality-gate"]), checks: { "pre-commit": [GATE_CHECK, { name: "spelling", run: "true" }] } });
+    assert.equal(beside.status, 0, beside.output);
+    assert.ok(sb.manifest().proofs["commit-gate"], "another check beside it changes nothing about the gate");
+    await commitAllAsync(sb, "a second check");
 
-  for (const [label, setup, listed] of /** @type {const} */ ([
-    ["another folder's hook that never runs the commit gate", (sb) => sb.write("other/pre-commit", "#!/bin/sh\nexit 0\n"), false],
-    ["another folder's hook that runs it first", (sb) => sb.write("other/pre-commit", "#!/bin/sh\n.githooks/pre-commit || exit 1\n"), true],
-    [
-      "husky, whose .husky/pre-commit runs it",
-      (sb) => {
-        sb.write("other/pre-commit", '#!/bin/sh\n. "$(dirname "$0")/h"\n');
-        sb.write(".husky/pre-commit", ".githooks/pre-commit\n");
-      },
-      "husky",
-    ],
-  ])) {
-    test(`--rules with core.hooksPath at ${label} ${listed ? "lists" : "leaves out"} the commit gate`, async (t) => {
-      const sb = await armed(t);
-      assert.equal((await prove(sb, commitProof())).status, 0);
-      await commitAllAsync(sb, "proof");
-      const folder = listed === "husky" ? ".husky/_" : "other";
-      if (listed === "husky") {
-        setup(/** @type {any} */ (sb));
-        fs.mkdirSync(path.join(sb.repo, folder), { recursive: true });
-        fs.renameSync(path.join(sb.repo, "other/pre-commit"), path.join(sb.repo, folder, "pre-commit"));
-      } else setup(/** @type {any} */ (sb));
-      fs.chmodSync(path.join(sb.repo, folder, "pre-commit"), 0o755);
-      await gitAsync(sb, "config", "core.hooksPath", folder);
+    const changed = await bootstrapAsync(sb, { ...withModules(["commit-gate", "quality-gate"]), checks: { "pre-commit": [{ ...GATE_CHECK, run: `sh ${CHECK}` }] } });
+    assert.equal(changed.status, 0, changed.output);
+    assert.equal("proofs" in sb.manifest(), false);
+    assert.match(changed.stdout, /^Guardrails with no proof yet: Commit gate, Quality gate$/m);
+  });
 
-      const out = (await rules(sb)).stdout;
-      if (listed) assert.match(out, /The commit gate/, out);
-      else {
-        assert.doesNotMatch(out, /The commit gate/);
-        assert.match(out, /Not enforced: Commit gate, because the pre-commit hook git runs, other\/pre-commit, doesn't run \.githooks\/pre-commit/);
-      }
-    });
-  }
+  test("a Hook Folder whose pre-commit can't run: --rules stops listing the commit gate at once", async (t) => {
+    const sb = await armed(t);
+    assert.equal((await prove(sb, commitProof())).status, 0);
+    await commitAllAsync(sb, "proof");
+    assert.match((await rules(sb)).stdout, /The commit gate/);
+    fs.chmodSync(path.join(sb.root, "home", ".metastack", "hooks", "pre-commit"), 0o644);
+
+    const listed = await rules(sb);
+    assert.equal(listed.status, 0, listed.output);
+    assert.doesNotMatch(listed.stdout, /The commit gate/);
+    assert.match(listed.stdout, /^Not enforced on this machine: Commit gate, because [^\n]*\/hooks\/pre-commit is missing or can't be run/m);
+  });
+
+  test("a repository whose own git settings name a hooks folder isn't enforced until doctor has moved that setting", async (t) => {
+    // A hook runner writes core.hooksPath into the repository's own config on every install, and that wins over the machine-wide file.
+    const sb = await armed(t);
+    assert.equal((await prove(sb, commitProof())).status, 0);
+    await commitAllAsync(sb, "proof");
+    sb.write(".husky/_/pre-commit", "#!/bin/sh\nexit 0\n");
+    fs.chmodSync(path.join(sb.repo, ".husky/_/pre-commit"), 0o755);
+    await gitAsync(sb, "config", "core.hooksPath", ".husky/_");
+
+    const shadowed = (await rules(sb)).stdout;
+    assert.doesNotMatch(shadowed, /The commit gate/);
+    assert.match(shadowed, /^Not enforced on this machine: Commit gate, because git runs the hooks in [^\n]*\.husky\/_ here, which this repository's own git settings name, and not Metastack's in [^\n]*\. Run `metastack doctor --fix`, which puts git back on Metastack's hooks and keeps that folder's hooks running after them\./m);
+
+    // What `metastack doctor --fix` does: the setting moves to a key of Metastack's own.
+    await gitAsync(sb, "config", "metastack.hooksPath", ".husky/_");
+    await gitAsync(sb, "config", "--unset", "core.hooksPath");
+    assert.match((await rules(sb)).stdout, /The commit gate/);
+    const replayed = await run(sb, ["--proof"]);
+    assert.equal(replayed.status, 0, replayed.output);
+    assert.match(replayed.stdout, /Commit gate still blocks every planted violation/);
+  });
 
   test("a hook that stages other files leaves nothing staged once the Proof cleans up, refused or let through", async (t) => {
     const sb = await armed(t);
@@ -764,7 +760,7 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     assert.deepEqual(sb.manifest().proofs["quality-gate"], before);
   });
 
-  test("an Update replays recorded Proofs and drops one whose check now lets violations through", async (t) => {
+  test("a replay drops a Proof whose check now lets violations through, and a plain run keeps the Proofs without running them", async (t) => {
     const sb = await armed(t);
     assert.equal((await prove(sb, commitProof())).status, 0);
     await commitAllAsync(sb, "proof");
@@ -772,9 +768,14 @@ describe("guardrails", { concurrency: CONCURRENCY }, () => {
     await gitAsync(sb, "add", "-A");
     await gitAsync(sb, "commit", "-q", "--no-verify", "-m", "weaken the check");
 
-    const r = await installAsync(sb);
-    assert.equal(r.status, 0, r.output);
-    assert.match(r.stdout, /Commit gate no longer blocks format/);
+    // A plain run replayed every Proof once, which took a quarter of an hour in one repository, on each run.
+    const plain = await installAsync(sb);
+    assert.equal(plain.status, 0, plain.output);
+    assert.match(plain.stdout, /^1 recorded proof was kept and not run again\. To run it again: metastack repo --proof$/m);
+    assert.equal("commit-gate" in sb.manifest().proofs, true);
+
+    const r = await replay(sb);
+    assert.match(r.output, /Commit gate no longer blocks format/);
     assert.equal("proofs" in sb.manifest(), false);
     assert.doesNotMatch((await rules(sb)).stdout, /The commit gate/);
   });
@@ -1205,8 +1206,7 @@ exec "${git}" "$@"
       ["--proof", "-", "--rules"],
       ["--proof", "--rules"],
       ["--rules", "--answers", "-"],
-      ["--proof", "-", "--take", HOOK],
-      ["--rules", "--keep", HOOK],
+      ["--rules", "--take", CHECK],
     ]) {
       const r = await run(sb, args, JSON.stringify(commitProof()));
       assert.equal(r.status, 1, `${args.join(" ")}: ${r.output}`);
@@ -1214,54 +1214,68 @@ exec "${git}" "$@"
     }
   });
 
-  test("the commit gate's dispatcher refuses a commit when a check fails or can't run, and allows it when all pass", async (t) => {
+  test("the checks the answers gave refuse a real commit through the Hook Folder, in order, each with its fix, and let a clean one through", async (t) => {
     const sb = sandbox(t);
-    assert.equal((await bootstrapAsync(sb, withModules(["commit-gate"]))).status, 0);
-    await gitAsync(sb, "config", "core.hooksPath", ".githooks");
+    wireMachine(sb);
+    const checks = { "pre-commit": [{ name: "lint", run: "! git diff --cached --name-only | grep -q '^src/a.ts$'", fix: "Remove the debugger statement, stage the fix, and commit again." }, GATE_CHECK] };
+    sb.write(CHECK, "#!/bin/sh\necho gate ran\n");
+    fs.chmodSync(path.join(sb.repo, CHECK), 0o755);
+    await commitAllAsync(sb, "the gate's script");
+    assert.equal((await bootstrapAsync(sb, { ...withModules(["commit-gate"], { repoOwned: ["AGENTS.md", CHECK] }), checks })).status, 0);
     await commitAllAsync(sb, "bootstrap");
     const head = () => gitAsync(sb, "rev-parse", "HEAD");
     const doCommit = () => runAsync("git", ["commit", "-q", "-m", "change"], { cwd: sb.repo, env: sb.env });
-    const check = (/** @type {string} */ name, /** @type {string} */ body, mode = 0o755) => {
-      const file = path.join(sb.repo, ".githooks", "pre-commit.d", name);
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, `#!/bin/sh\n${body}\n`);
-      fs.chmodSync(file, mode);
-    };
 
-    check("10-lint", 'echo "lint: src/a.ts has a debugger statement. Fix: remove it" >&2; exit 1');
     sb.write("src/a.ts", "debugger;\n");
     await gitAsync(sb, "add", "-A");
     const before = await head();
     let r = await doCommit();
-    assert.notEqual(r.status, 0, r.stderr);
-    assert.match(r.stderr, /Fix: remove it/);
-    assert.match(r.stderr, /commit refused by the 10-lint check/);
+    assert.notEqual(r.status, 0, r.output);
+    assert.match(r.stderr, /^metastack: commit refused by the lint check\. Remove the debugger statement, stage the fix, and commit again\.$/m);
+    assert.doesNotMatch(r.output, /gate ran/, "a check after the one that refused doesn't run");
     assert.equal(await head(), before);
 
-    check("10-lint", "exit 0");
-    await gitAsync(sb, "add", "-A");
+    await gitAsync(sb, "mv", "src/a.ts", "src/b.ts");
     r = await doCommit();
-    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.output, /gate ran/);
     assert.notEqual(await head(), before);
+  });
 
-    const passed = await head();
-    check("20-format", "exit 0", 0o644);
-    sb.write("src/b.ts", "export {};\n");
+  test("a repository as 0.1.0 left it keeps its commit gate's Proof through the move: the old hook's check now runs from the Manifest", async (t) => {
+    const sb = await armed(t);
+    assert.equal((await prove(sb, commitProof())).status, 0);
+    const proof = sb.manifest().proofs["commit-gate"];
+    // As 0.1.0 laid it out: the hook a file Metastack manages, the check an executable in its folder, and no checks in the Manifest.
+    const old = ".githooks/pre-commit.d/commit-gate";
+    const hook = "#!/bin/sh\nfor check in .githooks/pre-commit.d/*; do \"$check\" || exit 1; done\n";
+    sb.write(".githooks/pre-commit", hook);
+    fs.mkdirSync(path.join(sb.repo, ".githooks", "pre-commit.d"));
+    fs.renameSync(path.join(sb.repo, CHECK), path.join(sb.repo, old));
+    const { checks: _, ...m } = sb.manifest();
+    const files = Object.fromEntries(Object.entries(m.files).filter(([p]) => p !== CHECK).map(([p, module]) => [p, { kind: "repo-owned", module }]));
+    files[old] = { kind: "repo-owned", module: "commit-gate" };
+    files[".githooks/pre-commit"] = { kind: "managed", module: "commit-gate", fingerprint: fingerprint(hook) };
+    sb.write(MANIFEST, JSON.stringify({ ...m, schema: 1, files, choices: { "commit-approval": "agent", "merge-approval": "maintainer" }, skills: { folders: "committed", agents: ["universal"], choice: {}, installed: [] } }, null, 2) + "\n");
     await gitAsync(sb, "add", "-A");
-    r = await doCommit();
-    assert.notEqual(r.status, 0, r.stderr);
-    assert.match(r.stderr, /20-format can't run because it isn't executable\. Fix: chmod \+x/);
-    assert.equal(await head(), passed);
+    await gitAsync(sb, "commit", "-q", "--no-verify", "-m", "as 0.1.0 left it");
+
+    const r = await installAsync(sb);
+    assert.equal(r.status, 0, r.output);
+    const after = sb.manifest();
+    assert.equal(after.schema, 2);
+    assert.deepEqual(after.checks, { "pre-commit": [{ name: "commit-gate", run: old }] });
+    assert.deepEqual(after.proofs["commit-gate"], proof);
+    assert.match(sb.read(".githooks/pre-commit").toString(), /METASTACK_FROM_OWN_HOOK=1 exec/, "the old hook now hands over to the machine's hooks");
+    assert.match(r.stdout, /Replaying the recorded proofs:\n  Commit gate still blocks every planted violation, and a harmless commit went through/);
+    assert.match((await rules(sb)).stdout, /The commit gate/);
   });
 
   test("a Guardrail's Repo-owned Files are recorded under that Guardrail's module", async (t) => {
     const sb = sandbox(t);
-    const r = await bootstrapAsync(sb, withModules(["commit-gate", "quality-gate"], { repoOwned: ["AGENTS.md", CHECK, "knip.json", "docs/notes.md"] }));
+    const r = await bootstrapAsync(sb, withModules(["commit-gate", "quality-gate"], { repoOwned: ["AGENTS.md", CHECK, "lint-staged.config.mjs", "knip.json", "docs/notes.md"] }));
     assert.equal(r.status, 0, r.output);
     const { files } = sb.manifest();
-    assert.deepEqual(files[CHECK], { kind: "repo-owned", module: "commit-gate" });
-    assert.deepEqual(files["knip.json"], { kind: "repo-owned", module: "quality-gate" });
-    assert.deepEqual(files["AGENTS.md"], { kind: "repo-owned", module: "core" });
-    assert.deepEqual(files["docs/notes.md"], { kind: "repo-owned", module: "core" });
+    assert.deepEqual(files, { "AGENTS.md": "core", "docs/notes.md": "core", "knip.json": "quality-gate", "lint-staged.config.mjs": "commit-gate", [CHECK]: "core" });
   });
 });

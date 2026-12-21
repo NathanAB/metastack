@@ -1,13 +1,14 @@
-// The real install path: `npx skills add` puts Metastack into a repo, then the
-// Installer runs from that copy. Needs the network, so it runs only with
-// METASTACK_SKILLS_CLI=1.
+// The real skills CLI: it installs Metastack machine-wide, skills.mjs installs
+// Catalog skills with it into a Skill Store, and every Catalog pin resolves.
+// Needs the network, so it runs only with METASTACK_SKILLS_CLI=1.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
-import { CHECKOUT, WORKFLOW, answers, sandbox, sandboxRoot } from "./helpers.mjs";
+import { CHECKOUT, PACKAGE, sandboxRoot } from "./helpers.mjs";
 import { runAsync } from "./tested-setup.mjs";
+import { machinePaths } from "../skills/metastack/scripts/layout.mjs";
 
 const SKILLS = "skills@1.10.1";
 const NETWORK = process.env.METASTACK_SKILLS_CLI !== "1" && "set METASTACK_SKILLS_CLI=1 to run";
@@ -54,28 +55,20 @@ describe("skills CLI and Catalog checks", { skip: NETWORK, concurrency: 4, timeo
 
   after(() => ownCache && fs.rmSync(ownCache, { recursive: true, force: true }));
 
-  test("npx skills add installs Metastack and its Installer bootstraps the repo", { timeout: 300_000 }, async (t) => {
+  test("npx skills add -g puts Metastack where the machine's setup looks for it, and its scripts run from there", { timeout: 300_000 }, async (t) => {
     const { root, env } = sandboxRoot(t);
-    const repo = path.join(root, "repo");
-    fs.mkdirSync(repo);
     const runEnv = { ...env, npm_config_cache: npmCache, CI: "1", DO_NOT_TRACK: "1" };
-    /** @param {string} cmd @param {string[]} args @param {string} [input] */
-    const run = (cmd, args, input) => runAsync(cmd, args, { cwd: repo, env: runEnv, input });
+    for (const dir of [".claude", ".codex"]) fs.mkdirSync(path.join(env.HOME, dir));
 
-    for (const args of [["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "initial"]]) {
-      assert.equal((await run("git", args)).status, 0);
-    }
-
-    const add = await run("npx", ["-y", SKILLS, "add", CHECKOUT, "-y", "-a", "claude-code", "codex"]);
+    const add = await runAsync("npx", ["-y", SKILLS, "add", CHECKOUT, "-g", "-y", "-a", "claude-code", "codex"], { cwd: root, env: runEnv });
     assert.equal(add.status, 0, add.output);
-    const list = await run("npx", ["-y", SKILLS, "list"]);
-    assert.equal(list.status, 0, list.output);
-    assert.match(list.output, /metastack/);
+    const { pkg } = machinePaths(runEnv);
+    assert.ok(fs.existsSync(path.join(pkg, "SKILL.md")), add.output);
+    assert.equal(fs.realpathSync(path.join(env.HOME, ".claude", "skills", "metastack")), pkg, "Claude Code reads the same copy");
 
-    const script = ".agents/skills/metastack/scripts/install.mjs";
-    const install = await run(process.execPath, [script, "--answers", "-"], JSON.stringify(answers()));
-    assert.equal(install.status, 0, install.output);
-    assert.ok(fs.existsSync(path.join(repo, WORKFLOW)), install.output);
+    const offer = await runAsync(process.execPath, [path.join(pkg, "scripts", "skills.mjs"), "offer"], { cwd: root, env: runEnv });
+    assert.equal(offer.status, 0, offer.output);
+    assert.match(offer.stdout, /^In all: \d+ skills, /m);
   });
 
   const REV1 = "7739eaed7f8f3915437a8def198a6d0d7206dbc7";
@@ -86,65 +79,67 @@ describe("skills CLI and Catalog checks", { skip: NETWORK, concurrency: 4, timeo
   const pinned = async (/** @type {string} */ rev, /** @type {string} */ dir) =>
     (await fetch(`https://raw.githubusercontent.com/mattpocock/skills/${rev}/${dir}/SKILL.md`)).text();
 
-  test("skills.mjs installs Catalog skills at their pins, and an Update moves and removes only its own", { timeout: 600_000 }, async (t) => {
+  test("skills.mjs installs Catalog skills at their pins into a store that is no git repository, links them, and a later run moves and removes only its own", { timeout: 600_000 }, async (t) => {
     const triagePromise = pinned(REV1, "skills/engineering/triage");
     const grillingPromise = pinned(REV2, "skills/productivity/grilling");
 
-    const sb = sandbox(t);
-    // Two homes the skills CLI would detect as different Harnesses: one with only Codex, one with only Claude Code.
-    const [codexHome, claudeHome] = ["home-codex", "home-claude"].map((h) => path.join(sb.root, h));
-    fs.mkdirSync(path.join(codexHome, ".codex"), { recursive: true });
-    fs.mkdirSync(path.join(claudeHome, ".claude"), { recursive: true });
-    Object.assign(sb.env, { npm_config_cache: npmCache, CI: "1", DO_NOT_TRACK: "1" });
-    assert.equal(sb.bootstrap().status, 0);
-    fs.rmSync(path.join(sb.repo, "skills-lock.json"));
-    /** @param {string} home @param {string} cmd @param {string[]} args @param {string} [input] */
-    const run = (home, cmd, args, input) =>
-      runAsync(cmd, args, { cwd: sb.repo, env: { ...sb.env, HOME: home }, input });
-    const script = path.join(sb.pkg, "scripts", "skills.mjs");
-    const lock = () => JSON.parse(sb.read("skills-lock.json").toString()).skills;
+    const { root, env } = sandboxRoot(t);
+    Object.assign(env, { npm_config_cache: npmCache, CI: "1", DO_NOT_TRACK: "1" });
+    const at = machinePaths(env);
+    fs.mkdirSync(path.join(at.home, ".claude"));
+    const FOLDERS = [path.join(at.home, ".agents", "skills"), path.join(at.home, ".claude", "skills")];
+    const script = path.join(CHECKOUT, "skills", "metastack", "scripts", "skills.mjs");
+    /** @param {string} cmd @param {string[]} args */
+    const run = (cmd, args) => runAsync(cmd, args, { cwd: root, env });
+    const lock = () => JSON.parse(fs.readFileSync(path.join(at.store, "skills-lock.json"), "utf8")).skills;
+    const installed = () => JSON.parse(fs.readFileSync(at.record, "utf8")).skills.installed;
     const pin = (/** @type {any} */ e) => e?.commit ?? e?.ref;
-    const COPIES = [".agents/skills", ".claude/skills"];
+    const there = (/** @type {string} */ p) => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
 
-    const first = await run(codexHome, process.execPath, [script, "apply", "--answers", "-", "--catalog", path.join(FIXTURES, "catalog-mattpocock-1.json")],
-      JSON.stringify({ ...answers(), skills: {}, skillFolders: "committed" }));
+    const first = await run(process.execPath, [script, "apply", "--catalog", path.join(FIXTURES, "catalog-mattpocock-1.json")]);
     assert.equal(first.status, 0, first.output);
     assert.equal(pin(lock().grilling), REV1);
     assert.equal(pin(lock().triage), REV1);
-    assert.deepEqual(sb.manifest().skills.installed, ["grilling", "triage"]);
+    assert.deepEqual(installed(), ["grilling", "triage"]);
+    assert.ok(!there(path.join(at.store, ".git")), "the store needs no git repository");
     const triage = await triagePromise;
-    for (const dir of COPIES) {
-      assert.equal(sb.read(`${dir}/triage/SKILL.md`).toString(), triage, dir);
+    // Real files once, in the store, and a link to them by full path in each coding agent's folder.
+    assert.equal(fs.lstatSync(path.join(at.storeSkills, "triage")).isSymbolicLink(), false);
+    for (const dir of FOLDERS) {
+      assert.equal(fs.readlinkSync(path.join(dir, "triage")), path.join(at.storeSkills, "triage"), dir);
+      assert.equal(fs.readFileSync(path.join(dir, "triage", "SKILL.md"), "utf8"), triage, dir);
     }
-    // A committed skill is committed once: real files under .agents/skills, and a link to them, inside the
-    // repository, in the other folder. Two real copies put every skill in git twice.
-    assert.equal(fs.lstatSync(path.join(sb.repo, ".agents/skills/triage")).isSymbolicLink(), false);
-    assert.equal(fs.readlinkSync(path.join(sb.repo, ".claude/skills/triage")), "../../.agents/skills/triage");
 
-    const own = await run(codexHome, "npx", ["-y", SKILLS, "add", `mattpocock/skills#${REV1}`, "--skill", "grill-me", "-y"]);
+    // The maintainer installs a skill of their own machine-wide, beside Metastack's links.
+    const own = await run("npx", ["-y", SKILLS, "add", `mattpocock/skills#${REV1}`, "--skill", "grill-me", "-g", "-y", "-a", "claude-code"]);
     assert.equal(own.status, 0, own.output);
-    const mine = lock()["grill-me"];
-    assert.equal(pin(mine), REV1);
-    assert.deepEqual(sb.manifest().skills.installed, ["grilling", "triage"]);
+    const mine = FOLDERS.map((dir) => path.join(dir, "grill-me", "SKILL.md")).filter((f) => fs.existsSync(f));
+    assert.ok(mine.length > 0, own.output);
+    assert.deepEqual(installed(), ["grilling", "triage"]);
+    assert.equal(lock()["grill-me"], undefined, "it isn't in Metastack's store");
 
-    sb.write(".claude/skills/grilling/SKILL.md", "my edits\n");
+    // A coding agent edits a skill where it reads it: through the link.
+    fs.writeFileSync(path.join(FOLDERS[1], "grilling", "SKILL.md"), "my edits\n");
     const update2 = path.join(FIXTURES, "catalog-mattpocock-2.json");
-    const edited = await run(claudeHome, process.execPath, [script, "apply", "--catalog", update2]);
+    const edited = await run(process.execPath, [script, "apply", "--catalog", update2]);
     assert.equal(edited.status, 3, edited.output);
-    assert.match(edited.output, /grilling: \.agents\/skills\/grilling/);
+    assert.match(edited.output, /grilling: .*store\/\.agents\/skills\/grilling/);
     assert.equal(pin(lock().grilling), REV1);
 
-    const update = await run(claudeHome, process.execPath, [script, "apply", "--catalog", update2, "--take", "grilling"]);
+    const update = await run(process.execPath, [script, "apply", "--catalog", update2, "--take", "grilling"]);
     assert.equal(update.status, 0, update.output);
     assert.match(update.output, /triage: removed/);
     assert.equal(pin(lock().grilling), REV2);
     const grilling = await grillingPromise;
-    for (const dir of COPIES) assert.equal(sb.read(`${dir}/grilling/SKILL.md`).toString(), grilling, dir);
+    for (const dir of FOLDERS) assert.equal(fs.readFileSync(path.join(dir, "grilling", "SKILL.md"), "utf8"), grilling, dir);
     assert.equal(lock().triage, undefined);
-    for (const dir of COPIES) assert.equal(sb.exists(`${dir}/triage`), false, dir);
-    assert.deepEqual(lock()["grill-me"], mine);
-    assert.ok(sb.exists(".agents/skills/grill-me/SKILL.md"));
-    assert.deepEqual(sb.manifest().skills.installed, ["grilling"]);
+    for (const dir of FOLDERS) assert.ok(!there(path.join(dir, "triage")), dir);
+    for (const f of mine) assert.ok(fs.existsSync(f), `${f} is the maintainer's and stays`);
+    assert.deepEqual(installed(), ["grilling"]);
+
+    const again = await run(process.execPath, [script, "apply", "--catalog", update2]);
+    assert.equal(again.status, 0, again.output);
+    assert.match(again.output, /grilling: unchanged/);
   });
 
   // The release gate: CI runs this, so a Catalog entry that no longer resolves at its pin fails the build.
@@ -178,15 +173,13 @@ describe("skills CLI and Catalog checks", { skip: NETWORK, concurrency: 4, timeo
 
   test("each Catalog skill's userOnly matches its pinned SKILL.md, and the guide restates no description the agent already sees", {
     timeout: 300_000,
-  }, async (t) => {
+  }, async () => {
     const { validateCatalog, selectSkills, userOnlyIn } = await import("../skills/metastack/scripts/skills.mjs");
-    const catalog = validateCatalog(JSON.parse(fs.readFileSync(path.join(CHECKOUT, "skills", "metastack", "catalog.json"), "utf8")));
-    const sb = sandbox(t);
-    // A UI repository, so the UI packs and their joins are in the guide too.
-    const a = answers();
-    assert.equal(sb.bootstrap(a).status, 0);
-    const guide = words(sb.read(WORKFLOW).toString()).join(" ");
-    const installed = new Set(selectSkills(catalog, a.traits, undefined));
+    const { choiceDefs, renderGuide, resolveChoices } = await import("../skills/metastack/scripts/guide.mjs");
+    const catalog = validateCatalog(JSON.parse(fs.readFileSync(path.join(PACKAGE, "catalog.json"), "utf8")));
+    // The guide of a machine with the recommended skills, so every pack's steps and joins are in it.
+    const installed = new Set(selectSkills(catalog));
+    const guide = words(renderGuide({ pkg: PACKAGE, choices: resolveChoices(choiceDefs(PACKAGE), {}, {}).choices, skills: installed })).join(" ");
     const pairs = catalog.sources.flatMap((e) => e.skills.map((s) => ({ e, s })));
     const fetched = await mapLimit(pairs, 16, async ({ e, s }) => ({
       s,

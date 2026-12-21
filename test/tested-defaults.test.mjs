@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { CHECKOUT, PACKAGE, TESTED_PACKAGE, answers } from "./helpers.mjs";
-import { applyKnownGood, bunCacheDir } from "./tested-setup.mjs";
+import { applyKnownGood, bunCacheDir, starterChecks } from "./tested-setup.mjs";
 
 const on = process.env.METASTACK_TESTED_ENV === "1";
 const MODULES = path.join(PACKAGE, "modules");
@@ -47,13 +47,11 @@ test(`with every default module on (${DEFAULTS.join(", ")}), the quality gate pa
   };
 
   fs.cpSync(path.join(CHECKOUT, "test", "fixtures", "tested-environment"), repo, { recursive: true });
-  fs.appendFileSync(path.join(repo, ".gitignore"), "\n.agents/\n.claude/\n.env.local\n");
+  fs.appendFileSync(path.join(repo, ".gitignore"), "\n.env.local\n");
   fs.writeFileSync(path.join(repo, ".env.schema"), "# @defaultSensitive=true\n# ---\nAPI_TOKEN=\n");
   ok("git", ["init", "-q", "-b", "main"]);
   ok("git", ["add", "-A"]);
   ok("git", ["commit", "-q", "-m", "scaffold"]);
-  fs.cpSync(PACKAGE, path.join(repo, ".agents/skills/metastack"), { recursive: true });
-  fs.writeFileSync(path.join(repo, "skills-lock.json"), '{ "version": 1, "skills": { "metastack": {} } }\n');
 
   const a = answers({
     packages: { ".": TESTED_PACKAGE },
@@ -61,18 +59,20 @@ test(`with every default module on (${DEFAULTS.join(", ")}), the quality gate pa
       ci: "github-actions", remote: null, instructionFiles: [], hookRunner: null, monorepo: null,
       defaultBranch: "main", installCommand: "bun install --frozen-lockfile", envSecrets: [".env.schema"],
     },
+    checks: starterChecks(DEFAULTS),
     repoOwned: [
-      "AGENTS.md", "docs/agents/coding-standards.md", ".githooks/pre-commit.d/commit-gate", "lint-staged.config.mjs", "knip.json",
-      "tsconfig.test.json", ".github/workflows/quality-gate.yml", "eslint.design-system.js", ".githooks/pre-commit.d/secret-safety",
+      "AGENTS.md", "docs/agents/coding-standards.md", "lint-staged.config.mjs", "knip.json",
+      "tsconfig.test.json", ".github/workflows/quality-gate.yml", "eslint.design-system.js",
       ".secretlintrc.json", ".secretlintignore", "lint-staged.secret-safety.config.mjs", "bunfig.toml", ".github/dependabot.yml",
     ],
   });
-  const boot = ok(process.execPath, [path.join(repo, ".agents/skills/metastack/scripts/install.mjs"), "--answers", "-"], JSON.stringify({
+  const boot = ok(process.execPath, [path.join(PACKAGE, "scripts", "install.mjs"), "--answers", "-"], JSON.stringify({
     ...a,
     modules: DEFAULTS,
     commands: { "quality-gate": "bun run check", "design-system": "bun run check", "supply-chain": "bun install" },
   }));
   assert.match(boot, /Metastack \S+ applied/);
+  assert.doesNotMatch(boot, /no commit check yet/, "every commit guardrail's starter check was recorded");
 
   applyKnownGood(repo, DEFAULTS);
   ok("bun", ["install"]);

@@ -1,6 +1,5 @@
 {
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks || true",
     "check:staged": "lint-staged --no-stash --quiet --continue-on-error"
   },
   "devDependencies": {

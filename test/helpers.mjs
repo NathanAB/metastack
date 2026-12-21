@@ -1,15 +1,17 @@
-// Shared fixture for the Installer tests: a sandbox root holding a git repo
-// (`repo/`), an isolated HOME (`home/`) and TMPDIR (`tmp/`).
+// Shared fixture for the tests: a sandbox root holding a git repo (`repo/`),
+// an isolated HOME (`home/`) and TMPDIR (`tmp/`).
+import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { guideBlocks } from "../skills/metastack/scripts/guide.mjs";
+import { machinePaths, writeHookFolder } from "../skills/metastack/scripts/layout.mjs";
 
 export const CHECKOUT = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 export const PACKAGE = path.join(CHECKOUT, "skills", "metastack");
+/** Where 0.1.0 wrote the workflow guide into a repository. */
 export const WORKFLOW = "docs/agents/workflow.md";
 export const MANIFEST = ".metastack/manifest.json";
 export const ROOT_MAP = "AGENTS.md";
@@ -27,7 +29,7 @@ export const TESTED_PACKAGE = Object.freeze({
 /**
  * What the Bootstrap Skill hands the Installer after the interview, for a
  * single-package repository on the Tested Environment.
- * @param {{ packages?: Record<string, object>, choices?: Record<string, string>, repository?: object, repoOwned?: string[], modules?: string[] }} [over]
+ * @param {{ packages?: Record<string, object>, choices?: Record<string, string>, checks?: Record<string, object[]>, repository?: object, repoOwned?: string[], modules?: string[] }} [over]
  */
 export function answers(over = {}) {
   return {
@@ -36,7 +38,8 @@ export function answers(over = {}) {
       repository: over.repository ?? { ci: null, remote: null, instructionFiles: [], hookRunner: null, monorepo: null },
       packages: over.packages ?? { ".": TESTED_PACKAGE },
     },
-    choices: over.choices ?? { "commit-approval": "maintainer", "merge-approval": "maintainer" },
+    ...(over.choices ? { choices: over.choices } : {}),
+    ...(over.checks ? { checks: over.checks } : {}),
     repoOwned: over.repoOwned ?? [ROOT_MAP, STANDARDS],
   };
 }
@@ -68,22 +71,42 @@ export function sandboxRoot(t) {
 }
 
 /**
- * A sandbox whose `repo/` is a git repo with one commit and, by default, an
- * uncommitted copy of the package as `npx skills add` leaves it.
- * @param {import("node:test").TestContext} t
- * @param {{ install?: boolean }} [opts]
+ * Gives a sandbox the part of a Machine Setup git needs: a Hook Folder whose
+ * hooks start this checkout's Hook Dispatcher, and a machine-wide git config
+ * that names it. Changes `env` in place and returns the Hook Folder's path.
+ * @param {{ root: string, env: Record<string, string | undefined> }} sb
  */
-export function sandbox(t, { install = true } = {}) {
+export function wireMachine(sb) {
+  const { hooks } = machinePaths(/** @type {NodeJS.ProcessEnv} */ (sb.env));
+  writeHookFolder(hooks, { node: process.execPath, pkg: PACKAGE });
+  const config = path.join(sb.root, "gitconfig");
+  fs.writeFileSync(config, `[core]\n\thooksPath = ${hooks}\n`);
+  sb.env.GIT_CONFIG_GLOBAL = config;
+  return hooks;
+}
+
+/**
+ * A sandbox whose `repo/` is a git repo with one commit. The scripts run from
+ * this checkout's package with the repository as their working directory, as
+ * they run from the machine's one copy of Metastack. `copy` gives the sandbox
+ * its own copy of the package, outside the repository, for a test that changes
+ * it: a newer revision, or a module of its own.
+ * @param {import("node:test").TestContext} t
+ * @param {{ copy?: boolean }} [opts]
+ */
+export function sandbox(t, { copy = false } = {}) {
   const { root, env } = sandboxRoot(t);
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
+  const pkg = copy ? path.join(root, "metastack") : PACKAGE;
+  if (copy) fs.cpSync(PACKAGE, pkg, { recursive: true });
 
   const sb = {
     root,
     repo,
     env,
-    /** Package copy inside the repo. */
-    pkg: path.join(repo, ".agents", "skills", "metastack"),
+    /** The package the scripts run from. */
+    pkg,
     /** @param {string[]} args */
     git: (...args) => execFileSync("git", args, { cwd: repo, env, encoding: "utf8" }),
     /** @param {string} rel */
@@ -101,12 +124,12 @@ export function sandbox(t, { install = true } = {}) {
       sb.git("commit", "-q", "-m", msg);
     },
     /**
-     * Runs an install.mjs with cwd inside the repo. With `answers`, passes
+     * Runs install.mjs with cwd inside the repo. With `answers`, passes
      * `--answers -` and the answers as JSON on stdin.
      * @param {string[]} [args]
      * @param {{ script?: string, cwd?: string, answers?: object }} [opts]
      */
-    install: (args = [], { script = path.join(sb.pkg, "scripts", "install.mjs"), cwd = repo, answers } = {}) => {
+    install: (args = [], { script = path.join(pkg, "scripts", "install.mjs"), cwd = repo, answers } = {}) => {
       const argv = answers ? [script, "--answers", "-", ...args] : [script, ...args];
       const input = answers ? JSON.stringify(answers) : "";
       const r = spawnSync(process.execPath, argv, { cwd, env, encoding: "utf8", input });
@@ -118,32 +141,22 @@ export function sandbox(t, { install = true } = {}) {
      */
     bootstrap: (a = answers(), args = []) => sb.install(args, { answers: a }),
     /**
-     * Turns the package copy into a newer Metastack revision: a new CHANGELOG
-     * section on top and a changed workflow guide source. Returns the new source.
-     * @param {string} revision
+     * Turns the sandbox's own copy of the package into a newer Metastack
+     * revision: a new CHANGELOG section on top.
+     * @param {string} revision @param {string} [notes]
      */
-    newRevision: (revision) => {
-      const changelog = path.join(sb.pkg, "CHANGELOG.md");
+    newRevision: (revision, notes = `- Notes for revision ${revision}.`) => {
+      assert.ok(copy, "newRevision changes the package, so the sandbox needs its own copy");
+      const changelog = path.join(pkg, "CHANGELOG.md");
       const text = fs.readFileSync(changelog, "utf8");
       const at = text.indexOf("\n## ") + 1;
-      const section = `## ${revision}\n\n- Notes for revision ${revision}.\n\n`;
-      fs.writeFileSync(changelog, text.slice(0, at) + section + text.slice(at));
-      fs.appendFileSync(sb.sourcePath(), `\nAdded in ${revision}.\n`);
-      return sb.source();
+      fs.writeFileSync(changelog, `${text.slice(0, at)}## ${revision}\n\n${notes}\n\n${text.slice(at)}`);
     },
-    sourcePath: () => path.join(sb.pkg, "modules", "core", "files", WORKFLOW),
-    source: () => fs.readFileSync(sb.sourcePath()),
   };
 
   sb.git("init", "-q", "-b", "main");
   sb.write("README.md", "# test repo\n");
   sb.commitAll("initial");
-  if (install) {
-    fs.cpSync(PACKAGE, sb.pkg, { recursive: true });
-    fs.mkdirSync(path.join(repo, ".claude", "skills"), { recursive: true });
-    fs.symlinkSync("../../.agents/skills/metastack", path.join(repo, ".claude", "skills", "metastack"));
-    sb.write("skills-lock.json", '{ "version": 1, "skills": { "metastack": {} } }\n');
-  }
   return sb;
 }
 
@@ -166,23 +179,4 @@ export function snapshot(dir, exclude) {
   };
   walk(dir);
   return out;
-}
-
-/**
- * The workflow guide a maintainer should get: the module's source with no
- * module sections, guide.mjs's blocks for these traits and the recommended
- * skills, and each `{{metastack:<choice>}}` replaced by the text core's
- * choices.json gives the chosen value.
- * @param {Buffer} source @param {Record<string, string>} choices @param {object} [traits]
- */
-export function guideFor(source, choices, traits = answers().traits) {
-  const defs = JSON.parse(fs.readFileSync(path.join(PACKAGE, "modules", "core", "choices.json"), "utf8"));
-  /** @type {Record<string, string>} */
-  const blocks = { sections: "", ...guideBlocks({ pkg: PACKAGE, traits, skills: {} }) };
-  return Buffer.from(
-    source
-      .toString()
-      .replace(/^\{\{metastack:([a-z-]+)\}\}\n\n/gm, (_, name) => blocks[name])
-      .replace(/\{\{metastack:([a-z0-9-]+)\}\}/g, (_, name) => blocks[name] ?? defs[name].values[choices[name]]),
-  );
 }

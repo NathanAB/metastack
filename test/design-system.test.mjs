@@ -1,18 +1,16 @@
 // The Closed Design System module through the real Installer: offered only with
-// a UI, on by default, declined or turned off leaving nothing, its section and
-// optional visual-restraint rules in the workflow guide, and its Guardrail
-// Proof on a stack that isn't the Tested Environment.
+// a UI, on by default, declined or turned off leaving nothing, its
+// visual-restraint choice recorded for the workflow guide the machine renders,
+// and its Guardrail Proof on a stack that isn't the Tested Environment.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { MANIFEST, PACKAGE, TESTED_PACKAGE, WORKFLOW, answers, sandbox } from "./helpers.mjs";
+import { MANIFEST, PACKAGE, TESTED_PACKAGE, answers, sandbox } from "./helpers.mjs";
 
 const MODULE = path.join(PACKAGE, "modules", "design-system");
 const DEF = fs.existsSync(path.join(MODULE, "module.json")) ? JSON.parse(fs.readFileSync(path.join(MODULE, "module.json"), "utf8")) : {};
-const SECTION_HEADING = /^## UI: the closed design system$/m;
-const RESTRAINT = /^\*\*Visual restraint\.\*\*/m;
 const NO_UI = { ...TESTED_PACKAGE, ui: null };
 const NEXT_UI = { language: "typescript", runtime: "node", packageManager: "pnpm", ui: { framework: "react", bundler: "next", components: null }, database: null };
 
@@ -22,7 +20,6 @@ const withModules = (modules, over, commands = modules.includes("design-system")
   modules,
   commands,
 });
-const guide = (/** @type {ReturnType<typeof sandbox>} */ sb) => sb.read(WORKFLOW).toString();
 const run = (/** @type {ReturnType<typeof sandbox>} */ sb, /** @type {string[]} */ args, input = "") => {
   const r = spawnSync(process.execPath, [path.join(sb.pkg, "scripts", "install.mjs"), ...args], { cwd: sb.repo, env: sb.env, encoding: "utf8", input });
   return { status: r.status, output: r.stdout + r.stderr };
@@ -41,7 +38,7 @@ test("a repository without a UI is refused the module and gets none of its files
   assert.equal(r.status, 1, r.output);
   assert.match(r.stderr, /design-system[^\n]*"ui"/);
   assert.equal(sb.exists(MANIFEST), false);
-  assert.equal(sb.exists(WORKFLOW), false);
+  assert.equal(sb.git("status", "--porcelain"), "");
 });
 
 test("a monorepo with one UI package among others may turn it on", (t) => {
@@ -51,53 +48,46 @@ test("a monorepo with one UI package among others may turn it on", (t) => {
   assert.deepEqual(sb.manifest().modules, ["core", "design-system"]);
 });
 
-test("turned on, the workflow guide says the Closed Design System wins over design skills and names each UI skill", (t) => {
+test("turned on, the Installer writes the Manifest and nothing else: the module's section of the workflow guide comes from the machine", (t) => {
   const sb = sandbox(t);
   const r = sb.bootstrap(withModules(["design-system"]));
   assert.equal(r.status, 0, r.output);
-  const text = guide(sb);
-  assert.match(text, SECTION_HEADING);
-  assert.match(text, /The closed design system wins over any design skill's own taste/);
-  const catalog = JSON.parse(fs.readFileSync(path.join(PACKAGE, "catalog.json"), "utf8"));
-  for (const entry of catalog.sources.filter((/** @type {any} */ e) => e.pack === "ui")) {
-    for (const skill of entry.skills) assert.match(text, new RegExp(`\`${skill.name}\``), skill.name);
-  }
-  assert.match(text, /npx shadcn@latest/);
-  assert.doesNotMatch(text, RESTRAINT);
-  assert.doesNotMatch(text, /\{\{metastack:/);
+  assert.equal(sb.git("status", "--porcelain", "--untracked-files=all"), `?? ${MANIFEST}\n`);
+  const m = sb.manifest();
+  assert.deepEqual(m.modules, ["core", "design-system"]);
+  assert.deepEqual(m.commands, { "design-system": "node scripts/design-check.mjs" });
+  assert.deepEqual(m.choices, { "visual-restraint": "off" }, "a choice nobody made is recorded at its default");
 });
 
-test("the visual-restraint rules are added only when the maintainer picks them", (t) => {
+test("the visual-restraint rules are recorded only when the maintainer picks them, and only one of the module's options", (t) => {
   const sb = sandbox(t);
-  const choices = { "commit-approval": "maintainer", "merge-approval": "maintainer", "visual-restraint": "on" };
-  const r = sb.bootstrap(withModules(["design-system"], { choices }));
+  const r = sb.bootstrap(withModules(["design-system"], { choices: { "visual-restraint": "on" } }));
   assert.equal(r.status, 0, r.output);
-  assert.match(guide(sb), RESTRAINT);
-  assert.match(guide(sb), /Each fact is shown once/);
-  assert.match(guide(sb), /No decorative chrome/);
-  assert.equal(sb.manifest().choices["visual-restraint"], "on");
+  assert.deepEqual(sb.manifest().choices, { "visual-restraint": "on" });
+
+  const bad = sandbox(t);
+  const refused = bad.bootstrap(withModules(["design-system"], { choices: { "visual-restraint": "sometimes" } }));
+  assert.equal(refused.status, 1, refused.output);
+  assert.match(refused.stderr, /visual-restraint/);
+  assert.equal(bad.exists(MANIFEST), false);
 });
 
 test("declined, or turned off later, the module leaves nothing behind", (t) => {
   const declined = sandbox(t);
   assert.equal(declined.bootstrap(withModules([])).status, 0);
-  assert.doesNotMatch(guide(declined), SECTION_HEADING);
-  assert.doesNotMatch(guide(declined), /closed design system/i);
+  assert.deepEqual(declined.manifest().modules, ["core"]);
   assert.equal("design-system" in (declined.manifest().commands ?? {}), false);
 
   const sb = sandbox(t);
-  assert.equal(sb.bootstrap(withModules(["design-system"])).status, 0);
+  assert.equal(sb.bootstrap(withModules(["design-system"], { choices: { "visual-restraint": "on" } })).status, 0);
   sb.commitAll("on");
   const off = sb.bootstrap(withModules([]));
   assert.equal(off.status, 0, off.output);
-  assert.doesNotMatch(guide(sb), SECTION_HEADING);
-  assert.doesNotMatch(guide(sb), /closed design system/i);
-  assert.doesNotMatch(guide(sb), RESTRAINT);
   const m = sb.manifest();
   assert.deepEqual(m.modules, ["core"]);
   assert.equal("design-system" in (m.commands ?? {}), false);
   assert.equal("visual-restraint" in m.choices, false);
-  assert.deepEqual(Object.values(m.files).filter((/** @type {any} */ e) => e.module === "design-system"), []);
+  assert.deepEqual(Object.values(m.files).filter((module) => module === "design-system"), []);
 });
 
 // A fitted check for a stack with no Tested Environment, as an agent might write it.
@@ -134,7 +124,7 @@ test("on another UI stack, the fitted check is Repo-owned, the setup is Adapted,
   sb.commitAll("bootstrap");
   const m = sb.manifest();
   assert.equal(m.environment, "Adapted Engineering System");
-  assert.equal(m.files["scripts/design-check.mjs"].kind, "repo-owned");
+  assert.equal(m.files["scripts/design-check.mjs"], "core");
 
   const missing = designProof();
   missing.violations = missing.violations.filter((v) => v.kind !== "one-off-component");

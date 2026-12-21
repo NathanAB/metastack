@@ -1,44 +1,43 @@
 #!/usr/bin/env node
-// Upstream Skills from the Catalog: offers packs by repository trait, installs
-// the chosen skills at their pinned commits with the skills CLI, marks them in
-// the Manifest, and on an Update moves pins and removes dropped skills. It never
-// touches a skill the maintainer installed, never overwrites one edited since it
-// was installed, and never commits or stages. A run either leaves every chosen
-// skill at its pin with the Catalog's content, or puts the skill folders and
-// skills-lock.json back as they were.
+// Upstream Skills from the Catalog, for the whole machine: offers the packs,
+// installs the chosen skills at their pinned commits into the Skill Store with
+// the skills CLI, links each one into every Harness's machine-wide skill
+// folder, and records it in the Machine Record. A later run moves pins and
+// removes dropped skills.
 //
-//   node <skill folder>/scripts/skills.mjs offer [--answers - | --answers <file>] [--full] [--catalog <path>]
-//   node <skill folder>/scripts/skills.mjs apply [--answers - | --answers <file>] [--take <skill>]... [--keep <skill>]... [--catalog <path>]
+// The Skill Store is Metastack's alone, so a run brings it to the selection
+// whatever it held: a run either leaves every chosen skill there at its pin
+// with the Catalog's content, or puts the store back as it was. It never
+// overwrites a skill edited since it was installed without being told to.
+// In a Harness's skill folder only a link into the Skill Store is Metastack's.
+// Anything else of the same name is the maintainer's own skill, and is never
+// replaced or removed.
+//
+//   node <skill folder>/scripts/skills.mjs offer [--full] [--packs a,b] [--add x] [--drop y] [--catalog <path>]
+//   node <skill folder>/scripts/skills.mjs apply [--packs a,b] [--add x] [--drop y] [--take <skill>]... [--keep <skill>]... [--catalog <path>]
 //   node <skill folder>/scripts/skills.mjs check [--catalog <path>]
 //
-// --answers - reads the interview's answers as one JSON object on stdin:
-// { traits, skills?: { packs?, add?, drop? }, skillFolders?: "committed" | "ignored", ... }.
+// --packs, --add and --drop together are the whole choice: a run that passes
+// any of them replaces the recorded choice, and a run that passes none uses it.
 //
 // Exit codes: 0 done, 1 error (or, for check, a Catalog entry that fails), 3 edited skills need a choice.
 
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { takeAnswersFile } from "./answers-file.mjs";
+import { Exit, SELF, copiedSkillFolders, machinePaths, presentHarnesses, readMachineRecord, samePath, writeMachineRecord } from "./layout.mjs";
 
 const MANIFEST = ".metastack/manifest.json";
 const LOCK = "skills-lock.json";
-const FOLDERS = ["committed", "ignored"];
+/** Where the skills CLI puts the universal agent's skills, inside the folder it runs in. */
+const SKILLS = ".agents/skills";
 const NAME = /^[a-z0-9][a-z0-9._-]*$/;
 const SOURCE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]*$/;
 const SKILL_PATH = /^(?!(?:.*\/)?\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
 const HASH = /^[0-9a-f]{64}$/;
-
-/**
- * The folder each skills CLI agent reads project skills from. Every add names
- * the agents the Manifest records, so the same folders are written whichever
- * Harness runs this script.
- * @type {Record<string, string>}
- */
-export const AGENT_FOLDERS = { universal: ".agents/skills", "claude-code": ".claude/skills" };
-const DEFAULT_AGENTS = ["universal", "claude-code"];
 
 /**
  * @typedef {{ ui: null | { components?: unknown, [key: string]: unknown }, language?: unknown, database?: unknown, [key: string]: unknown }} Package
@@ -49,8 +48,9 @@ const DEFAULT_AGENTS = ["universal", "claude-code"];
  * @typedef {{ schema: 1, cli: string, packs: Record<string, { title: string, summary: string }>, sources: Entry[], declined?: { source: string, why: string }[] }} Catalog
  * @typedef {{ source?: string, ref?: string, commit?: string, skillPath?: string, computedHash?: string, [key: string]: unknown }} LockEntry
  * @typedef {{ packs?: string[], add?: string[], drop?: string[] }} SkillChoice
- * @typedef {"kept" | "clash" | "unchanged" | "install" | "move" | "remove" | "unmark"} Action
- * @typedef {{ source: string, commit: string }} Installed   what Metastack installed a skill from, as the Manifest records it
+ * @typedef {"unchanged" | "install" | "move" | "remove"} Action
+ * @typedef {{ source: string, commit: string }} Installed   what Metastack installed a skill from, as the Machine Record keeps it
+ * @typedef {{ choice: Required<SkillChoice>, installed: string[], sources: Record<string, Installed>, links: Record<string, string[]> }} SkillsRecord   the Machine Record's `skills` key; `links` maps each Harness skill folder to the names linked there
  * @typedef {{ name: string, action: Action, source?: string, revision?: string, from?: string }} Step
  * @typedef {{ steps: Step[], commands: string[][], setup: string[], marks: string[] }} Plan
  * @typedef {(cmd: string, args: string[], opts: { cwd: string }) => { status: number | null, stdout: string, output: string }} Run
@@ -58,13 +58,7 @@ const DEFAULT_AGENTS = ["universal", "claude-code"];
  *   aheadBy(source: string, rev: string, branch: string): Promise<number> | number }} GitHub
  */
 
-export class Exit extends Error {
-  /** @param {number} code @param {string} message */
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
+export { Exit };
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -74,41 +68,33 @@ const isName = (/** @type {unknown} */ v) => typeof v === "string" && NAME.test(
 const lower = (/** @type {unknown} */ v) => (typeof v === "string" ? v.trim().toLowerCase() : v);
 const short = (/** @type {string} */ rev) => rev.slice(0, 7);
 
-/**
- * Whether two skill folders hold the same files with the same bytes. The skills
- * CLI hashes only the first agent's copy, so the other copies are compared to it.
- * @param {string} a @param {string} b
- */
-function sameFolder(a, b) {
-  if (!fs.existsSync(a) || !fs.existsSync(b)) return fs.existsSync(a) === fs.existsSync(b);
-  const [sa, sb] = [fs.statSync(a), fs.statSync(b)];
-  if (sa.isDirectory() !== sb.isDirectory()) return false;
-  if (!sa.isDirectory()) return fs.readFileSync(a).equals(fs.readFileSync(b));
-  const [na, nb] = [fs.readdirSync(a).sort(), fs.readdirSync(b).sort()];
-  return na.length === nb.length && na.every((n, i) => n === nb[i] && sameFolder(path.join(a, n), path.join(b, n)));
-}
-const skillCount = (/** @type {Entry[]} */ entries) => ((n) => `${n} skill${n === 1 ? "" : "s"}`)(entries.reduce((n, e) => n + e.skills.length, 0));
+const count = (/** @type {number} */ n) => `${n} skill${n === 1 ? "" : "s"}`;
+const skillCount = (/** @type {Entry[]} */ entries) => count(entries.reduce((n, e) => n + e.skills.length, 0));
 const packagesOf = (/** @type {Traits} */ t) => Object.values(t.packages ?? {});
 const infrastructure = (/** @type {Traits} */ t) =>
   Array.isArray(t.repository?.infrastructure) ? t.repository.infrastructure.map(lower) : [];
+/** A path as a person writes it: under the home folder, with `~`. */
+const tilde = (/** @type {string} */ p, /** @type {string} */ home) => (p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p);
 
 /**
- * The trait tests a Catalog entry's `when` names. One table, so the offer, the
- * selection and validation all read the same rules.
- * @type {Record<string, { because: string, holds: (traits: Traits) => boolean }>}
+ * The trait a Catalog entry's `when` names: `fits` is how the offer says which
+ * repositories its skills are for, and `holds` tests one repository's traits.
+ * The machine gets every entry but the on-request ones, whatever its
+ * repositories hold, so `holds` decides only what the workflow guide says.
+ * @type {Record<string, { fits: string, holds: (traits: Traits) => boolean }>}
  */
 export const TRAITS = {
-  always: { because: "every repository gets the core workflow", holds: () => true },
-  ui: { because: "a package has a UI", holds: (t) => packagesOf(t).some((p) => p.ui !== null && p.ui !== undefined) },
-  shadcn: { because: "a package's UI uses shadcn components", holds: (t) => packagesOf(t).some((p) => lower(p.ui?.components) === "shadcn") },
+  always: { fits: "every repository", holds: () => true },
+  ui: { fits: "repositories with a UI", holds: (t) => packagesOf(t).some((p) => p.ui !== null && p.ui !== undefined) },
+  shadcn: { fits: "repositories whose UI uses shadcn components", holds: (t) => packagesOf(t).some((p) => lower(p.ui?.components) === "shadcn") },
   service: {
-    because: "a package has a UI or a database",
+    fits: "repositories with a UI or a database",
     holds: (t) => packagesOf(t).some((p) => (p.ui !== null && p.ui !== undefined) || (p.database !== null && p.database !== undefined)),
   },
-  typescript: { because: "a package is written in TypeScript", holds: (t) => packagesOf(t).some((p) => lower(p.language) === "typescript") },
-  terraform: { because: "the repository has Terraform", holds: (t) => infrastructure(t).includes("terraform") },
-  docker: { because: "the repository builds containers with Docker", holds: (t) => infrastructure(t).includes("docker") },
-  "on-request": { because: "you asked for it", holds: () => false },
+  typescript: { fits: "repositories written in TypeScript", holds: (t) => packagesOf(t).some((p) => lower(p.language) === "typescript") },
+  terraform: { fits: "repositories with Terraform", holds: (t) => infrastructure(t).includes("terraform") },
+  docker: { fits: "repositories that build containers with Docker", holds: (t) => infrastructure(t).includes("docker") },
+  "on-request": { fits: "any repository, once you ask for it", holds: () => false },
 };
 
 /**
@@ -215,15 +201,14 @@ export function entryOf(c, name) {
 }
 
 /**
- * The skills to install: entries whose trait holds, plus packs and names asked
- * for, minus names dropped. In Catalog order.
- * @param {Catalog} c @param {Traits} traits @param {SkillChoice | undefined} choice
+ * The skills this machine gets: every entry that isn't on request, plus the
+ * packs and names asked for, minus the names dropped. In Catalog order. One
+ * repository's traits play no part: the skills are installed once for all of them.
+ * @param {Catalog} c @param {SkillChoice | null} [choice]
+ * @returns {string[]}
  */
-export function selectSkills(c, traits, choice) {
-  const { packs = [], add = [], drop = [] } = choice ?? {};
-  for (const [key, list] of Object.entries({ packs, add, drop })) {
-    if (!Array.isArray(list) || list.some((n) => typeof n !== "string")) throw new Exit(1, `skills.${key} must be a list of names.`);
-  }
+export function selectSkills(c, choice) {
+  const { packs, add, drop } = choiceOf(choice);
   for (const p of packs) {
     if (!Object.hasOwn(c.packs, p)) throw new Exit(1, `there is no pack named "${p}"; the packs are ${Object.keys(c.packs).join(", ")}.`);
   }
@@ -233,7 +218,7 @@ export function selectSkills(c, traits, choice) {
   }
   const added = new Set(add);
   for (const n of added) entryOf(c, n);
-  const picked = new Set(c.sources.filter((e) => TRAITS[e.when].holds(traits) || packs.includes(e.pack)).flatMap((e) => e.skills.map((s) => s.name)));
+  const picked = new Set(c.sources.filter((e) => e.when !== "on-request" || packs.includes(e.pack)).flatMap((e) => e.skills.map((s) => s.name)));
   for (const n of drop) {
     picked.delete(n);
     added.delete(n);
@@ -250,53 +235,52 @@ const skillLines = (/** @type {Entry[]} */ entries) => [
 const noteLines = (/** @type {Entry[]} */ entries) => [...new Set(entries.flatMap((e) => e.skills.filter((s) => s.note).map((s) => `  Note on ${s.name}: ${s.note}`)))];
 
 /**
- * What the Bootstrap Skill shows the maintainer: one line per pack whose trait
- * holds, each followed by its skills' notes, then the packs available on request. `full` adds each skill and why.
- * @param {Catalog} c @param {Traits} traits @param {{ full: boolean }} opts
+ * What the maintainer is shown before the skills are installed: one line per
+ * pack the machine gets, saying which repositories it fits, each followed by
+ * its skills' notes, then the packs available on request and the total.
+ * `full` adds each skill and why.
+ * @param {Catalog} c @param {{ full?: boolean, choice?: SkillChoice | null }} [opts]
  */
-export function offerText(c, traits, { full }) {
+export function offerText(c, { full = false, choice } = {}) {
+  const selection = selectSkills(c, choice);
+  const { packs, add, drop } = choiceOf(choice);
+  const wanted = (/** @type {Entry} */ e) => e.when !== "on-request" || packs.includes(e.pack);
   const out = [];
   for (const [id, pack] of Object.entries(c.packs)) {
-    const entries = c.sources.filter((e) => e.pack === id && TRAITS[e.when].holds(traits));
+    const entries = c.sources.filter((e) => e.pack === id && wanted(e));
     if (entries.length === 0) continue;
     /** @type {Map<string, string>} source -> how the offer names it, with its origin when an entry records one */
     const named = new Map();
     for (const e of entries) if (e.origin || !named.has(lower(e.source))) named.set(lower(e.source), e.origin ? `${e.source} (origin: ${e.origin})` : e.source);
     const sources = [...named.values()].join(", ");
 
-    const because = [...new Set(entries.map((e) => TRAITS[e.when].because))].join("; ");
-    out.push(`${pack.title}: ${sources}, ${skillCount(entries)}. ${pack.summary} Offered because ${because}.`);
+    const fits = [...new Set(entries.map((e) => TRAITS[e.when].fits))].join("; ");
+    out.push(`${pack.title}: ${sources}, ${skillCount(entries)}. ${pack.summary} Fits ${fits}.`);
     if (full) out.push(...skillLines(entries));
     out.push(...noteLines(entries));
   }
-  const onRequest = Object.keys(c.packs).filter((id) => c.sources.some((e) => e.pack === id && e.when === "on-request"));
+  const entriesOf = (/** @type {string} */ id) => c.sources.filter((e) => e.pack === id && !wanted(e));
+  const onRequest = Object.keys(c.packs).filter((id) => entriesOf(id).length > 0);
   if (onRequest.length > 0) {
-    const entriesOf = (/** @type {string} */ id) => c.sources.filter((e) => e.pack === id);
-    const packs = onRequest.map((id) => `${id} (${c.packs[id].title}, ${skillCount(entriesOf(id))})`);
-    out.push(`On request, by the id to name in skills.packs: ${packs.join(", ")}.`);
+    out.push(`On request, by the name to pass with --packs: ${onRequest.map((id) => `${id} (${c.packs[id].title}, ${skillCount(entriesOf(id))})`).join(", ")}.`);
     if (full) for (const id of onRequest) out.push(...skillLines(entriesOf(id)), ...noteLines(entriesOf(id)));
   }
+  const changes = [add.length > 0 && `added: ${add.join(", ")}`, drop.length > 0 && `dropped: ${drop.join(", ")}`].filter(Boolean).join("; ");
+  out.push(`In all: ${count(selection.length)}${changes ? ` (${changes})` : ""}, installed once for every repository on this machine.`);
   return out.join("\n") + "\n";
 }
 
 /**
- * Decides every skills CLI command before any runs. On an Update, `selection`
- * comes from the recorded choice against the new Catalog, or is null to keep
- * every marked skill the Catalog still knows. A name in `force` is installed
- * again even at its pin: the maintainer chose to take Metastack's version.
- * `present` names the skills with a folder in some agent's skill folder;
- * `sources` is the Manifest's record of what Metastack installed (see ours()).
- *
- * Metastack never replaces, marks, moves or removes a skill folder it didn't
- * install: a folder with no lock entry, or a marked skill whose lock entry is no
- * longer what Metastack installed. Such a name is a clash, left alone and unmarked.
- * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[] | null, folders: string, agents?: string[], force?: string[], update?: boolean, present?: string[], sources?: Record<string, Installed> }} input
+ * Decides every skills CLI command before any runs: what brings the Skill
+ * Store to `selection`. `marked` names the skills the Machine Record lists and
+ * `lock` is the store's lockfile. A lock entry the record doesn't list was
+ * left by a run that never finished, so it counts as absent: the skill is
+ * installed again and checked like a new one. A name in `force` is installed
+ * again even at its pin.
+ * @param {{ catalog: Catalog, marked: string[], lock: Record<string, LockEntry>, selection: string[], force?: string[] }} input
  * @returns {Plan}
  */
-export function plan({ catalog: c, marked, lock, selection, folders, agents = DEFAULT_AGENTS, force = [], update = selection === null, present = [], sources }) {
-  const mineNow = ours(c, marked, lock, sources);
-  const known = new Set(ownedNames(c));
-  const target = selection ?? marked.filter((n) => known.has(n));
+export function plan({ catalog: c, marked, lock, selection, force = [] }) {
   /** @type {Step[]} */
   const steps = [];
   /** @type {Map<string, { source: string, revision: string, names: string[] }>} */
@@ -304,27 +288,14 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
   /** @type {string[]} */
   const setup = [];
 
-  for (const name of ownedNames(c).filter((n) => target.includes(n))) {
+  for (const name of ownedNames(c).filter((n) => selection.includes(n))) {
     const e = entryOf(c, name);
-    const have = lock[name];
-    const mine = marked.includes(name);
-    if (have && !mine) {
-      steps.push({ name, action: "kept" });
-      continue;
-    }
-    if (!have && mine && update) {
-      steps.push({ name, action: "unmark" });
-      continue;
-    }
-    if (have ? !mineNow.has(name) : present.includes(name)) {
-      steps.push({ name, action: "clash" });
-      continue;
-    }
-    if (have && lower(have.source) === lower(e.source) && (have.commit ?? have.ref) === e.revision && !force.includes(name)) {
+    const have = marked.includes(name) ? lock[name] : undefined;
+    const from = have?.commit ?? have?.ref;
+    if (have && lower(have.source) === lower(e.source) && from === e.revision && !force.includes(name)) {
       steps.push({ name, action: "unchanged", source: e.source, revision: e.revision });
       continue;
     }
-    const from = have ? have.commit ?? have.ref : undefined;
     steps.push({ name, action: have ? "move" : "install", source: e.source, revision: e.revision, ...(from && { from }) });
     const key = `${lower(e.source)}#${e.revision}`;
     if (!groups.has(key)) groups.set(key, { source: e.source, revision: e.revision, names: [] });
@@ -332,53 +303,17 @@ export function plan({ catalog: c, marked, lock, selection, folders, agents = DE
     if (!have && c.sources.some((s) => s.setup === name)) setup.push(name);
   }
 
-  const removed = [];
-  for (const name of [...marked].sort().filter((n) => !target.includes(n))) {
-    if (mineNow.has(name)) {
-      steps.push({ name, action: "remove" });
-      removed.push(name);
-    } else steps.push({ name, action: lock[name] ? "clash" : "unmark" });
-  }
+  const removed = [...new Set([...marked, ...Object.keys(lock)])].sort().filter((n) => !selection.includes(n));
+  for (const name of removed) steps.push({ name, action: "remove" });
+  // The CLI can only remove what its lockfile lists; a recorded name it has already lost just leaves the record.
+  const listed = removed.filter((n) => lock[n]);
 
-  const commands = removed.length > 0 ? [["remove", "-y", "--", ...removed]] : [];
+  const commands = listed.length > 0 ? [["remove", "-y", "--", ...listed]] : [];
   for (const g of groups.values()) {
-    commands.push(["add", "-y", "-a", ...agents, "--skill", ...g.names, "--", `${g.source}#${g.revision}`]);
+    commands.push(["add", "-y", "-a", "universal", "--skill", ...g.names, "--", `${g.source}#${g.revision}`]);
   }
-  const marks = steps.filter((s) => ["unchanged", "install", "move"].includes(s.action)).map((s) => s.name).sort();
+  const marks = steps.filter((s) => s.action !== "remove").map((s) => s.name).sort();
   return { steps, commands, setup, marks };
-}
-
-/**
- * The marked skills that are still Metastack's: each one's lock entry is the
- * source and commit the Manifest records Metastack installed it from. A Manifest
- * written before that record has only one safe answer: the lock entry is exactly
- * the source and pin of the Catalog entry that chooses the skill now. Anything
- * else may be the maintainer's, so it is left alone: leaving one of Metastack's
- * own skills behind once is better than deleting a person's skill.
- * @param {Catalog} c @param {string[]} marked @param {Record<string, LockEntry>} lock @param {Record<string, Installed> | undefined} sources
- * @returns {Set<string>}
- */
-export function ours(c, marked, lock, sources) {
-  return new Set(
-    marked.filter((name) => {
-      const have = lock[name];
-      if (!have) return false;
-      if (sources) {
-        const rec = sources[name];
-        return rec !== undefined && lower(rec.source) === lower(have.source ?? "") && rec.commit === (have.commit ?? have.ref);
-      }
-      const chose = c.sources.find((e) => e.skills.some((s) => s.name === name));
-      return chose !== undefined && lower(chose.source) === lower(have.source ?? "") && chose.revision === (have.commit ?? have.ref);
-    }),
-  );
-}
-
-/** Revisions in CHANGELOG order, newest first. */
-function currentRevision(/** @type {string} */ pkg) {
-  const text = fs.readFileSync(path.join(pkg, "CHANGELOG.md"), "utf8");
-  const m = /^## (.+)$/m.exec(text);
-  if (!m) throw new Exit(1, `${pkg}/CHANGELOG.md has no "## <revision>" heading.`);
-  return m[1].trim();
 }
 
 /** @param {string} file @param {string} label */
@@ -390,42 +325,35 @@ function readJson(file, label) {
   }
 }
 
-/** @param {string} repo @returns {Record<string, LockEntry>} */
-export function readLock(repo) {
-  const file = path.join(repo, LOCK);
+/** @param {string} dir the folder the skills CLI ran in @returns {Record<string, LockEntry>} */
+export function readLock(dir) {
+  const file = path.join(dir, LOCK);
   if (!fs.existsSync(file)) return {};
-  const lock = readJson(file, LOCK);
+  const lock = readJson(file, file);
   return isObject(lock?.skills) ? lock.skills : {};
 }
 
-/** @param {unknown} traits @returns {Traits} */
-function checkTraits(traits) {
-  if (!isObject(traits) || !isObject(traits.packages) || Object.keys(traits.packages).length === 0) {
-    throw new Exit(1, "traits must be an object with repository and at least one package.");
-  }
-  return /** @type {Traits} */ (traits);
-}
-
 /**
- * The Manifest, or null before the first Installer run. Shared with install.mjs.
- * @param {string} repo @returns {any}
+ * The maintainer's changes to the recommended skills, each list present. An
+ * unknown key is refused, so nothing passed here by mistake is read as "no changes".
+ * @param {unknown} raw @returns {Required<SkillChoice>}
  */
-export function readManifest(repo) {
-  const file = path.join(repo, MANIFEST);
-  if (!fs.existsSync(file)) return null;
-  const m = readJson(file, MANIFEST);
-  if (m?.schema !== 1) throw new Exit(1, `${MANIFEST} has schema ${JSON.stringify(m?.schema)}; this install script reads schema 1.`);
-  return m;
-}
-
-/** The maintainer's changes to the recommended skills, each list present. @returns {Required<SkillChoice>} */
-function choiceOf(/** @type {unknown} */ raw) {
-  const c = /** @type {SkillChoice} */ (raw ?? {});
-  return { packs: c.packs ?? [], add: c.add ?? [], drop: c.drop ?? [] };
+function choiceOf(raw) {
+  if (raw !== undefined && raw !== null && !isObject(raw)) throw new Exit(1, "the skills choice must be an object with packs, add and drop.");
+  const c = /** @type {Record<string, unknown>} */ (raw ?? {});
+  for (const key of Object.keys(c)) {
+    if (!["packs", "add", "drop"].includes(key)) throw new Exit(1, `the skills choice has "${key}"; it takes packs, add and drop.`);
+  }
+  const list = (/** @type {string} */ key) => {
+    const v = c[key] ?? [];
+    if (!Array.isArray(v) || v.some((n) => typeof n !== "string")) throw new Exit(1, `the skills choice's ${key} must be a list of names.`);
+    return /** @type {string[]} */ (v);
+  };
+  return { packs: list("packs"), add: list("add"), drop: list("drop") };
 }
 
 /**
- * The choice the Manifest recorded, minus any pack or skill this Catalog no
+ * The choice the Machine Record keeps, minus any pack or skill this Catalog no
  * longer has, with a note for each one forgotten.
  * @param {Catalog} c @param {unknown} recorded
  */
@@ -443,53 +371,38 @@ export function recordedChoice(c, recorded) {
 /** @type {Record<Action, (s: Step) => string>} */
 const LABELS = {
   install: (s) => `installed at ${short(s.revision ?? "")}`,
-  move: (s) =>
-    s.from === s.revision ? `installed again at ${short(s.revision ?? "")}, replacing your edits` : `moved from ${short(s.from ?? "")} to ${short(s.revision ?? "")}`,
+  move: (s) => `moved from ${short(s.from ?? "")} to ${short(s.revision ?? "")}`,
   unchanged: (s) => `unchanged at ${short(s.revision ?? "")}`,
   remove: () => "removed: no longer chosen",
-  kept: () => "kept as yours, so Metastack leaves it alone",
-  clash: () => "left alone: a skill folder of this name is already here, and Metastack didn't install it, so it isn't marked",
-  unmark: () => "unmarked: you removed it, so Metastack no longer tracks it",
 };
 
 /**
- * The Manifest's `skills` key, checked: each installed name is a skill name,
- * and each agent is one this script knows.
- * @param {unknown} raw
+ * What the Machine Record's `skills` key says of an earlier run, checked: the
+ * choice, the installed names and the folders linked into. Empty on a first run.
+ * @param {unknown} raw @param {string} file the record's path, for errors
  */
-function recordedSkills(raw) {
+function recordedSkills(raw, file) {
   const r = isObject(raw) ? raw : {};
   const installed = r.installed ?? [];
-  if (!Array.isArray(installed)) throw new Exit(1, `${MANIFEST}: skills.installed must list the skills Metastack installed.`);
+  if (!Array.isArray(installed)) throw new Exit(1, `${file}: skills.installed must list the skills Metastack installed.`);
   for (const name of installed) {
-    if (!isName(name)) throw new Exit(1, `${MANIFEST}: skills.installed lists ${JSON.stringify(name)}, which isn't a skill name. Fix or remove it, then run this again.`);
+    if (!isName(name)) throw new Exit(1, `${file}: skills.installed lists ${JSON.stringify(name)}, which isn't a skill name. Fix or remove it, then run this again.`);
   }
-  const agents = r.agents ?? DEFAULT_AGENTS;
-  if (!Array.isArray(agents) || agents.length === 0 || agents.some((a) => !Object.hasOwn(AGENT_FOLDERS, a))) {
-    throw new Exit(1, `${MANIFEST}: skills.agents must list agents from ${Object.keys(AGENT_FOLDERS).join(", ")}.`);
+  const links = r.links ?? {};
+  if (!isObject(links) || Object.keys(links).some((folder) => !path.isAbsolute(folder))) {
+    throw new Exit(1, `${file}: skills.links must map each skill folder Metastack linked into, as a full path, to the skills linked there.`);
   }
-  const sources = r.sources;
-  if (sources !== undefined) {
-    const valid = isObject(sources) && Object.values(sources).every((v) => isObject(v) && typeof v.source === "string" && typeof v.commit === "string");
-    if (!valid) throw new Exit(1, `${MANIFEST}: skills.sources must map each skill Metastack installed to { "source", "commit" }.`);
-  }
-  return {
-    folders: r.folders,
-    agents: /** @type {string[]} */ (agents),
-    choice: r.choice,
-    installed: /** @type {string[]} */ (installed),
-    sources: /** @type {Record<string, Installed> | undefined} */ (sources),
-  };
+  return { choice: r.choice, installed: /** @type {string[]} */ (installed), links: /** @type {Record<string, string[]>} */ (links) };
 }
 
 /**
- * The skills CLI's own status for each project skill: "modified" when the
- * folder no longer matches the lock's computedHash.
- * @param {Run} run @param {string} cli @param {string} repo
+ * The skills CLI's own status for each skill in the Skill Store: "modified"
+ * when the folder no longer matches the lock's computedHash.
+ * @param {Run} run @param {string} cli @param {string} store
  * @returns {Map<string, { status: string, path: string }>}
  */
-function cliStatus(run, cli, repo) {
-  const r = run("npx", ["-y", cli, "list", "--json"], { cwd: repo });
+function cliStatus(run, cli, store) {
+  const r = run("npx", ["-y", cli, "list", "--json"], { cwd: store });
   let list;
   try {
     list = JSON.parse(r.stdout);
@@ -521,13 +434,13 @@ export function assertInside(repo, rel) {
 }
 
 /**
- * Copies these repository paths aside, so a failed run can put them back.
- * @param {string} repo @param {string[]} rels
+ * Copies these paths of the Skill Store aside, so a failed run can put them back.
+ * @param {string} store @param {string[]} rels
  */
-function snapshot(repo, rels) {
+function snapshot(store, rels) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "metastack-skills-"));
   const saved = rels.map((rel) => {
-    const from = path.join(repo, rel);
+    const from = path.join(store, rel);
     const exists = fs.existsSync(from);
     if (exists) fs.cpSync(from, path.join(dir, rel), { recursive: true, verbatimSymlinks: true });
     return { rel, exists };
@@ -535,142 +448,341 @@ function snapshot(repo, rels) {
   return { dir, saved };
 }
 
-/** @param {string} repo @param {ReturnType<typeof snapshot>} snap */
-function restore(repo, snap) {
+/** @param {string} store @param {ReturnType<typeof snapshot>} snap */
+function restore(store, snap) {
   for (const { rel, exists } of snap.saved) {
-    const to = path.join(repo, rel);
+    const to = path.join(store, rel);
     fs.rmSync(to, { recursive: true, force: true });
     if (exists) fs.cpSync(path.join(snap.dir, rel), to, { recursive: true, verbatimSymlinks: true });
   }
 }
 
 /**
- * Installs and removes Upstream Skills in `repo` and records the marks in the
- * Manifest. `answers` is null on an Update. `take` and `keep` resolve skills
- * edited since Metastack installed them. Returns the lines to print.
- * @param {{ repo: string, pkg: string, catalog: unknown, answers: Record<string, any> | null, run: Run, take?: string[], keep?: string[] }} input
+ * Whether `p` is a link into the Skill Store, dangling or not. That is the
+ * whole test of whether Metastack put it there: a real folder, or a link to
+ * anywhere else, is the maintainer's.
+ * @param {string} p @param {string} storeSkills
  */
-export function apply({ repo, pkg, catalog: raw, answers, run, take = [], keep = [] }) {
-  const manifest = readManifest(repo);
-  const revision = currentRevision(pkg);
-  if (!manifest) throw new Exit(1, `${MANIFEST} is missing: run the install script first, then this script.`);
-  if (manifest.revision !== revision) {
-    throw new Exit(1, `${MANIFEST} records Metastack ${manifest.revision}, but this copy is ${revision}: run the install script first, then this script.`);
-  }
-  const c = validateCatalog(raw);
-  const recorded = recordedSkills(manifest.skills);
-  const folders = answers?.skillFolders ?? recorded.folders;
-  if (!FOLDERS.includes(folders)) {
-    throw new Exit(1, `skillFolders is ${JSON.stringify(folders ?? null)}; pass "committed" or "ignored" in the answers.`);
-  }
-  const { agents, installed } = recorded;
-  const copies = (/** @type {string} */ name) => agents.map((a) => `${AGENT_FOLDERS[a]}/${name}`);
-  const { choice, notes } = answers ? { choice: choiceOf(answers.skills), notes: [] } : recordedChoice(c, recorded.choice);
-  const selection = selectSkills(c, checkTraits(answers?.traits ?? manifest.traits), choice);
-  const lock = readLock(repo);
+function linksIntoStore(p, storeSkills) {
+  if (!fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  return samePath(path.dirname(path.resolve(path.dirname(p), fs.readlinkSync(p))), storeSkills);
+}
 
-  for (const rel of [LOCK, ...agents.map((a) => AGENT_FOLDERS[a]), ...[...installed, ...selection].flatMap(copies)]) assertInside(repo, rel);
+/** Inside a skill folder Metastack copied: what it was copied from, and the hash of the copy. */
+const COPY_MARK = ".metastack-copy";
 
-  const mine = [...ours(c, installed, lock, recorded.sources)];
-  const status = mine.length > 0 ? cliStatus(run, c.cli, repo) : new Map();
-  const edited = mine
-    .map((name) => {
-      const [first, ...others] = copies(name);
-      // A skill whose SKILL.md lost its front matter is "missing" to the CLI, or not listed, though its
-      // folder is there: that is an edit too. With one linked copy, nothing else would catch it.
-      const listed = status.get(name);
-      const unread = (!listed || listed.status === "missing") && fs.existsSync(path.join(repo, first));
-      if (listed?.status === "modified" || unread) return { name, where: [first] };
-      return { name, where: others.filter((rel) => !sameFolder(path.join(repo, rel), path.join(repo, first))) };
-    })
-    .filter((e) => e.where.length > 0);
+/** A copy still being made. One left behind by a run that died is removed by the next. */
+const COPYING = ".metastack-copying-";
+
+/**
+ * Every file a copy of `dir` holds, as its path under `dir`, in a fixed order.
+ * A link to a file counts as that file, so the copy holds no link. A link to a
+ * folder, or to nothing, is left out, and so are the copy mark and Finder's
+ * `.DS_Store`, which opening the folder adds.
+ * @param {string} dir @returns {string[]}
+ */
+function copiedFiles(dir) {
+  /** @type {string[]} */
+  const files = [];
+  const walk = (/** @type {string} */ rel) => {
+    for (const entry of fs.readdirSync(path.join(dir, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const at = path.join(rel, entry.name);
+      if (at === COPY_MARK || entry.name === ".DS_Store") continue;
+      if (entry.isDirectory()) walk(at);
+      else if (fs.statSync(path.join(dir, at), { throwIfNoEntry: false })?.isFile()) files.push(at);
+    }
+  };
+  walk("");
+  return files;
+}
+
+/** @param {string} dir @returns {string} a hash of every file a copy of `dir` holds */
+function treeHash(dir) {
+  const hash = crypto.createHash("sha256");
+  for (const at of copiedFiles(dir)) hash.update(`${at}\0`).update(fs.readFileSync(path.join(dir, at))).update("\0");
+  return hash.digest("hex");
+}
+
+/** Copies the files of `from` into the new folder `to`. */
+function copyFiles(/** @type {string} */ from, /** @type {string} */ to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const at of copiedFiles(from)) {
+    fs.mkdirSync(path.dirname(path.join(to, at)), { recursive: true });
+    fs.copyFileSync(path.join(from, at), path.join(to, at));
+  }
+}
+
+/**
+ * What a real folder Metastack copied was copied from, or null when `p` isn't
+ * one: a link, a folder with no mark, or a copy changed since, which is the
+ * maintainer's from then on.
+ * @param {string} p @returns {{ from: string, hash: string } | null}
+ */
+export function ownCopy(p) {
+  try {
+    if (!fs.lstatSync(p, { throwIfNoEntry: false })?.isDirectory()) return null;
+    const mark = JSON.parse(fs.readFileSync(path.join(p, COPY_MARK), "utf8"));
+    return typeof mark?.from === "string" && mark.hash === treeHash(p) ? mark : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Puts a real copy of `from` at `to`, marked as Metastack's, in place of
+ * whatever Metastack had there. The copy is made beside `to` and moved in
+ * whole, so a run that dies partway leaves `to` as it was.
+ */
+function copyTo(/** @type {string} */ from, /** @type {string} */ to) {
+  const making = path.join(path.dirname(to), `${COPYING}${path.basename(to)}`);
+  fs.rmSync(making, { recursive: true, force: true });
+  copyFiles(from, making);
+  fs.writeFileSync(path.join(making, COPY_MARK), `${JSON.stringify({ from, hash: treeHash(making) })}\n`);
+  fs.rmSync(to, { recursive: true, force: true });
+  fs.renameSync(making, to);
+}
+
+/** Whether Metastack's copy of the skill `name` in `folder` is there and still matches `from`. */
+export const copyCurrent = (/** @type {string} */ folder, /** @type {string} */ name, /** @type {string} */ from) => {
+  try {
+    const mark = ownCopy(path.join(folder, name));
+    return !!mark && mark.hash === treeHash(from);
+  } catch {
+    return false;
+  }
+};
+
+/** Whether Metastack put `<folder>/<name>` there from the Skill Store: its link, or its unchanged copy. */
+const fromStore = (/** @type {string} */ at, /** @type {string} */ storeSkills) => {
+  if (linksIntoStore(at, storeSkills)) return true;
+  const mark = ownCopy(at);
+  // A copy of a copy under another name is the maintainer's: the name is part of what Metastack put there.
+  return !!mark && samePath(path.dirname(mark.from), storeSkills) && path.basename(mark.from) === path.basename(at);
+};
+
+/** Whether Metastack may write `<folder>/<name>`: nothing is there, or what it put there is. */
+const free = (/** @type {string} */ folder, /** @type {string} */ name, /** @type {string} */ storeSkills) =>
+  !fs.lstatSync(path.join(folder, name), { throwIfNoEntry: false }) || fromStore(path.join(folder, name), storeSkills);
+
+/**
+ * Makes one Harness skill folder hold each of `names` from the Skill Store, as
+ * a link or, with `copy`, a real copy, and nothing else of Metastack's from
+ * the store. An entry already right is left untouched.
+ * @param {string} folder @param {string[]} names @param {string} storeSkills @param {boolean} [copy]
+ * @returns {{ linked: string[], theirs: string[] }} `theirs`: names the maintainer's own skill holds there
+ */
+function syncLinks(folder, names, storeSkills, copy = false) {
+  if (names.length > 0) fs.mkdirSync(folder, { recursive: true });
+  if (!fs.existsSync(folder)) return { linked: [], theirs: [] };
+  for (const entry of fs.readdirSync(folder)) {
+    if (entry.startsWith(COPYING) || (!names.includes(entry) && fromStore(path.join(folder, entry), storeSkills))) fs.rmSync(path.join(folder, entry), { recursive: true, force: true });
+  }
+  const linked = [];
+  const theirs = [];
+  for (const name of names) {
+    const at = path.join(folder, name);
+    const to = path.join(storeSkills, name);
+    if (!free(folder, name, storeSkills)) {
+      theirs.push(name);
+      continue;
+    }
+    const there = fs.lstatSync(at, { throwIfNoEntry: false });
+    if (copy) {
+      if (!copyCurrent(folder, name, to)) copyTo(to, at);
+    } else if (!there?.isSymbolicLink() || fs.readlinkSync(at) !== to) {
+      if (there) fs.rmSync(at, { recursive: true });
+      fs.symlinkSync(to, at, "dir");
+    }
+    linked.push(name);
+  }
+  return { linked, theirs };
+}
+
+/**
+ * Gives a Harness that needs real copies its own copy of Metastack itself, in
+ * place of the link the skills CLI makes there. A skill of that name that
+ * isn't Metastack's is left alone.
+ * @param {string} folder @param {string} pkg
+ */
+function copySelf(folder, pkg) {
+  const at = path.join(folder, SELF);
+  const there = fs.lstatSync(at, { throwIfNoEntry: false });
+  const mark = ownCopy(at);
+  const mine = !there || (there.isSymbolicLink() ? fs.existsSync(at) && samePath(fs.realpathSync(at), fs.realpathSync(pkg)) : !!mark && samePath(mark.from, pkg));
+  if (!mine || copyCurrent(folder, SELF, pkg)) return;
+  fs.mkdirSync(folder, { recursive: true });
+  copyTo(pkg, at);
+}
+
+/**
+ * Hands an edited skill over to the maintainer: in each folder where Metastack
+ * may write the name, a real copy of the store's folder takes the link's place.
+ * @param {string} name @param {string[]} folders @param {string} storeSkills @returns {string[]} the folders that got a copy
+ */
+function handOver(name, folders, storeSkills) {
+  return folders.filter((folder) => {
+    // Asked again for each folder: two of them can be one folder under two names, and the first copy fills both.
+    if (!free(folder, name, storeSkills)) return false;
+    const at = path.join(folder, name);
+    fs.rmSync(at, { recursive: true, force: true });
+    copyFiles(path.join(storeSkills, name), at);
+    return true;
+  });
+}
+
+/**
+ * Brings the Skill Store to the chosen skills, links them into every Harness's
+ * skill folder and records it in the Machine Record. `env` decides every path.
+ * `choice` is the maintainer's new choice; without one the recorded choice
+ * stands, and a machine with no record gets the recommended skills. `catalog`
+ * defaults to the one in `pkg`. `take` and `keep` resolve skills edited since
+ * Metastack installed them.
+ * @param {{ env?: NodeJS.ProcessEnv, pkg?: string, catalog?: unknown, choice?: SkillChoice | null, run: Run, take?: string[], keep?: string[] }} input
+ * @returns {{ lines: string[], installed: string[], setup: string[] }} the lines to print, the skills now installed, and the setup skills installed for the first time
+ */
+export function apply({ env = process.env, pkg, catalog: raw, choice: given, run, take = [], keep = [] }) {
+  const at = machinePaths(env);
+  const c = validateCatalog(raw ?? readJson(path.join(/** @type {string} */ (pkg), "catalog.json"), "catalog.json"));
+  const record = readMachineRecord(env);
+  const recorded = recordedSkills(record?.skills, at.record);
+  const { choice: asked, notes } = given ? { choice: choiceOf(given), notes: [] } : recordedChoice(c, recorded.choice);
+  const wanted = selectSkills(c, asked);
+
+  fs.mkdirSync(at.store, { recursive: true });
+  const lock = readLock(at.store);
+  const inStore = (/** @type {string} */ name) => path.join(at.storeSkills, name);
+  const shown = (/** @type {string} */ p) => tilde(p, at.home);
+  const folders = [...new Set(presentHarnesses(env).flatMap((h) => (h.skills ? [h.skills(at.home, env)] : [])))];
+  // Asked by what a folder is, not by its name: a coding agent's skill folder can be a link to another's.
+  const copiedFolders = copiedSkillFolders(at.home, env);
+  const copied = (/** @type {string} */ folder) => copiedFolders.some((c) => samePath(c, folder));
+
+  const mine = recorded.installed.filter((n) => lock[n]);
+  const status = mine.length > 0 ? cliStatus(run, c.cli, at.store) : new Map();
+  // A skill whose SKILL.md lost its front matter is "missing" to the CLI, or not listed, though its
+  // folder is there: that is an edit too.
+  const edited = mine.filter((name) => {
+    const listed = status.get(name);
+    return listed?.status === "modified" || ((!listed || listed.status === "missing") && fs.existsSync(inStore(name)));
+  });
+  // A skill whose files were deleted from the store holds no edit to keep, and every link to it dangles: install it again.
+  const gone = mine.filter((name) => !edited.includes(name) && status.get(name)?.status !== "tracked");
+
   for (const n of [...take, ...keep]) {
-    if (!edited.some((e) => e.name === n)) throw new Exit(1, `${n} has no edits to resolve, so --take/--keep doesn't apply to it. Check the name.`);
+    if (!edited.includes(n)) throw new Exit(1, `${n} has no edits to resolve, so --take/--keep doesn't apply to it. Check the name.`);
     if (take.includes(n) && keep.includes(n)) throw new Exit(1, `${n} is named in both --take and --keep; choose one.`);
   }
-  const conflicts = edited.filter((e) => !take.includes(e.name) && !keep.includes(e.name));
+  const conflicts = edited.filter((n) => !take.includes(n) && !keep.includes(n));
   if (conflicts.length > 0) {
     throw new Exit(
       3,
       [
         "Nothing was changed. These skills were edited since Metastack installed them:",
-        ...conflicts.map((e) => `  ${e.name}: ${e.where.join(", ")}`),
+        ...conflicts.map((n) => `  ${n}: ${shown(inStore(n))}`),
         "For each skill, run this script again with one of:",
-        ...conflicts.flatMap((e) => [
-          `  --take ${e.name}   take Metastack's version at its pin; your edits are lost`,
-          `  --keep ${e.name}   keep yours; it becomes your skill and later Updates leave it alone`,
+        ...conflicts.flatMap((n) => [
+          `  --take ${n}   take Metastack's version at its pin; your edits are lost`,
+          `  --keep ${n}   keep yours; it becomes your own skill in each coding agent's skill folder, and Metastack stops installing it`,
         ]),
       ].join("\n"),
     );
   }
+  for (const n of keep) {
+    if (!folders.some((f) => free(f, n, at.storeSkills))) {
+      throw new Exit(1, `--keep ${n} has nowhere to put your edited copy: every skill folder already holds a ${n} of your own. Copy ${shown(inStore(n))} wherever you want it, then run this again with --take ${n}.`);
+    }
+  }
 
-  const marked = installed.filter((n) => !keep.includes(n));
-  const present = selection.filter((n) => copies(n).some((rel) => fs.lstatSync(path.join(repo, rel), { throwIfNoEntry: false })));
-  const p = plan({ catalog: c, marked, lock, selection, folders, agents, force: take, update: !answers, present, sources: recorded.sources });
+  // A kept skill is dropped from the choice, so no later run installs Metastack's version of it beside the maintainer's.
+  const choice = { ...asked, drop: [...new Set([...asked.drop, ...keep.filter((n) => allNames(c).includes(n))])] };
+  const p = plan({ catalog: c, marked: recorded.installed, lock, selection: wanted.filter((n) => !keep.includes(n)), force: [...take, ...gone] });
 
-  const saved = snapshot(repo, [LOCK, ...agents.map((a) => AGENT_FOLDERS[a])]);
-  // Metastack's own skill folder, installed by `npx skills add` before this step, is ignored with the rest.
-  const SELF = "metastack";
-  /** @type {string[]} the .gitignore lines ignored skill folders still need */
-  let ignoreLines = [];
+  // Before the CLI removes a kept skill from the store, its edited files go to the maintainer's folders.
+  const handed = new Map(keep.map((n) => [n, handOver(n, folders, at.storeSkills)]));
+
+  const saved = snapshot(at.store, [LOCK, SKILLS]);
   try {
     for (const args of p.commands) {
-      const r = run("npx", ["-y", c.cli, ...args], { cwd: repo });
+      const r = run("npx", ["-y", c.cli, ...args], { cwd: at.store });
       if (r.status !== 0) throw new Exit(1, `npx -y ${c.cli} ${args.join(" ")} failed.\n${r.output.trim()}`);
     }
     const changed = p.steps.filter((s) => s.action === "install" || s.action === "move");
-    const after = readLock(repo);
-    const now = changed.length > 0 ? cliStatus(run, c.cli, repo) : new Map();
+    const after = readLock(at.store);
+    const now = changed.length > 0 ? cliStatus(run, c.cli, at.store) : new Map();
     const wrong = changed.flatMap((s) => {
       const got = after[s.name];
       const want = skillOf(c, s.name);
-      const at = got?.commit ?? got?.ref;
-      const [first, ...others] = copies(s.name);
+      const rev = got?.commit ?? got?.ref;
       return [
-        ...(at === s.revision ? [] : [`${s.name}: ${LOCK} shows ${at ? short(at) : "nothing"}, not ${short(s.revision ?? "")}`]),
+        ...(rev === s.revision ? [] : [`${s.name}: ${LOCK} shows ${rev ? short(rev) : "nothing"}, not ${short(s.revision ?? "")}`]),
         ...(got?.skillPath === `${want.path}/SKILL.md` ? [] : [`${s.name}: installed from ${got?.skillPath ?? "nowhere"}, not ${want.path}/SKILL.md`]),
         ...(got?.computedHash === want.computedHash ? [] : [`${s.name}: its content at ${short(s.revision ?? "")} isn't what Metastack's skill list reviewed`]),
-        ...(now.get(s.name)?.status === "tracked" ? [] : [`${s.name}: ${first} doesn't match ${LOCK}`]),
-        ...others.filter((rel) => !sameFolder(path.join(repo, rel), path.join(repo, first))).map((rel) => `${s.name}: ${rel} differs from ${first}`),
+        ...(now.get(s.name)?.status === "tracked" ? [] : [`${s.name}: its files don't match ${LOCK}`]),
       ];
     });
     if (wrong.length > 0) throw new Exit(1, `the skills CLI didn't leave these skills as Metastack's skill list pins them:\n${wrong.map((l) => `  ${l}`).join("\n")}`);
-    if (folders === "ignored") {
-      ignoreLines = [...p.marks, SELF].flatMap(copies).filter((rel) => spawnSync("git", ["check-ignore", "-q", "--", rel], { cwd: repo }).status !== 0).map((r) => `/${r}`);
-    }
   } catch (e) {
-    restore(repo, saved);
+    restore(at.store, saved);
     if (!(e instanceof Exit)) throw e;
-    throw new Exit(e.code, `${e.message}\nThe skill folders and ${LOCK} are back as they were, and ${MANIFEST} is unchanged.`);
+    throw new Exit(e.code, `${e.message}\nMetastack's own copy of the skills, in ${shown(at.store)}, is back as it was, and its record is unchanged.`);
   } finally {
     fs.rmSync(saved.dir, { recursive: true, force: true });
   }
 
-  // Ignored skill folders get their .gitignore lines here, so nothing is left for the agent to add.
-  // A folder Metastack gives up loses the lines it added, so git sees the maintainer's own skill of that name.
-  const givenUp = new Set(installed.filter((n) => !p.marks.includes(n)).flatMap(copies).map((r) => `/${r}`));
-  const gitignore = path.join(repo, ".gitignore");
-  const had = fs.existsSync(gitignore) ? fs.readFileSync(gitignore, "utf8") : "";
-  const kept = had.split("\n").filter((l) => !givenUp.has(l)).join("\n");
-  const updated = ignoreLines.length > 0 ? `${kept}${kept && !kept.endsWith("\n") ? "\n" : ""}${ignoreLines.join("\n")}\n` : kept;
-  if (updated !== had) fs.writeFileSync(gitignore, updated);
+  // The store is right. A folder that can't be linked keeps what the record said of it and fails the run,
+  // but only after the record is written: a store the record doesn't describe would be installed all over again.
+  /** @type {Record<string, string[]>} */
+  const links = {};
+  /** @type {Map<string, string[]>} skill -> the folders where the maintainer's own skill of that name is */
+  const theirs = new Map();
+  /** @type {string[]} */
+  const failed = [];
+  for (const folder of new Set([...folders, ...Object.keys(recorded.links)])) {
+    try {
+      // A folder of a Harness no longer on the machine loses its links.
+      const r = syncLinks(folder, folders.includes(folder) ? p.marks : [], at.storeSkills, copied(folder));
+      if (pkg && copied(folder) && folders.includes(folder)) copySelf(folder, pkg);
+      if (r.linked.length > 0) links[folder] = r.linked;
+      for (const n of r.theirs) theirs.set(n, [...(theirs.get(n) ?? []), folder]);
+    } catch (e) {
+      if (recorded.links[folder]) links[folder] = recorded.links[folder];
+      failed.push(`  ${shown(folder)}: ${/** @type {Error} */ (e).message}`);
+    }
+  }
 
-  const after = readLock(repo);
-  /** @type {Record<string, Installed>} */
-  const sources = Object.fromEntries(p.marks.map((n) => [n, { source: after[n].source ?? "", commit: after[n].commit ?? after[n].ref ?? "" }]));
-  const next = { ...manifest, skills: { folders, agents, choice, installed: p.marks, sources } };
-  const file = path.join(repo, MANIFEST);
-  const text = JSON.stringify(next, null, 2) + "\n";
-  if (fs.readFileSync(file, "utf8") !== text) fs.writeFileSync(file, text);
+  const after = readLock(at.store);
+  /** @type {SkillsRecord} */
+  const skills = {
+    choice,
+    installed: p.marks,
+    sources: Object.fromEntries(p.marks.map((n) => [n, { source: after[n].source ?? "", commit: after[n].commit ?? after[n].ref ?? "" }])),
+    links,
+  };
+  writeMachineRecord({ ...record, skills }, env);
+  if (failed.length > 0) {
+    throw new Exit(1, `the skills are installed in ${shown(at.store)}, but these folders couldn't be linked:\n${failed.join("\n")}\nFix them, then run this again.`);
+  }
 
   const lines = ["Skills:", ...notes];
-  for (const s of p.steps) lines.push(`  ${s.name}: ${LABELS[s.action](s)}`);
-  for (const n of keep) if (!p.steps.some((s) => s.name === n)) lines.push(`  ${n}: ${LABELS.kept({ name: n, action: "kept" })}`);
-  if (p.steps.length === 0 && keep.length === 0) lines.push("  none chosen");
-  if (ignoreLines.length > 0) lines.push(`Added ${ignoreLines.length} lines to .gitignore, one per ignored skill folder.`);
+  for (const s of p.steps) {
+    const again = s.action === "move" && s.from === s.revision;
+    if (keep.includes(s.name)) {
+      lines.push(`  ${s.name}: kept as yours: your edited copy is now your own folder in ${(handed.get(s.name) ?? []).map(shown).join(", ")}, and Metastack no longer installs it`);
+    } else if (again) {
+      lines.push(`  ${s.name}: installed again at ${short(s.revision ?? "")}${take.includes(s.name) ? ", replacing your edits" : ": its files were missing"}`);
+    } else lines.push(`  ${s.name}: ${LABELS[s.action](s)}`);
+  }
+  if (p.steps.length === 0) lines.push("  none chosen");
+  for (const [name, where] of theirs) {
+    lines.push(`  ${name}: kept as yours in ${where.map(shown).join(", ")}: a skill of this name is already there, so Metastack's isn't linked there`);
+  }
+  const linkedIn = Object.keys(links).filter((f) => !copied(f));
+  const copiedIn = Object.keys(links).filter((f) => copied(f));
+  if (linkedIn.length > 0) lines.push(`Linked for your coding agents in ${linkedIn.map(shown).join(", ")}.`);
+  if (copiedIn.length > 0) lines.push(`Copied into ${copiedIn.map(shown).join(", ")}, whose coding agent doesn't read a skill through a link.`);
   if (p.setup.length > 0) lines.push(`Run these setup skills now: ${p.setup.join(", ")}`);
   lines.push("Done: the skills step finished.");
-  return lines;
+  return { lines, installed: p.marks, setup: p.setup };
 }
 
 /**
@@ -772,19 +884,25 @@ function liveGitHub() {
 
 /** @param {string[]} argv */
 function parseArgs(argv) {
-  const usage = "usage: skills.mjs offer|apply|check [--answers - | --answers <file>] [--full] [--take <skill>]... [--keep <skill>]... [--catalog <path>]";
+  const usage =
+    "usage: skills.mjs offer [--full] [--packs a,b] [--add x] [--drop y] [--catalog <path>]\n" +
+    "       skills.mjs apply [--packs a,b] [--add x] [--drop y] [--take <skill>]... [--keep <skill>]... [--catalog <path>]\n" +
+    "       skills.mjs check [--catalog <path>]";
   const [command, ...rest] = argv;
   if (!["offer", "apply", "check"].includes(command)) throw new Exit(1, usage);
-  /** @type {{ command: string, answers: string | null, answersFile: string | null, full: boolean, catalog: string | null, take: string[], keep: string[] }} */
-  const opts = { command, answers: null, answersFile: null, full: false, catalog: null, take: [], keep: [] };
+  /** @type {{ command: string, full: boolean, catalog: string | null, choice: Required<SkillChoice> | null, take: string[], keep: string[] }} */
+  const opts = { command, full: false, catalog: null, choice: null, take: [], keep: [] };
   for (let i = 0; i < rest.length; i++) {
     const [flag, value] = [rest[i], rest[i + 1]];
+    const key = /** @type {"packs" | "add" | "drop"} */ (flag.slice(2));
     if (flag === "--full" && command === "offer") opts.full = true;
-    else if (flag === "--answers" && value === "-" && command !== "check") (opts.answers = fs.readFileSync(0, "utf8")), i++;
-    else if (flag === "--answers" && value && command !== "check") (opts.answersFile = value), i++;
-    else if (flag === "--catalog" && value) (opts.catalog = value), i++;
+    else if (["--packs", "--add", "--drop"].includes(flag) && value && command !== "check") {
+      opts.choice ??= { packs: [], add: [], drop: [] };
+      opts.choice[key].push(...value.split(",").map((n) => n.trim()).filter(Boolean));
+      i++;
+    } else if (flag === "--catalog" && value) (opts.catalog = value), i++;
     else if ((flag === "--take" || flag === "--keep") && value && command === "apply") opts[flag === "--take" ? "take" : "keep"].push(value), i++;
-    else throw new Exit(1, `${usage}  (got ${JSON.stringify(flag)})`);
+    else throw new Exit(1, `${usage}\n(got ${JSON.stringify(flag)})`);
   }
   return opts;
 }
@@ -812,27 +930,14 @@ async function main() {
     return r.failed ? 1 : 0;
   }
 
-  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
-  if (top.status !== 0) throw new Exit(1, "run this from inside a git repository.");
-  const repo = fs.realpathSync(top.stdout.trim());
-  if (opts.answersFile !== null) opts.answers = takeAnswersFile(repo, opts.answersFile, (m) => new Exit(1, m));
-  let answers = null;
-  if (opts.answers !== null) {
-    try {
-      answers = JSON.parse(opts.answers);
-    } catch (e) {
-      throw new Exit(1, `--answers isn't valid JSON: ${/** @type {Error} */ (e).message}`);
-    }
-    if (!isObject(answers)) throw new Exit(1, "--answers must be one JSON object.");
-  }
-
   if (opts.command === "offer") {
-    const traits = answers?.traits ?? readManifest(repo)?.traits;
-    if (!traits) throw new Exit(1, "no traits to offer from: pass the interview's answers with --answers -, or run the install script first.");
-    process.stdout.write(offerText(validateCatalog(raw), checkTraits(traits), { full: opts.full }));
+    const c = validateCatalog(raw);
+    // With no choice passed, the offer is what a plain `apply` would install: the recorded choice.
+    const choice = opts.choice ?? recordedChoice(c, readMachineRecord()?.skills?.choice).choice;
+    process.stdout.write(offerText(c, { full: opts.full, choice }));
     return 0;
   }
-  console.log(apply({ repo, pkg, catalog: raw, answers, run: runCommand, take: opts.take, keep: opts.keep }).join("\n"));
+  console.log(apply({ pkg, catalog: raw, choice: opts.choice, run: runCommand, take: opts.take, keep: opts.keep }).lines.join("\n"));
   return 0;
 }
 

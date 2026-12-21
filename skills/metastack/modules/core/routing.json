@@ -93,10 +93,7 @@
       "needs": [
         "frontend-design"
       ],
-      "text": "**Design.** The repository's existing components and tokens win over a design skill's own taste. Build screens from them; `frontend-design` and the other design skills choose among them and never add a one-off style. When none fits, add a token or a component variant where the others live, then use it.",
-      "without": [
-        "design-system"
-      ]
+      "text": "**Design.** The repository's existing components and tokens win over a design skill's own taste. Build screens from them; `frontend-design` and the other design skills choose among them and never add a one-off style. When none fits, add a token or a component variant where the others live, then use it."
     }
   ]
 }

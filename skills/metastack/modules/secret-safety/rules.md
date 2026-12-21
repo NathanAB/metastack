@@ -1,2 +1,2 @@
-| No commit holds a credential or the value of a variable `.env.schema` marks sensitive | Secret safety: once a clone's dependencies are installed, the pre-commit hook runs secretlint and `varlock scan --staged` on the staged files and refuses the commit |
+| No commit holds a credential or the value of a variable `.env.schema` marks sensitive | Secret safety: on a machine with Metastack set up, and once a clone's dependencies are installed, every commit runs the `secret-safety` check in `.metastack/manifest.json`: secretlint and `varlock scan --staged` on the staged files, which refuse it |
 | Agents inspect the environment with `varlock load --agent`, run through the package manager, and never read env files | Nothing yet: the workflow guide states it |

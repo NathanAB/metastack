@@ -52,11 +52,14 @@ describe("Tested Environment: Guardrail Proofs and replay", { skip: !on && "set 
     assert.doesNotMatch(rules.output, /Not enforced/);
   });
 
-  test("with the commit gate's check gone, replaying drops its Proof and keeps the quality gate's", async (t) => {
+  test("with the commit gate's check checking nothing, replaying drops its Proof and keeps the quality gate's", async (t) => {
     const r = await cloneTestedRepo(base, t);
     seedProofs(r, ["commit-gate", "quality-gate", "design-system"]);
-    fs.rmSync(path.join(r.repo, ".githooks/pre-commit.d/commit-gate"));
-    await r.ok("git", ["commit", "-q", "--no-verify", "-am", "drop the check"]);
+    const pkg = JSON.parse(r.read("package.json"));
+    // Still names lint-staged, so the quality gate's dead-code check finds no unused dependency.
+    pkg.scripts["check:staged"] = "lint-staged --version";
+    r.write("package.json", JSON.stringify(pkg, null, 2) + "\n");
+    await r.ok("git", ["commit", "-q", "--no-verify", "-am", "a check that checks nothing"]);
     const res = await r.installer(["--proof"]);
     assert.equal(res.status, 1, res.output);
     assert.match(res.output, /Commit gate no longer blocks format/);
