@@ -36,6 +36,15 @@ Git runs one hooks folder per checkout: the Hook Folder, unless the repository's
 
 1. Take out what sets the folder, or the next install sets it again: husky's `prepare` script and its package, a `git config core.hooksPath` line in a setup script. Move each step of a hook that goes with it into a check in the answers' `checks`, the checking form of a step that rewrites files (`prettier --check` for `prettier --write`). Name each edited file in the commit message.
 2. Run `metastack doctor --fix`. It moves the setting to `metastack.hooksPath`, so git runs the Hook Folder, which goes on running the hooks left in that folder after the Manifest's checks. Never unset `core.hooksPath` by hand: the folder's other hooks would stop without a word.
+3. Keep each hook file you emptied (husky's `.husky/pre-commit`, `.husky/pre-push`), with this as its whole body. Another worktree's own git settings may still name the folder, and `metastack doctor --fix` reaches a worktree only once its branch has this change. With the file deleted, a commit there runs nothing and says nothing. With it, the commit gets the Manifest's checks, once:
+
+   ```sh
+   #!/bin/sh
+   # Hands this hook to Metastack on this machine, for a worktree whose git settings still name this folder.
+   hook="${METASTACK_HOME:-$HOME/.metastack}/hooks/$(basename "$0")"
+   [ -x "$hook" ] && METASTACK_FROM_OWN_HOOK=1 exec "$hook" "$@"
+   exit 0
+   ```
 
 When the maintainer said to keep a runner that sets the folder on every install, leave the commit gate off and say why in one line of the closing report: git can't run both.
 
