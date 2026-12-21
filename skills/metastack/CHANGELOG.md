@@ -2,6 +2,8 @@
 
 Newest revision first. The first `##` heading is the revision this copy of Metastack applies. `metastack update` prints every section above the revision this machine was set up at. Each section groups its entries under `### Files Metastack manages`, `
 - The workflow guide now says that new behavior, however small, is built in poteto mode, and that only a typo, a dependency bump or a few-line fix is made inline. Before, an agent asked for one new function treated it as a quick fix and skipped poteto mode.
+- The file left at `.githooks/pre-commit` still runs the checks in `.githooks/pre-commit.d/` on a machine that has no Metastack, as 0.1.0 did, so a teammate who hasn't installed it keeps their commit checks.
+- Setup keeps a hook runner's hook file as a few lines that hand the commit to Metastack, when it moves the hook's steps into a check. Before, a worktree whose git settings still named husky's folder committed with no checks and no message once its branch had the change.
 
 ### Skills` and, when there are any, `### Suggestions for your own files`, which are notes for files a repository owns and are never applied. `### Release checks` holds the line each release check printed when it passed. [RELEASING.md](../../RELEASING.md) says how to cut a release.
 
@@ -43,9 +45,9 @@ Metastack is installed once per machine. 0.1.0 copied the skills, the workflow g
 
 ### Release checks
 
-- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content b920bdbdc9be.
-- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content b920bdbdc9be.
-- Update check: from 54f339a (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, copies-gone, checks-carried, carried-check-refuses, applied-new-revision, one-change, only-metastack-paths; skill content b920bdbdc9be.
+- Routing: 9 of 9 runs passed (100.0%), 3 runs per task on sonnet, minimum 66%; per task: implement-starts-in-poteto-mode 3 of 3, suggests-user-only-skill 3 of 3, small-fix-inline 3 of 3; skill content 3b47c0a26519.
+- Bootstrap evals: every check met the 80% minimum across all runs, and none failed every run of a sample; 10 runs, 2 per sample, on sonnet; samples: garden, ledger, notes, recipe-box, shop; skill content 3b47c0a26519.
+- Update check: from 54f339a (0.1.0) to this revision, every check passed; checks: repo-owned-unchanged, edited-managed-kept, maintainer-skill-survives, copies-gone, checks-carried, carried-check-refuses, applied-new-revision, one-change, only-metastack-paths; skill content 3b47c0a26519.
 
 ## 0.1.0
 
